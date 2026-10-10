@@ -8,50 +8,34 @@
 
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { z } from "zod";
-import { memoryKindSchema } from "@/lib/companion/validation";
 import { getGeminiKeys, getGroqKeys, isQuotaError } from "@/lib/provider-keys";
 import { withTimeout } from "@/lib/timeout";
 import { claimHasOwnedRowSupport, findUnsupportedFactualClaims } from "@/lib/utils";
+// Gateway-owned zod contracts (single source of truth, spec §2): model.ts
+// reuses all 11 via the relative packages/tools form (repo convention — no
+// @tools alias) and overrides ONLY update_experiment's patch. Task 3 owns
+// packages/tools/schemas.ts — names/families are never redefined here.
+import {
+  TOOL_NAMES as GATEWAY_TOOL_NAMES,
+  TOOL_SCHEMAS as GATEWAY_SCHEMAS,
+  type ToolName,
+} from "../../../../../packages/tools/schemas.ts";
+export type { ToolName };
 
 const UUID = z.string().uuid();
 
-const runValidationArgs = z.object({
-  idea: z.string().min(1).max(2000),
-  uploaded_data: z.unknown().optional(),
-});
-
-const saveMemoryArgs = z.object({
-  kind: memoryKindSchema,
-  value: z.string().min(1).max(500),
-  startup_id: UUID.optional(),
-});
-
-// experiments.type/status CHECKs (0000:109-112): keep the zod enums identical
-// so rejections happen before the DB round-trip.
-const createExperimentArgs = z.object({
-  startup_id: UUID,
-  assumption_id: UUID.nullable().optional(),
-  type: z.enum(["interview", "survey", "landing_page", "presale"]),
-  design: z.unknown(),
-  status: z.enum(["draft", "approved", "running", "completed"]).optional(),
-});
-
-const updateExperimentArgs = z.object({
+// update_experiment patch is a PASSTHROUGH record: zod z.object strips
+// unknown keys by default, which would silently drop future patch keys
+// (assumption_id arrives via Task 6b's 3-edit chain — do NOT add it here).
+// Known-field validation stays at the executor/DAL layer.
+const updateExperimentPassthroughArgs = z.object({
   experiment_id: UUID,
-  patch: z.object({
-    status: z.enum(["draft", "approved", "running", "completed"]).optional(),
-    design: z.unknown().optional(),
-  }),
+  patch: z.record(z.unknown()),
 });
 
-const navigateArgs = z.object({ startup_id: UUID });
-
-const TOOL_SCHEMAS = {
-  run_validation: runValidationArgs,
-  save_memory: saveMemoryArgs,
-  create_experiment: createExperimentArgs,
-  update_experiment: updateExperimentArgs,
-  navigate: navigateArgs,
+export const TOOL_SCHEMAS = {
+  ...GATEWAY_SCHEMAS,
+  update_experiment: updateExperimentPassthroughArgs,
 } as const;
 
 export type AssistantToolName = keyof typeof TOOL_SCHEMAS;
@@ -67,13 +51,7 @@ export function isDestructiveAssistantTool(name: string): boolean {
   return (DESTRUCTIVE_ASSISTANT_TOOLS as string[]).includes(name);
 }
 
-export const TOOL_NAMES: AssistantToolName[] = [
-  "run_validation",
-  "save_memory",
-  "create_experiment",
-  "update_experiment",
-  "navigate",
-];
+export const TOOL_NAMES: AssistantToolName[] = GATEWAY_TOOL_NAMES;
 
 export interface AssistantToolCall {
   name: AssistantToolName;

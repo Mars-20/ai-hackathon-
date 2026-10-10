@@ -5,6 +5,7 @@ import {
   criticScan,
   parseAssistantToolCall,
   TOOL_NAMES,
+  TOOL_SCHEMAS,
 } from "@/lib/assistant/model";
 
 describe("assistant-model", () => {
@@ -30,6 +31,12 @@ describe("assistant-model", () => {
       "create_experiment",
       "update_experiment",
       "navigate",
+      "get_report_link",
+      "export_startup_csv",
+      "get_portfolio_summary",
+      "export_portfolio_csv",
+      "get_portfolio_status",
+      "compare_projects",
     ]);
   });
 
@@ -46,6 +53,65 @@ describe("assistant-model", () => {
     expect(() =>
       parseAssistantToolCall("navigate", { startup_id: "not-a-uuid" })
     ).toThrow();
+  });
+
+  it("TOOL_SCHEMAS holds exactly the 11 gateway tools (R12)", () => {
+    expect(Object.keys(TOOL_SCHEMAS).sort()).toEqual(
+      [
+        "get_report_link",
+        "export_startup_csv",
+        "get_portfolio_summary",
+        "export_portfolio_csv",
+        "navigate",
+        "get_portfolio_status",
+        "compare_projects",
+        "create_experiment",
+        "update_experiment",
+        "run_validation",
+        "save_memory",
+      ].sort()
+    );
+  });
+
+  it("update_experiment patch is a passthrough (unknown keys survive)", () => {
+    // Task 6b's 3-edit chain adds assumption_id through this patch object;
+    // a stripping z.object here would silently drop it. z.record preserves it.
+    const experiment_id = "123e4567-e89b-12d3-a456-426614174000";
+    const call = parseAssistantToolCall("update_experiment", {
+      experiment_id,
+      patch: { status: "running", extra: "x" },
+    });
+    expect(call).toEqual({
+      name: "update_experiment",
+      args: {
+        experiment_id,
+        patch: { status: "running", extra: "x" },
+      },
+    });
+  });
+
+  it("parseAssistantToolCall dispatches on all 11 gateway tools", () => {
+    const startup_id = "123e4567-e89b-12d3-a456-426614174000";
+    expect(
+      parseAssistantToolCall("get_report_link", { startup_id }).name
+    ).toBe("get_report_link");
+    expect(
+      parseAssistantToolCall("export_startup_csv", { startup_id }).name
+    ).toBe("export_startup_csv");
+    expect(parseAssistantToolCall("get_portfolio_summary", {}).name).toBe(
+      "get_portfolio_summary"
+    );
+    expect(parseAssistantToolCall("export_portfolio_csv", {}).name).toBe(
+      "export_portfolio_csv"
+    );
+    expect(parseAssistantToolCall("get_portfolio_status", {}).name).toBe(
+      "get_portfolio_status"
+    );
+    expect(
+      parseAssistantToolCall("compare_projects", {
+        startup_ids: [startup_id, startup_id],
+      }).name
+    ).toBe("compare_projects");
   });
 
   it("parses a valid save-memory call", () => {
