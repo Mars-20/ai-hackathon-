@@ -88,166 +88,232 @@ describe("assistant-quota", () => {
 });
 
 // Task 1 tools-gateway: per-family quota (consume_tool_family /
-// refund_tool_family / refund_both_global_and_family RPCs + TS wrappers).
-// Fake admin mirrors the SQL: per-(user, family) counters, server-side max
-// map (analysis/memory/generation 20, planning/reflection 10), serialized
-// queue standing in for the FOR UPDATE row lock, unknown family -> RPC error.
+// refund_tool_family / refund_both_global_and_family RPCs + wrappers in
+// @/lib/assistant/quota). Fake admin mirrors the SQL: per-(family) counters
+// plus a global daily counter, caller-passed p_max (0015 pattern, max is a
+// param — the TS FAMILY_QUOTA_MAX is the single source), serialized queue
+// standing in for the FOR UPDATE row lock. No imports outside the gateway
+// barrel scope: wrappers live in @/lib/assistant/quota, nothing from
+// packages/tools (Task 3 scope).
 import {
-  checkFamilyQuota,
-  refundFamilyQuota,
-} from "@/lib/assistant-quota";
-import { validateAssistantToolQuota } from "../../../../../packages/tools/tool-guard";
+  FAMILY_QUOTA_MAX,
+  assertFamilyAllowed,
+  consumeFamily,
+  familyBudgetExceededMessage,
+  refundBoth,
+  refundFamily,
+} from "@/lib/assistant/quota";
 
 function makeFamilyAdmin(
-  state: Record<string, { used: number; max: number }>,
-  opts: { failRpc?: string } = {}
+  families: Record<string, { used: number }>,
+  global: { used: number },
+  opts: { failRpc?: string; malformedRpc?: string; stringPayloadRpc?: string } = {}
 ) {
   const calls: Array<{ name: string; params: Record<string, unknown> }> = [];
   let chain: Promise<unknown> = Promise.resolve();
-  const maxOf = (family: string): number => {
-    const row = state[family];
-    if (!row) throw new Error(`unknown tool family: ${family}`);
-    return row.max;
-  };
   const client = {
     rpc: (name: string, params: Record<string, unknown>) => {
       calls.push({ name, params });
       if (opts.failRpc === name) {
         return Promise.resolve({ data: null, error: { message: "boom" } });
       }
+      if (opts.malformedRpc === name) {
+        return Promise.resolve({ data: null, error: null });
+      }
       if (name === "consume_tool_family") {
         const run = chain.then(() => {
           const family = params.p_family as string;
+          const max = params.p_max as number;
           const units = (params.p_units as number) ?? 1;
-          let row: { used: number; max: number };
-          try {
-            row = state[family] ?? { used: 0, max: maxOf(family) };
-          } catch (err) {
-            return {
-              data: null,
-              error: { message: err instanceof Error ? err.message : String(err) },
-            };
+          const row = families[family] ?? { used: 0 };
+          families[family] = row;
+          const granted = row.used + units <= max;
+          if (granted) row.used += units;
+          const payload = { allowed: granted, used: row.used, max };
+          if (opts.stringPayloadRpc === name) {
+            return { data: JSON.stringify([payload]), error: null };
           }
-          state[family] = row;
-          if (row.used + units > row.max) {
-            return {
-              data: [{ allowed: false, used: row.used, max: row.max }],
-              error: null,
-            };
-          }
-          row.used += units;
-          return {
-            data: [{ allowed: true, used: row.used, max: row.max }],
-            error: null,
-          };
+          return { data: [payload], error: null };
         });
         chain = run;
         return run;
       }
       if (name === "refund_tool_family") {
         const family = params.p_family as string;
-        const row = state[family];
-        if (!row) {
-          return Promise.resolve({
-            data: null,
-            error: { message: `unknown tool family: ${family}` },
-          });
-        }
+        const row = families[family] ?? { used: 0 };
+        families[family] = row;
         row.used = Math.max(0, row.used - 1);
+        return Promise.resolve({ data: null, error: null });
+      }
+      if (name === "refund_both_global_and_family") {
+        const family = params.p_family as string;
+        const row = families[family] ?? { used: 0 };
+        families[family] = row;
+        row.used = Math.max(0, row.used - 1);
+        global.used = Math.max(0, global.used - 1);
         return Promise.resolve({ data: null, error: null });
       }
       return Promise.resolve({ data: null, error: { message: `unknown rpc ${name}` } });
     },
   } as unknown as SupabaseClient;
-  return { client, calls, state };
+  return { client, calls, families, global };
 }
 
-const FAM_STATE = (): Record<string, { used: number; max: number }> => ({
-  analysis: { used: 0, max: 20 },
-  memory: { used: 0, max: 20 },
-  generation: { used: 0, max: 20 },
-  planning: { used: 0, max: 10 },
-  reflection: { used: 0, max: 10 },
+const FAM_STATE = (): Record<string, { used: number }> => ({
+  reports: { used: 0 },
+  analysis: { used: 0 },
+  plans_write: { used: 0 },
+  general: { used: 0 },
 });
 
 describe("assistant family quota", () => {
-  it("consume_tool_family grants within limit (used 1/max 20 allowed, sequential)", async () => {
-    const { client, calls } = makeFamilyAdmin(FAM_STATE());
-    const first = await checkFamilyQuota(client, UID, "analysis");
-    expect(first).toEqual({ allowed: true, used: 1, max: 20, remaining: 19 });
-    const second = await checkFamilyQuota(client, UID, "analysis");
-    expect(second.used).toBe(2);
+  it("FAMILY_QUOTA_MAX is the single source (reports/analysis/general 10, plans_write 20)", () => {
+    expect(FAMILY_QUOTA_MAX).toEqual({
+      reports: 10,
+      analysis: 10,
+      plans_write: 20,
+      general: 10,
+    });
+  });
+
+  it("consumeFamily grants within limit via a single RPC (reports 1/10)", async () => {
+    const { client, calls } = makeFamilyAdmin(FAM_STATE(), { used: 0 });
+    const res = await consumeFamily(client, UID, "reports", 1);
+    expect(res).toEqual({ allowed: true, used: 1, max: 10, remaining: 9, retryAfterMs: 0 });
     expect(calls).toEqual([
-      { name: "consume_tool_family", params: { p_user: UID, p_family: "analysis", p_units: 1 } },
-      { name: "consume_tool_family", params: { p_user: UID, p_family: "analysis", p_units: 1 } },
+      {
+        name: "consume_tool_family",
+        params: { p_user: UID, p_family: "reports", p_max: 10, p_units: 1 },
+      },
     ]);
   });
 
-  it("rejects beyond limit", async () => {
-    const seeded = FAM_STATE();
-    seeded.analysis.used = 20;
-    const { client, state } = makeFamilyAdmin(seeded);
-    await expect(checkFamilyQuota(client, UID, "analysis")).rejects.toThrow(
-      /Budget exceeded/
-    );
-    expect(state.analysis.used).toBe(20);
+  it("consumeFamily defaults to 1 unit and charges multi-unit consumes", async () => {
+    const { client, calls, families } = makeFamilyAdmin(FAM_STATE(), { used: 0 });
+    const res = await consumeFamily(client, UID, "general");
+    expect(res.used).toBe(1);
+    expect(calls[0]?.params).toMatchObject({ p_units: 1 });
+    const deep = await consumeFamily(client, UID, "analysis", 3);
+    expect(deep).toMatchObject({ allowed: true, used: 3, max: 10, remaining: 7 });
+    expect(families.analysis?.used).toBe(3);
   });
 
-  it("refund_tool_family restores quota (consume->refund->consume succeeds)", async () => {
+  it("exceeded returns {allowed:false, retryAfterMs>0} — NEVER throws for quota-denied", async () => {
     const seeded = FAM_STATE();
-    seeded.memory.used = 19;
-    const { client, state } = makeFamilyAdmin(seeded);
-    await checkFamilyQuota(client, UID, "memory");
-    expect(state.memory.used).toBe(20);
-    await refundFamilyQuota(client, UID, "memory");
-    expect(state.memory.used).toBe(19);
-    const again = await checkFamilyQuota(client, UID, "memory");
-    expect(again).toEqual({ allowed: true, used: 20, max: 20, remaining: 0 });
+    seeded.reports.used = 10;
+    const { client, families } = makeFamilyAdmin(seeded, { used: 0 });
+    const res = await consumeFamily(client, UID, "reports", 1);
+    expect(res.allowed).toBe(false);
+    expect(res).toMatchObject({ allowed: false, used: 10, max: 10, remaining: 0 });
+    expect(res.retryAfterMs).toBeGreaterThan(0);
+    expect(res.retryAfterMs).toBeLessThanOrEqual(86400 * 1000);
+    expect(families.reports?.used).toBe(10);
   });
 
-  it("GBNF: multi-family isolation (analysis exhausted, memory granted)", async () => {
+  it("family-exhausted advisory probes never charge (3 denied probes, used unchanged)", async () => {
     const seeded = FAM_STATE();
-    seeded.analysis.used = 20;
-    const { client, state } = makeFamilyAdmin(seeded);
-    await expect(checkFamilyQuota(client, UID, "analysis")).rejects.toThrow(
-      /Budget exceeded/
-    );
-    const mem = await checkFamilyQuota(client, UID, "memory");
-    expect(mem).toEqual({ allowed: true, used: 1, max: 20, remaining: 19 });
-    expect(state.analysis.used).toBe(20);
+    seeded.plans_write.used = 20;
+    const { client, families, calls } = makeFamilyAdmin(seeded, { used: 0 });
+    for (let i = 0; i < 3; i++) {
+      const res = await consumeFamily(client, UID, "plans_write", 1);
+      expect(res.allowed).toBe(false);
+      expect(res.retryAfterMs).toBeGreaterThan(0);
+    }
+    expect(families.plans_write?.used).toBe(20);
+    expect(calls).toHaveLength(3);
   });
 
-  it("checkFamilyQuota('analysis') throws Budget (capital B, matches isBudgetError)", async () => {
+  it("refundFamily restores quota (consume->deny->refund->consume succeeds)", async () => {
     const seeded = FAM_STATE();
-    seeded.analysis.used = 20;
-    const { client } = makeFamilyAdmin(seeded);
-    const err = await checkFamilyQuota(client, UID, "analysis").catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(Error);
-    expect((err as Error).message).toMatch(/Budget exceeded/);
-    expect((err as Error).message).toContain("analysis");
+    seeded.reports.used = 9;
+    const { client, families } = makeFamilyAdmin(seeded, { used: 0 });
+    const full = await consumeFamily(client, UID, "reports", 1);
+    expect(full).toMatchObject({ allowed: true, used: 10 });
+    const denied = await consumeFamily(client, UID, "reports", 1);
+    expect(denied.allowed).toBe(false);
+    await refundFamily(client, UID, "reports");
+    expect(families.reports?.used).toBe(9);
+    const again = await consumeFamily(client, UID, "reports", 1);
+    expect(again).toMatchObject({ allowed: true, used: 10, max: 10, remaining: 0 });
   });
 
-  it("checkFamilyQuota('unknown') throws plain Error (never Budget)", async () => {
-    const { client } = makeFamilyAdmin(FAM_STATE());
-    const err = await checkFamilyQuota(client, UID, "unknown").catch((e: unknown) => e);
+  it("multi-family isolation (reports exhausted, analysis granted)", async () => {
+    const seeded = FAM_STATE();
+    seeded.reports.used = 10;
+    const { client, families } = makeFamilyAdmin(seeded, { used: 0 });
+    const denied = await consumeFamily(client, UID, "reports", 1);
+    expect(denied.allowed).toBe(false);
+    const ok = await consumeFamily(client, UID, "analysis", 1);
+    expect(ok).toMatchObject({ allowed: true, used: 1, max: 10, remaining: 9 });
+    expect(families.reports?.used).toBe(10);
+  });
+
+  it("refundBoth decrements both ledgers in a SINGLE RPC (outage path)", async () => {
+    const seeded = FAM_STATE();
+    seeded.reports.used = 5;
+    const { client, calls, families, global } = makeFamilyAdmin(seeded, { used: 3 });
+    await refundBoth(client, UID, "reports");
+    expect(calls).toEqual([
+      { name: "refund_both_global_and_family", params: { p_user: UID, p_family: "reports" } },
+    ]);
+    expect(families.reports?.used).toBe(4);
+    expect(global.used).toBe(2);
+  });
+
+  it("refundBoth clamps at 0 (family never consumed pre-dispatch)", async () => {
+    const { client, calls, families, global } = makeFamilyAdmin(FAM_STATE(), { used: 0 });
+    await refundBoth(client, UID, "general");
+    expect(calls).toHaveLength(1);
+    expect(families.general?.used).toBe(0);
+    expect(global.used).toBe(0);
+  });
+
+  it("unknown family throws plain Error (never Budget) with ZERO RPC calls", async () => {
+    const { client, calls } = makeFamilyAdmin(FAM_STATE(), { used: 0 });
+    const err = await consumeFamily(client, UID, "memory", 1).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(Error);
     expect((err as Error).message).toMatch(/unknown tool family/);
     expect((err as Error).message).not.toMatch(/Budget exceeded/);
+    expect(calls).toHaveLength(0);
+    await expect(refundFamily(client, UID, "memory")).rejects.toThrow(/unknown tool family/);
+    await expect(refundBoth(client, UID, "memory")).rejects.toThrow(/unknown tool family/);
+    expect(calls).toHaveLength(0);
   });
 
-  it("validateAssistantToolQuota allows within burst, denies over max", () => {
-    expect(validateAssistantToolQuota({ userId: UID, family: "planning", burst: 1 })).toEqual({
-      allowed: true,
-      remaining: 9,
-    });
-    expect(
-      validateAssistantToolQuota({ userId: UID, family: "planning", burst: 11 }).allowed
-    ).toBe(false);
-  });
-
-  it("validateAssistantToolQuota throws plain Error on unknown family", () => {
+  it("family Budget message is pinned (capital B, matches isBudgetError)", () => {
+    expect(familyBudgetExceededMessage("reports")).toBe("Tool family Budget exceeded (reports)");
+    expect(familyBudgetExceededMessage("plans_write")).toMatch(/Budget exceeded/);
+    expect(familyBudgetExceededMessage("analysis")).toContain("analysis");
     expect(() =>
-      validateAssistantToolQuota({ userId: UID, family: "unknown", burst: 1 })
-    ).toThrow(/unknown tool family/);
+      assertFamilyAllowed(
+        { allowed: false, used: 10, max: 10, remaining: 0, retryAfterMs: 1000 },
+        "reports"
+      )
+    ).toThrow("Tool family Budget exceeded (reports)");
+    expect(() =>
+      assertFamilyAllowed(
+        { allowed: true, used: 1, max: 10, remaining: 9, retryAfterMs: 0 },
+        "reports"
+      )
+    ).not.toThrow();
+  });
+
+  it("RPC/infra failure fail-closes (throws, never grants)", async () => {
+    const { client } = makeFamilyAdmin(FAM_STATE(), { used: 0 }, { failRpc: "consume_tool_family" });
+    await expect(consumeFamily(client, UID, "reports", 1)).rejects.toThrow("boom");
+    const badRefund = makeFamilyAdmin(FAM_STATE(), { used: 0 }, { failRpc: "refund_tool_family" });
+    await expect(refundFamily(badRefund.client, UID, "reports")).rejects.toThrow("boom");
+    const badBoth = makeFamilyAdmin(FAM_STATE(), { used: 0 }, { failRpc: "refund_both_global_and_family" });
+    await expect(refundBoth(badBoth.client, UID, "reports")).rejects.toThrow("boom");
+  });
+
+  it("malformed RPC payload fail-closes; string JSON payload parses via parseJsonSafely", async () => {
+    const { client } = makeFamilyAdmin(FAM_STATE(), { used: 0 }, { malformedRpc: "consume_tool_family" });
+    await expect(consumeFamily(client, UID, "reports", 1)).rejects.toThrow(
+      /unexpected shape/
+    );
+    const { client: strClient } = makeFamilyAdmin(FAM_STATE(), { used: 0 }, { stringPayloadRpc: "consume_tool_family" });
+    const res = await consumeFamily(strClient, UID, "reports", 1);
+    expect(res).toMatchObject({ allowed: true, used: 1, max: 10 });
   });
 });
