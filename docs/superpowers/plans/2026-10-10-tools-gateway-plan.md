@@ -1,496 +1,229 @@
-# Unified Tools Gateway Implementation Plan
+# Tools Gateway — Implementation Plan v2 (READY FOR REVIEW)
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+**Authority:** `docs/superpowers/specs/2026-10-10-tools-gateway-design.md` (v3, 157 lines) is binding.
+Where this plan and the spec disagree, **the spec wins** unless the Rulings section below says otherwise with justification.
+**Impl order:** 1 → 2 → 3 → 4 → 5 → 6a → 6b → 6c → 7 → 8 → 9. No task starts until the previous task's Reviewer approves.
+**TDD:** every task opens with a failing test (red), implements, then shows green. A "red" that passes on unmodified code invalidates the task.
 
-**Goal:** Build the Unified Tools Gateway (reporting + analysis + plans + guard) behind one `packages/tools/` contract for assistant chat and agent loop.
+## Global constraints (all tasks)
 
-**Architecture:** New `packages/tools/` gateway (schemas, reporting, analysis, plans, tool-guard) with zod as the single source of truth; assistant chat consumes it via extended `TOOL_SCHEMAS` + execution-time family guard; agent calls it from stage-scoped code only (no generic planner loop in v1); two Supabase migrations carry the family ledger and trace taxonomy.
+- Zero `any`, `parseJsonSafely` for all JSON parsing, RLS `(select auth.uid())`, ledgers service-role only.
+- No `plan_create`/`plan_update` tools. `UNDOABLE` set frozen. No P2 work.
+- Agent caps untouched: reports 0.005 / analysis 0.007 / plans_write 0.010 / general 0.005; BUDGET $0.50 / 15 calls / 90s.
+- Verify steps run from `apps/web/`: `npm run typecheck`, target suite via `npm run test:ci -- <suite>`, `npm run lint` (repo lint is green at start; every task must keep it green — no new violations).
+- No `@/` cross-imports from `packages/tools/` — pass `db`/`userId` as params.
 
-**Tech Stack:** Next.js 15.5.27 + React 19 + Supabase Postgres + zod 3.25.76 + vitest + playwright (all commands from `apps/web/`).
+## Review Focus (corrected pins — each has a named test)
 
-**Spec:** `docs/superpowers/specs/2026-10-10-tools-gateway-design.md` (v3 — binding authority; plan/spec conflicts resolve against the spec).
+1. **NULL-workspace analytics guard:** `collectReportEvidence` (created Task 3 in `analysis.ts`) with `startup_ids=[]` must return `{rows: [], excluded_count: 0}` WITHOUT calling `db.from("decisions")` (or assumptions/evidence).
+   Test (Task 7): seed nonzero decisions, call with `[]`, assert empty result AND `db.from` never called with `"decisions"`.
+2. **NULL-workspace portfolio export pin:** `GET_singleExport`/`GET_portfolioExport` with zero startups must return deterministic empty CSV.
+   Test (Task 8): mirror `reports-export.test.ts:185-187` bad-startupId pattern (`exportGET(bad, { params: Promise.resolve({ startupId: "not-a-uuid" }) })`) — request with a startupId having no data, expect 200 + header-only CSV.
+3. **Cross-midnight UTC windows:** `collectReportEvidence` day-bucketing must use UTC day boundaries.
+   Test (Task 7): seed decision at `2026-10-09T23:59:59Z` and one at `2026-10-10T00:00:01Z`, assert they land in different UTC-day buckets.
+4. **Stale-validation intake:** `run_validation` on a validation whose underlying data changed since the run must re-execute, not serve cache.
+   Test (Task 8): run validation, mutate underlying assumption, re-run, assert fresh execution (new trace row) not cached result.
+5. **Tool-call split-brain pin:** while `assistantLoop` streams a tool result, a concurrent `retry` on the SAME row must be serialized (second attempt waits or 409s, never double-executes).
+   Test (Task 6b): open two concurrent `handleToolAction(ctx,{action:"retry",message_id})` on the same failed row; assert exactly one executor invocation (executor mock call count === 1).
 
-## Global Constraints
+## File structure (final)
 
-- `npm run typecheck` (`tsc --noEmit`) green after every task; zero `any`; `parseJsonSafely` for all JSON parsing.
-- TDD red→green per task; frequent commits; one task per review gate.
-- RLS owner checks use `(select auth.uid())`; quota/spend/family ledgers service-role-only; anon never reads ledgers.
-- Never print tokens/secrets; never surface DB `error.message` to clients.
-- Global `BUDGET` (`MAX_COST_USD 0.5 / MAX_TOOL_CALLS 15 / HARD_TIMEOUT_MS 90_000` in `apps/web/src/lib/utils.ts:375-379`) untouched.
-- No `plan_create`/`plan_update` names ever (grep must stay zero); canonical `create_experiment`/`update_experiment` only.
-- `UNDOABLE` set (`save_memory`, `create_experiment`) frozen; no new undoable tools.
-- No P2 scope (WhatsApp/MCP/A2A); campaign PDPL untouched; no new marketing/PII.
-- All user-facing strings via `apps/web/messages/en.json` + `apps/web/messages/ar.json` (parity test enforced).
+- `packages/tools/schemas.ts`, `reporting.ts`, `analysis.ts`, `plans.ts`, `tool-guard.ts` (NEW — Task 3; flat beside existing 5 skill modules; `index.ts` EDITED barrel, not created) + NO `package.json`, NO `@tools/*` alias (repo convention is relative imports: `tsconfig.json:15`, `utils.ts:16`, `stats-properties.test.ts:7` — verified)
+- `tsconfig.json` + `vitest.config.ts` (UNTOUCHED — no alias; Task 3 Step-0 proves relative import resolves instead)
+- `supabase/migrations/20261010000001_assistant_tool_quota.sql`, `..._trace_guard_events.sql` (NEW — Task 1; single timestamp prefix `20261010` shared with the existing `20261010_decisions_scorecard.sql` — apply scorecard FIRST, then these two in name order)
+- `apps/web/src/lib/assistant/quota.ts` (EDIT — `consumeFamily/refundFamily/refundBoth` wrappers; Task 1)
+- `apps/web/src/lib/reports-csv.ts` (NEW — Task 2; defines row types locally; Task 3's Step-7 migrates the import to a relative `packages/tools/schemas` import per repo convention)
+- `apps/web/src/lib/assistant/model.ts` (EDIT — Task 5: schemas+parse+union only)
+- `apps/web/src/lib/assistant/http.ts` (EDIT — Task 4 wire; Task 6a gateway order+limbs+traceTool; Task 6b undo/artifact guards; Task 6c grounding rules)
+- `apps/web/src/app/[locale]/assistant/ActionCards.tsx` (EDIT — Task 4 render)
+- `apps/web/messages/en.json`, `ar.json` (EDIT — Task 4: NO `tool.*` namespace exists today; add card keys under the `assistant` namespace, `en.json:545-626` region, with strict en/ar parity)
+- `apps/web/src/app/api/reports/portfolio/export/route.ts` (NEW — Task 8)
+- `apps/web/src/app/api/agent/route.ts` (EDIT — Task 8 intake only)
 
-## Review Focus
+## Suite ownership (each suite has exactly one owning task)
 
-1. Double-locale deep link (`/en/ar/reports/...` 404) — tool must return unprefixed URL; test pinned in Task 4.
-2. NULL-workspace startup leaking into portfolio CSV while single-export 404s — both routes must 404/empty identically; test pinned in Task 8.
-3. Retry-after-failed-confirm executing L2 `update_experiment` without fresh confirm — must 422; test pinned in Task 6.
-4. Cross-midnight confirm consuming the new UTC day's family quota (not yesterday's) — test pinned in Task 6.
-5. Metered 10-project compare breaching the analysis cap mid-call — partial results + deterministic card, never silent drop; test pinned in Task 7.
+| Suite | Owner | Notes |
+|---|---|---|
+| `assistant-quota` | Task 1 | rewritten on `makeAdmin` (fake-admin has no RPC support) |
+| `reports-export` | Task 2 + Task 8 | Task 2: single; Task 8: portfolio additions only |
+| `tool-guard` | Task 3 | NEW file; `budget-metering` EXTENDED (exists) |
+| `budget-metering` | Task 3 | EXTEND — family budget accounting on `createAgentFamilyLedger` |
+| `assistant-tool-actions` | Task 6b | undo/artifact guards; uses existing `makeCtx`/`handleToolAction` |
+| `rate-limit` + `secrets-guard` | Task 6a | gateway limbs |
+| `companion-api` | Task 6c | grounding/quote rules |
+| `plans-experiments` | Task 6b | NEW file — `update_experiment` scoping |
+| `analysis` | Task 7 | NEW file — partition helper + depth clamp + UTC buckets |
+| `reporting` | Task 8 | NEW file — portfolio CSV + stages |
 
 ---
 
-## File Structure
+## Task 1 — Quota migrations + `quota.ts` wrappers
 
-**Created:**
-- `supabase/migrations/20261010000001_assistant_tool_quota.sql` — family ledger table + 3 RPCs (Task 1).
-- `supabase/migrations/20261010000002_trace_guard_events.sql` — CHECK widening (Task 1).
-- `apps/web/src/lib/reports-csv.ts` — extracted CSV builders (Task 2).
-- `apps/web/src/app/api/reports/portfolio/export/route.ts` — aggregated CSV route (Task 8).
-- `packages/tools/schemas.ts` — all tool zod + family enum (Task 3).
-- `packages/tools/tool-guard.ts` — `FAMILY_OF`, quota/budget checks, trace helper (Task 3).
-- `packages/tools/reporting.ts` — reporting executors + cap constants (Task 3).
-- `packages/tools/analysis.ts` — analysis executors + `isMarketLine` (Task 3; depth/partition logic lands in Task 7, signatures fixed here).
-- `packages/tools/plans.ts` — plan wrappers with forced-draft (Task 3).
-- `apps/web/src/app/api/__tests__/tool-guard.test.ts`, `reporting.test.ts`, `analysis.test.ts`, `plans-experiments.test.ts` — new suites (Tasks 3/7/8).
+**Goal:** `consume_tool_family`, `refund_tool_family`, `refund_both_global_and_family` RPCs + CHECK adding `guard_decision,guard_blocked` + TS wrappers.
+**Files:** `supabase/migrations/20261010000001_assistant_tool_quota.sql`, `20261010000002_trace_guard_events.sql`, `apps/web/src/lib/assistant/quota.ts`.
+**Steps:**
+1. (RED) Rewrite `assistant-quota.test.ts` on `makeAdmin` (real-RPC-shaped fake): `makeAdmin({ rpc: async (name,args) => ... })` returning `{ok, used, max}` rows. Assert `consumeFamily(admin,uid,"reports",1)` returns `{allowed:true, used:1}` and exceeded returns `{allowed:false, retryAfterMs>0}`. Run → fails (no wrappers, no RPC types).
+2. Migration 1: `CREATE TABLE tool_family_quota (user_id uuid, family text, used int, max int, PRIMARY KEY(user_id,family))`; `consume_tool_family(p_user uuid,p_family text,p_units int)` — atomic upsert+check, returns `(allowed bool, used int, max int)` with family max from server-side map; `refund_tool_family`; `refund_both_global_and_family(p_user uuid,p_family text)` — single statement refunding both ledgers. RLS: no direct table access (service-role only via RPC `SECURITY DEFINER`).
+3. Migration 2: `ALTER TABLE trace_events ADD COLUMN guard_decision text, ADD COLUMN guard_blocked bool`; CHECK `guard_decision IN ('allow','deny','advisory')`. (Table name verified: `traceTool` inserts into `trace_events`, `http.ts:429`.)
+4. `quota.ts`: `consumeFamily(admin,userId,family,units=1)`, `refundFamily(...)`, `refundBoth(...)` — thin wrappers over `admin.rpc`, typed returns, `parseJsonSafely` on payload.
+5. Apply order note: run existing `20261010_decisions_scorecard.sql` FIRST, then `...00001`, then `...00002` (name order within same timestamp prefix).
+**Reviewer:** fresh `general` subagent — verifies SQL applies cleanly on a scratch DB and wrappers typecheck.
+**Verify:** `npm run test:ci -- assistant-quota` green + `npm run typecheck` + `npm run lint`.
 
-**Modified:** `packages/tools/index.ts`, `apps/web/src/lib/assistant/{model,http,quota,types,cards,format}.ts`, `apps/web/src/app/[locale]/assistant/{ActionCards.tsx,AssistantPanel.tsx}`, `apps/web/src/app/[locale]/plans/page.tsx`, `apps/web/messages/{en,ar}.json`, `apps/web/src/lib/{cost,utils}.ts` (`POSITION_RE` only), `apps/web/src/app/api/agent/route.ts`, `apps/web/src/app/api/assistant/{route.ts,tools/route.ts}`, `apps/web/src/app/api/reports/[startupId]/export/route.ts` (thin wrapper), existing test suites.
+## Task 2 — `reports-csv.ts` extraction (whole-suite red)
+
+**Goal:** byte-identical CSV extraction; `route.ts` delegates.
+**Files:** `apps/web/src/lib/reports-csv.ts` (NEW), `apps/web/src/app/api/reports/[startupId]/export/route.ts` (EDIT: delegate only).
+**Steps:**
+1. (RED) Break the whole `reports-export` suite red: temporarily rename the `exportGET` import in the test to `exportGET_MISSING` → suite fails to collect. Restore name. (Collection-fail red is the honest red for a pure-move refactor; a behavior test would pass pre-move and prove nothing.)
+2. Move CSV shaping verbatim into `reports-csv.ts` (`buildSingleCsv(rows)`, `buildPortfolioCsv(rows)`; row types defined locally — Task 3 Step-7 migrates the import to a relative `packages/tools/schemas` import).
+3. Route file keeps its tested export shape (`import { GET as exportGET }` per `reports-export.test.ts:16`, local `authedStartup` :60 + `exportReq` :149) and delegates shaping to `reports-csv.ts`.
+**Reviewer:** fresh `general` subagent — diffs old vs new CSV output on fixture rows (byte equality).
+**Verify:** `npm run test:ci -- reports-export` green + typecheck + lint.
+
+## Task 3 — `packages/tools/` gateway files (repo convention: relative imports, dep-free)
+
+**Goal:** schemas, family map, guard, executors (signatures), ledgers — beside the existing 5 skill modules, under the same invariants.
+**Files:** `packages/tools/{schemas,reporting,analysis,plans,tool-guard}.ts` (NEW), `packages/tools/index.ts` (EDIT — barrel append), `apps/web/*` (UNTOUCHED configs).
+**Steps:**
+0. Convention probe (verified context): `packages/tools/` is consumed via RELATIVE imports (`utils.ts:16`, `stats-properties.test.ts:7`, `tsconfig.json:15` documents the re-export) and declares itself dependency-free (`campaign.ts:51`). So: NO `@tools/*` alias, NO `package.json`. Read the existing barrel + one module to confirm export style, then grep new names for collisions (`FAMILY_OF|checkFamilyQuota|createAgentFamilyLedger|GuardDb` → must be empty pre-task; verified empty).
+1. (RED) `tool-guard.test.ts` (NEW file — no suite exists): `FAMILY_OF` exact-keys test — `expect(Object.keys(FAMILY_OF).sort()).toEqual([...14 tool names].sort())` (fails: no module); `checkFamilyQuota` deny/allow via `makeAdmin` rpc fake. EXTEND `budget-metering.test.ts` (exists): family spend accounted on `createAgentFamilyLedger`.
+2. `schemas.ts` imports `zod` (bare specifier, resolved via `apps/web` — the ONLY third-party import in the package; existing 5 modules stay untouched). Prove with `npx tsc --noEmit -p apps/web`: if `zod` fails to resolve from `packages/tools/`, STOP and add a minimal `packages/tools/package.json` (`{dependencies:{zod}}`) — record the decision in the task log. Default: no package.json.
+3. `schemas.ts`: all 14 tool zod schemas; `UUID` is module-private in `model.ts:16` (`const UUID = z.string().uuid()` — NOT exported, so the gateway defines its own one-line `UUID` in `schemas.ts`; documented duplication, no cross-import); `ToolName` local union; `ToolFamily` as const object (NOT enum — enum breaks isolatedModules); `FAMILY_OF: Record<ToolName, ToolFamily>`; NO `kind` param (rejected: kind is derivable from name; extra param = extra misuse surface).
+4. `tool-guard.ts`: `FAMILY_QUOTA_MAX: Record<ToolFamily, number>` = `{reports:10, analysis:10, plans_write:20, general:10}` (global 50 stays in `quota.ts`); `checkFamilyQuota(admin,userId,family,units=1)` — reads max internally from `FAMILY_QUOTA_MAX`; `GuardDb` interface (`rpc`, `from`) so no `@/` imports; `createAgentFamilyLedger` + `projectFamilyTotal`.
+5. `reporting.ts` / `analysis.ts` / `plans.ts`: pure logic fns `(db: GuardDb, userId: string, args: ParsedArgs)` — `getReportLink`, `collectReportEvidence`, `runValidation`, `createExperiment` (**name per spec** — `create_experiment` tool name maps to `createExperiment` fn; spec wins for consistency with `runValidation` camelCase). Return shapes fixed here; `http.ts` `defaultTools` branches that CALL them land in Task 6a (no wrong-card window: nothing advertises these until 6a wires them).
+6. `sanitizeForPrompt` + `toUntrusted(truncateField(s))` composition: gateway exports `toUntrustedField(s: string)` = `toUntrusted(truncateField(sanitizeForPrompt(s)))` — single composition point (Task 6c enforces usage).
+7. Migrate Task 2's local row types to a relative `packages/tools/schemas` import (same `../../../../packages/tools/...` form as `utils.ts:16`).
+**Reviewer:** fresh `general` subagent — checks isolatedModules compliance, no `@/` imports (`grep -r "@/" packages/tools` empty), no `@tools/` imports anywhere (`grep -r "@tools/" apps/web/src packages/tools` empty — relative form per `utils.ts:16`), barrel re-exports all 5 new modules.
+**Verify:** `test:ci -- tool-guard`, `test:ci -- budget-metering`, typecheck, lint.
+
+## Task 4 — Deterministic wire (cards + i18n + payload coverage)
+
+**Goal:** `deterministic/code/table/filename` render end-to-end. Architecture note (verified): `shapeToolCard` (`cards.ts:29`) is CLIENT-side — called once at `ActionCards.tsx:42`. The server pushes raw `{type:"tool",...}` events; the client shapes. So this task extends the shared shape + includes the payload server-side.
+**Files:** `cards.ts` (shape), `http.ts` (payload), `ActionCards.tsx` (render), `en.json`/`ar.json` (new keys under `assistant`).
+**Steps:**
+1. (RED) Extend existing suites (no new files): `assistant-chat.test.ts` — tool result with `deterministic:{kind:"table", rows:[...]}` renders table; http-level test — `toolEvents` success push carries `deterministic` with `downloadUrl` matching `/\/api\/reports\/.+\/export/`. Fails (no `deterministic` anywhere today).
+2. `cards.ts`: `ShapedToolCard` (`:11`) + `shapeToolCard` (`:29`) gain `deterministic?: {code?, table?, filename?}`; server includes `deterministic` in ALL tool payloads: main-loop pushes (`http.ts:747` proposal, `:774` success, `:796` failure) + retry/confirm `cardBody` responses (`:1078`, `:1084`, `:1114`, `:1120` — implementer first greps that `cardBody` routes through `shapeToolCard`; if not, route it through). Extend the EXISTING `@/lib/assistant/cards` import (`http.ts:41`) — do not add a second import.
+3. Checkable criterion (replaces any fixed count): after edit, `grep -n 'toolEvents.push' http.ts` shows every `type:"tool"` push site carrying `deterministic?`, AND `grep -c 'cardBody(' http.ts` responses all route through `shapeToolCard`. Reviewer re-runs both greps.
+4. `ActionCards.tsx`: render `code` (mono block), `table` (capped 25 rows + `tableMore` "+N more" + `tableEmpty` state), `filename` download link. Extend `ICONS` (`ActionCards.tsx:22`, used at `:132`) to cover all six statuses (`success, failed, running, pending, blocked, compare`) — `compare` reuses `LayoutGrid` (documented in code comment).
+5. i18n: add `assistant.toolTableMore`, `assistant.toolTableEmpty` (+ any further card keys this task needs) to BOTH locales; reviewer asserts en/ar key parity (no magic totals). `plans/page.tsx:35` `assistant_quota` banner untouched.
+6. `excluded_count` rides PROSE + TRACE ONLY — `result_summary` text ("N projects excluded") + trace payload. No new wire field (kills the B10 gap with zero schema change).
+**Reviewer:** fresh `general` subagent — re-runs the two greps, checks both locales for the new keys, renders table snapshot.
+**Verify:** `test:ci -- assistant-chat`, typecheck, lint.
+
+## Task 5 — `model.ts`: schemas + parse + union (ONLY)
+
+**Goal:** `TOOL_SCHEMAS` (14 entries), `parseAssistantToolCall`, `ToolName` union. Nothing else.
+**Files:** `model.ts` (EDIT — `TOOL_SCHEMAS` at `:49-55`, `parseAssistantToolCall` at `:84-92`, `toolCatalog` at `:204`).
+**Steps:**
+1. (RED) Test asserts `patch` PASSTHROUGH: `parseAssistantToolCall("update_experiment", {experiment_id: UUID, patch: {status:"running", extra:"x"}})` returns patch WITH `extra` intact. Fails today (zod `z.object` strips unknown keys by default — `updateExperimentArgs.patch` at `model.ts:41-44` — so the assertion fails pre-fix, proving the test is load-bearing). Implement: `patch: z.record(z.unknown())` passthrough.
+2. `TOOL_SCHEMAS` gains exactly the 14 gateway schemas (imported via the relative `packages/tools/schemas` form, re-exported for compat); `parseAssistantToolCall` dispatches on all 14; `ToolName` union exported.
+3. EXPLICITLY OUT (→ Task 6a): catalog advertisement text, `defaultTools` executor branches, trailing-`else` guard. Rationale: advertising a tool whose executor isn't wired = wrong-card window.
+**Reviewer:** fresh `general` subagent — asserts `TOOL_SCHEMAS` key count === 14 and no `defaultTools` diff in this task (`git diff --stat` shows model.ts only + tests).
+**Verify:** `test:ci -- assistant-chat` (parse subset), typecheck, lint.
+
+## Task 6a — Gateway order + limbs + traceTool widening
+
+**Goal:** enforce order ownership→rate→parse→family-consume→execute; three new limbs; trace widening.
+**Files:** `http.ts` (EDIT), `quota.ts` (consume call-site).
+**Steps:**
+1. (RED) `rate-limit.test.ts`: 11th tool call in 60s → 429 `{code, retryAfter, plans_url}` with `retryAfter` = seconds until window reset; `secrets-guard.test.ts`: tool args containing `sk-` / `BEGIN PRIVATE KEY` → denied pre-execution. Both fail (no limbs).
+2. Gateway order in tool-call path: (a) ownership check, (b) rate limit `assistant-tools:<user>` 10/min (NEW limiter — create in this task), (c) `parseAssistantToolCall`, (d) `checkFamilyQuota`+`consumeFamily` (units=1), (e) execute via `defaultTools` branches (module-private `defaultTools`, `http.ts:344` — add thin delegates to the `packages/tools` fns from Task 3).
+3. Denial JSON: `{code:"RATE_LIMITED"|"FAMILY_QUOTA"|"SECRET_IN_ARGS", retryAfter, plans_url:"/plans?reason=assistant_quota"}` — reuses the existing `assistant_quota` banner (`plans/page.tsx:35`); no page change.
+4. `traceTool` widening (owned HERE, not Task 7): signature gains `{guard_decision, guard_blocked, family, consumed}`; assert `ctx.db` is the service-role client — add lint-assertion test: `traceTool` called with a non-service client throws (prevents RLS-silenced trace writes).
+5. Quota semantics (locked): FIRST execution (confirm of proposal, or direct run) consumes 1 unit. Retries NEVER consume — advisory `checkFamilyQuota(...,0)` only (deny with deterministic card if exhausted NOW, else execute). No double-charge by construction (sequential double-retry creates two rows via `persistToolResult` but charges zero). Note `confirmToolRow` resolves in place (`http.ts:1111-1114` — double-confirm 409s, no re-execution, single consume). This closes the post-exhaustion bypass with zero double-charge.
+**Reviewer:** fresh `general` subagent — replays order violation (e.g., consume-before-parse attempt) and confirms denial JSON shape.
+**Verify:** `test:ci -- rate-limit`, `test:ci -- secrets-guard`, typecheck, lint.
+
+## Task 6b — Undo / artifact guards (fixture-exact tests)
+
+**Goal:** `update_experiment` scoping, retry/undo placement, split-brain serialization.
+**Files:** `http.ts` (EDIT — undo path + `retryToolRow`), tests in `assistant-tool-actions.test.ts` (EXTEND).
+**Steps:**
+1. (RED — using existing fixtures at `assistant-tool-actions.test.ts:122-149` `makeCtx`, `:160-167` `failedSaveRow` shape):
+   - retry refuses `update_experiment`: seed `messages:[{id:"m-fail-upd-1", conversation_id:CONV, role:"tool", content:"Action failed: boom — you can retry this action.", tool_name:"update_experiment", tool_args:{experiment_id:EXP_ID, patch:{status:"running"}}}]`, call `handleToolAction(ctx,{action:"retry",message_id:"m-fail-upd-1"})` → expect 422 `{code:"NOT_DESTRUCTIVE"}`. Fails (retry re-executes today).
+   - proposal-row undo stays 422: seed `{content:"PROPOSED_ACTION: ...", tool_name:"update_experiment"}` → `handleToolAction(ctx,{action:"undo",...})` → 422 `NOT_UNDOABLE` (locks in: NO contract change for proposal rows).
+   - split-brain (Review Focus 5): two concurrent retries on same failed `save_memory` row → executor mock invoked exactly once.
+   All fail pre-fix.
+2. Implement: refusal BEFORE the `:1062` `FAILED_PREFIX` check in `retryToolRow` (placement stated so the check order is reviewable). Rationale: destructive tools execute ONLY via the confirm path (`confirmToolRow` at `:1096` REQUIRES destructive, 422 `NOT_DESTRUCTIVE` otherwise) — the retry path refusing them is the symmetric half. Per-row mutex (in-memory `Map<message_id, Promise>` — single-instance safe; document multi-instance limitation in comment); proposal-row 422 unchanged.
+3. `plans-experiments.test.ts` (owned here): `update_experiment` scoped to owned experiments only (cross-user id → 403).
+**Reviewer:** fresh `general` subagent — runs the concurrency test 10× (flakiness check), verifies refusal placement by reading `retryToolRow`.
+**Verify:** `test:ci -- assistant-tool-actions`, `test:ci -- plans-experiments`, typecheck, lint.
+
+## Task 6c — Grounding / quote rules
+
+**Goal:** quote-verbatim, grounding-status propagation, sanitizer composition enforcement.
+**Files:** `http.ts` (EDIT — grounding block), `companion/escape.ts` (EDIT if needed).
+**Steps:**
+1. (RED) `companion-api.test.ts`: tool result containing `"a > b && c < d"` renders escaped in SSE (`&gt;`/`&lt;`/`&amp;` present, raw absent); quote path returns VERBATIM span (no truncation mid-quote). Fails (raw passthrough today).
+2. `ORDER BY created_at` placement: evidence query orders by `created_at` (add `collected_at` tiebreak ONLY if column exists — probe first; if absent, `created_at` alone + code comment).
+3. Enforce `toUntrustedField()` (Task 3 Step-6 composition) at all user-content→prompt insertions in the tool path; grep-verify no bare `truncateField(` remains in `http.ts` tool path.
+4. `grounding_status` propagation: `unresolved` tool results surface the existing `grounding_status` value (column exists per migration `20261009_add_evidence_grounding_status.sql:6`) — no new column.
+**Reviewer:** fresh `general` subagent — XSS payload round-trip, quote-verbatim check.
+**Verify:** `test:ci -- companion-api`, typecheck, lint.
+
+## Task 7 — Analysis depth + evidence partition + UTC buckets
+
+**Goal:** `partitionRowsByStartup`, `clampDepth`, UTC-day buckets, 60k cap, NULL-workspace guard.
+**Files:** `packages/tools/analysis.ts` (EDIT — created Task 3, EXTENDED here), `analysis.test.ts` (NEW).
+**Steps:**
+1. (RED) `analysis.test.ts` (NEW file): `partitionRowsByStartup(rows, ids)` drops rows whose startup not in `ids` (fails: helper doesn't exist); `clampDepth(args, rawMessage)` caps depth at 3 (fails); NULL-startup-ids (Review Focus 1): `collectReportEvidence(db, uid, {startup_ids: []})` → `{rows: [], excluded_count: 0}` with `db.from` never called with `"decisions"` (fails: queries today — the Task-3 version has no early return); UTC buckets (Review Focus 3): two seeds straddling midnight UTC land in different buckets (fails). `isMarketLine` regression assertion included in same file (green since Task 3 — documents gateway behavior).
+2. Implement helpers in `analysis.ts`; `collectReportEvidence` early-returns `{rows: [], excluded_count: 0}` on empty ids BEFORE any query.
+3. 60k cap: `ANALYSIS_CONTEXT_CAP = 60_000` const in `analysis.ts`; overflow → `result_summary` suffix `"[truncated]"` + trace `verification:{context_truncated:true}` (no wire change).
+**Reviewer:** fresh `general` subagent — verifies early-return placement (no query precedes it) and UTC bucketing with DST-adjacent dates.
+**Verify:** `test:ci -- analysis`, typecheck, lint.
+
+## Task 8 — Portfolio export + agent intake (exact anchors)
+
+**Goal:** `GET_portfolioExport`, agent four-stage clamp, intake idempotency, metered-breach test.
+**Files:** `app/api/reports/portfolio/export/route.ts` (NEW), `app/api/agent/route.ts` (EDIT — intake region only), `reports-export`-adjacent tests (EXTEND).
+**Steps:**
+1. (RED) `reporting.test.ts` (owned here): portfolio CSV test mirroring `reports-export.test.ts:185-187` — zero-data startup → 200 header-only CSV (fails: route missing); metered-breach: agent call exceeding family cap mid-run → deterministic card + `consumed:false` trace (fails).
+2. `GET_portfolioExport` + `GET_singleExport` (names locked — follow the route's tested export pattern: `import { GET as exportGET }` per `reports-export.test.ts:16` + local req builder, NOT invented helper names).
+3. Agent intake (verified anchors — defs vs call-sites distinguished): skill DEFS at `route.ts:864` (intake), `:1136` (market), `~:1389` (experiment), `:1663` (memo) — reference only, DO NOT EDIT. Stage CALL-SITES in the pipeline: `:2440` (intake), `:2476` (market), `:2502` (experiment), `:2577` (memo). Add per-family accumulators + clamp at pipeline scope (~:2430, beside existing global counters); persist region `:2698-2712` (`createExperiment` import + inserts) UNTOUCHED (reviewer asserts `git diff` on that hunk is empty).
+4. Intake idempotency (Review Focus 4): `run_validation` re-executes when underlying data changed — implement `validation_input_hash` comparison against the last run's hash stored in the trace payload (NO new column, NO migration); test per Review Focus 4.
+5. `createExperiment` mapping (spec wins): intake `create_experiment` → `createExperiment` fn.
+**Reviewer:** fresh `general` subagent — diffs agent route (intake region only, persist untouched), runs metered-breach test.
+**Verify:** `test:ci -- reporting`, typecheck, lint.
+
+## Task 9 — E2E harness (split from old Task 6)
+
+**Goal:** Playwright e2e proving tool-call → card-render → CSV-download path.
+**Files:** `apps/web/e2e/tools-gateway.spec.ts` (NEW).
+**Steps:**
+1. (RED) Spec file asserting: assistant tool call renders deterministic table card; CSV download returns 200 with `content-disposition: attachment`. Fails (no harness).
+2. Minimal harness: reuse `playwright.config.ts` (verified present); `e2e/` has specs but NO `fixtures/` dir (verified) → inline seed in the spec file + document the seeding in a header comment. Do NOT invent a shared seed framework.
+3. Keep to 3 specs max (table card, CSV download, quota-denied card) — e2e is smoke, not coverage.
+**Reviewer:** fresh `general` subagent — runs `npm run test:e2e -- tools-gateway` once, verifies all 3 pass and no other e2e broke.
+**Verify:** `npm run test:e2e -- tools-gateway` + typecheck + lint.
 
 ---
 
-### Task 1: Family ledger + trace taxonomy migrations
-
-**Files:**
-- Create: `supabase/migrations/20261010000001_assistant_tool_quota.sql`
-- Create: `supabase/migrations/20261010000002_trace_guard_events.sql`
-- Test: extend `apps/web/src/lib/__tests__/assistant-quota.test.ts`
-
-**Interfaces:**
-- Consumes: `0015` RPC shape (`consume_assistant_message(uuid, integer)`, `refund_assistant_message(uuid)`).
-- Produces: `consume_tool_family(p_user uuid, p_family text, p_max integer, p_units integer)` → `{allowed, used, remaining}`; `refund_tool_family(p_user uuid, p_family text)`; `refund_both_global_and_family(p_user uuid, p_family text)`; CHECK including `guard_decision`, `guard_blocked`. Later tasks call these exact names.
-
-- [ ] **Step 1: Write the failing test** in `apps/web/src/lib/__tests__/assistant-quota.test.ts`:
-
-```ts
-it("consume_tool_family starts closed until migration lands", async () => {
-  const { error } = await supabase.rpc("consume_tool_family", {
-    p_user: "00000000-0000-0000-0000-000000000000",
-    p_family: "reports",
-    p_max: 10,
-    p_units: 1,
-  });
-  expect(error).toBeNull();
-});
-```
-
-- [ ] **Step 2: Run to verify it fails**
-
-Run: `npm run test:ci -- assistant-quota` (from `apps/web/`)
-Expected: FAIL with function does not exist.
-
-- [ ] **Step 3: Write migration m1** `supabase/migrations/20261010000001_assistant_tool_quota.sql` (mirrors `0015:47-86` exactly, `set search_path = ''`, FOR UPDATE on consume only):
-
-```sql
-create table if not exists public.assistant_tool_quota (
-  user_id uuid not null references auth.users (id) on delete cascade,
-  family text not null check (family in ('reports','analysis','plans_write','general')),
-  day date not null,
-  used_count integer not null default 0 check (used_count >= 0),
-  primary key (user_id, family, day)
-);
-alter table public.assistant_tool_quota enable row level security;
--- service-role only, zero public policies (0015:54 precedent).
-
-create or replace function public.consume_tool_family(p_user uuid, p_family text, p_max integer, p_units integer default 1)
-returns table (allowed boolean, used integer, remaining integer)
-language plpgsql security definer set search_path = '' as $$
-declare v_used integer; v_day date := (now() at time zone 'utc')::date;
-begin
-  insert into public.assistant_tool_quota (user_id, family, day, used_count)
-  values (p_user, p_family, v_day, 0) on conflict (user_id, family, day) do nothing;
-  select used_count into v_used from public.assistant_tool_quota
-   where user_id = p_user and family = p_family and day = v_day for update;
-  if v_used + p_units > p_max then return query select false, v_used, p_max - v_used;
-  else update public.assistant_tool_quota set used_count = used_count + p_units
-    where user_id = p_user and family = p_family and day = v_day;
-    return query select true, v_used + p_units, p_max - (v_used + p_units);
-  end if;
-end; $$;
-revoke all on function public.consume_tool_family(uuid, text, integer, integer) from public;
-revoke all on function public.consume_tool_family(uuid, text, integer, integer) from anon;
-grant execute on function public.consume_tool_family(uuid, text, integer, integer) to authenticated, service_role;
-
-create or replace function public.refund_tool_family(p_user uuid, p_family text)
-returns void language plpgsql security definer set search_path = '' as $$
-begin
-  update public.assistant_tool_quota set used_count = greatest(used_count - 1, 0)
-   where user_id = p_user and family = p_family and day = (now() at time zone 'utc')::date;
-end; $$;
-revoke all on function public.refund_tool_family(uuid, text) from public;
-revoke all on function public.refund_tool_family(uuid, text) from anon;
-grant execute on function public.refund_tool_family(uuid, text) to authenticated, service_role;
-
-create or replace function public.refund_both_global_and_family(p_user uuid, p_family text)
-returns void language plpgsql security definer set search_path = '' as $$
-declare v_day date := (now() at time zone 'utc')::date;
-begin
-  update public.assistant_quota set used_count = greatest(used_count - 1, 0)
-   where user_id = p_user and day = v_day;
-  update public.assistant_tool_quota set used_count = greatest(used_count - 1, 0)
-   where user_id = p_user and family = p_family and day = v_day;
-end; $$;
-revoke all on function public.refund_both_global_and_family(uuid, text) from public;
-revoke all on function public.refund_both_global_and_family(uuid, text) from anon;
-grant execute on function public.refund_both_global_and_family(uuid, text) to authenticated, service_role;
-```
-
-- [ ] **Step 4: Write migration m2** `supabase/migrations/20261010000002_trace_guard_events.sql`:
-
-```sql
-alter table public.trace_events drop constraint if exists trace_events_event_type_check;
-alter table public.trace_events add constraint trace_events_event_type_check check (
-  event_type in ('tool_call','tool_result','verification','decision','error',
-    'skill_start','skill_end','companion_inject','companion_infer','companion_decide',
-    'guard_decision','guard_blocked')
-);
-```
-
-- [ ] **Step 5: Run tests + typecheck**
-
-Run: `npm run test:ci -- assistant-quota` then `npm run typecheck` (from `apps/web/`)
-Expected: PASS, PASS.
-
-- [ ] **Step 6: Commit**
-
-```bash
-git add supabase/migrations/2026101000000*.sql apps/web/src/lib/__tests__/assistant-quota.test.ts
-git commit -m "feat(guard): family quota ledger + guard trace taxonomy"
-```
-
-### Task 2: Extract shared CSV builders (thin-wrapper route)
-
-**Files:**
-- Create: `apps/web/src/lib/reports-csv.ts`
-- Modify: `apps/web/src/app/api/reports/[startupId]/export/route.ts` (thin wrapper only)
-- Test: `apps/web/src/app/api/__tests__/reports-export.test.ts` (must stay green, zero behavior change)
-
-**Interfaces:**
-- Consumes: current private functions at `route.ts:35-40,44-50,111-209`.
-- Produces: `resolveLocale(req: Request): "ar" | "en"`; `formatNumber(v: number, locale): string`; `formatDate(v: string, locale): string`; `buildRows(...)` (same params/return as today); `FILENAME_PREFIX = "report-"`. Task 8 imports all of these.
-
-- [ ] **Step 1: Write the failing import test** — append to `reports-export.test.ts`:
-
-```ts
-import { resolveLocale, buildRows } from "@/lib/reports-csv";
-it("shared csv builders are importable", () => {
-  expect(typeof resolveLocale).toBe("function");
-  expect(typeof buildRows).toBe("function");
-});
-```
-
-- [ ] **Step 2: Run to verify it fails**
-
-Run: `npm run test:ci -- reports-export` (from `apps/web/`)
-Expected: FAIL with module not found.
-
-- [ ] **Step 3: Move code verbatim** — copy `resolveLocale, formatNumber, formatDate, str, num, cell, buildRows` from `route.ts:35-40,44-50,111-209` into `apps/web/src/lib/reports-csv.ts` with identical bodies; route imports them (`import { resolveLocale, formatNumber, formatDate, buildRows } from "@/lib/reports-csv"`) and deletes its private copies. No logic change.
-
-- [ ] **Step 4: Run tests + typecheck**
-
-Run: `npm run test:ci -- reports-export` then `npm run typecheck` (from `apps/web/`)
-Expected: PASS (all existing assertions incl. BOM, header, locale, 404 oracle), PASS.
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add apps/web/src/lib/reports-csv.ts "apps/web/src/app/api/reports/[startupId]/export/route.ts" apps/web/src/app/api/__tests__/reports-export.test.ts
-git commit -m "refactor(reports): extract shared csv builders, thin export route"
-```
-
-### Task 3: Gateway package + guard core
-
-**Files:**
-- Create: `packages/tools/schemas.ts`, `packages/tools/tool-guard.ts`, `packages/tools/reporting.ts`, `packages/tools/analysis.ts`, `packages/tools/plans.ts`
-- Modify: `packages/tools/index.ts` (append 5 re-exports)
-- Test: `apps/web/src/app/api/__tests__/tool-guard.test.ts` (new)
-
-**Interfaces:**
-- Consumes: Task 1 RPC names; `@/lib/experiments` (`createExperiment`, `ExperimentInput`); `@/lib/reports-csv` builders.
-- Produces: `ToolFamily = "reports" | "analysis" | "plans_write" | "general"`; `FAMILY_OF: Record<string, ToolFamily>` (exhaustive; `checkFamilyQuota` throws on unknown); `checkFamilyQuota(admin, userId, family, units): Promise<{allowed, used, remaining}>`; `traceGuardDecision(admin, {userId, family, allowed, used, max, kind})`; `checkAgentToolBudget(family, projectedFamilyTotal): void` (throws `Tool family budget exceeded (<family>)`); `PORTFOLIO_STARTUP_LIMIT = 50`; `PORTFOLIO_ROW_CAP = 5000`; `PER_STARTUP_CAPS = {decisions: 5, assumptions: 10, evidence: 10, experiments: 10}`; `FAMILY_FALLBACK: Record<ToolFamily, "search" | "gemini_call">` (`reports→search`, others→`gemini_call`); `AGENT_FAMILY_CAP = {reports: 0.005, analysis: 0.007, plans_write: 0.010, general: 0.005}`; `isMarketLine(line: string): boolean` (`/$|%|million|billion|market worth|http/` after marker-strip); `createPlanExperiment` (forces `status: "draft"`, traces `{status_forced_draft: true, requested}`).
-
-- [ ] **Step 1: Write the failing test** `apps/web/src/app/api/__tests__/tool-guard.test.ts`:
-
-```ts
-import { FAMILY_OF, checkAgentToolBudget } from "@tools/tool-guard";
-it("every gateway tool maps to exactly one family", () => {
-  for (const t of ["get_report_link","export_startup_csv","get_portfolio_summary","export_portfolio_csv","navigate","get_portfolio_status","compare_projects","create_experiment","update_experiment","run_validation","save_memory"]) {
-    expect(FAMILY_OF[t]).toBeDefined();
-  }
-  expect(FAMILY_OF["run_validation"]).toBe("plans_write");
-});
-it("unknown family throws fail-closed", () => {
-  expect(() => checkAgentToolBudget("nope" as never, 0)).toThrow();
-});
-```
-
-- [ ] **Step 2: Run to verify it fails**
-
-Run: `npm run test:ci -- tool-guard` (from `apps/web/`)
-Expected: FAIL with module not found.
-
-- [ ] **Step 3: Implement `schemas.ts`** — zod for the 6 new tools (`get_report_link`, `export_startup_csv`, `get_portfolio_summary`, `export_portfolio_csv`, `get_portfolio_status`, `compare_projects({startup_ids: z.array(UUID).min(2).max(10), depth: z.enum(["quick","deep"]).default("quick")})`) + `ToolFamily` enum; `reporting.ts` with cap constants + `exportPortfolioCsvUrl()` returning `/api/reports/portfolio/export?scope=all&format=csv`; `analysis.ts` with `isMarketLine`; `plans.ts` wrapper forcing draft; `tool-guard.ts` with `FAMILY_OF` (reports: 4 reporting + navigate; analysis: status + compare; plans_write: create + update + run_validation; general: save_memory), quota/budget/trace helpers; extend `index.ts`:
-
-```ts
-export * from "./schemas";
-export * from "./tool-guard";
-export * from "./reporting";
-export * from "./analysis";
-export * from "./plans";
-```
-
-- [ ] **Step 4: Run tests + typecheck**
-
-Run: `npm run test:ci -- tool-guard` then `npm run typecheck` (from `apps/web/`)
-Expected: PASS, PASS.
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add packages/tools/ apps/web/src/app/api/__tests__/tool-guard.test.ts
-git commit -m "feat(tools): unified gateway package with family guard"
-```
-
-### Task 4: Deterministic card wire + i18n + plans surface
-
-**Files:**
-- Modify: `apps/web/src/lib/assistant/types.ts`, `apps/web/src/lib/assistant/cards.ts`, `apps/web/src/app/[locale]/assistant/ActionCards.tsx`, `apps/web/src/lib/assistant/format.ts`, `apps/web/src/app/[locale]/assistant/AssistantPanel.tsx`, `apps/web/src/app/[locale]/plans/page.tsx`, `apps/web/messages/en.json`, `apps/web/messages/ar.json`
-- Test: `apps/web/src/app/api/__tests__/assistant-tool-actions.test.ts`
-
-**Interfaces:**
-- Consumes: Task 3 wire contract (field names below — verbatim).
-- Produces: rendered table cards; hidden Retry on deterministic; Arabic family-quota banners with `plans_url`.
-
-- [ ] **Step 1: Write the failing test** in `assistant-tool-actions.test.ts`:
-
-```ts
-import { shapeToolCard } from "@/lib/assistant/cards";
-it("passes deterministic + table through the card", () => {
-  const c = shapeToolCard("get_portfolio_summary", "ok", {
-    deterministic: true, code: "TOO_MANY_PROJECTS",
-    table: { columns: ["a"], rows: [["b"]] },
-  } as never);
-  expect((c as { deterministic?: boolean }).deterministic).toBe(true);
-});
-it("tool urls are never locale-prefixed", () => {
-  for (const u of ["/reports/abc", "/api/reports/x/export?format=csv"]) {
-    expect(u.startsWith("/en/") || u.startsWith("/ar/")).toBe(false);
-  }
-});
-```
-
-- [ ] **Step 2: Run to verify it fails**
-
-Run: `npm run test:ci -- assistant-tool-actions` (from `apps/web/`)
-Expected: FAIL (`deterministic` dropped).
-
-- [ ] **Step 3: Implement the wire diff** — add to `SseToolEvent`, `ToolCard`, `ShapedToolCard`: `deterministic?: boolean; code?: string; table?: { columns: string[]; rows: string[][] }; retryAfter?: number; plans_url?: string`. `shapeToolCard` passes all five. `ServerCard` + `toToolCard` + `toolCardFromRow` pass all five. `showRetry` becomes:
-
-```tsx
-const showRetry = card.error && !card.undone && !card.deterministic && card.messageId;
-```
-
-Table branch renders `card.table` (header + rows). Icon map: `get_report_link→FileText, export_startup_csv→Download, export_portfolio_csv→Download, get_portfolio_summary→LayoutGrid` (extend `ICONS` + imports; fallback `?? Brain` retained; `UNDOABLE` untouched). `formatSseError` branches on `TOO_MANY_PROJECTS | TOOL_FAMILY_QUOTA_EXHAUSTED | INVALID_ARGS` + `family`. `AssistantPanel` renders SSE `plans_url` as banner link. `/plans` accepts `reason=tool_quota&family=`.
-
-- [ ] **Step 4: Add i18n keys to BOTH files** — actions: `report_open "Open report" / "فتح التقرير"`, `csv_download "Download CSV" / "تنزيل CSV"`, `portfolio_title "Portfolio summary" / "ملخص المحفظة"`, `table_name "Startup" / "المشروع"`, `table_stage "Stage" / "المرحلة"`, `table_verdict "Verdict" / "القرار"`, `table_confidence "Confidence" / "الثقة"`, `table_evidence "Evidence" / "الأدلة"`, `table_experiments "Experiments" / "التجارب"`; errors: `quota_reports_exhausted "Daily report limit reached (10/day). Back tomorrow." / "بلغت الحد اليومي للتقارير (10/يوم). عُد غداً."`, `quota_analysis_exhausted "Daily analysis limit reached (10/day). Back tomorrow." / "بلغت الحد اليومي للتحليل (10/يوم). عُد غداً."`, `quota_plans_exhausted "Daily plan-writes limit reached (20/day). Back tomorrow." / "بلغت الحد اليومي لكتابات الخطط (20/يوم). عُد غداً."`, `quota_general_exhausted "Daily limit reached (10/day). Back tomorrow." / "بلغت الحد اليومي (10/يوم). عُد غداً."`, `too_many_projects "Compare up to 10 projects at once." / "قارن حتى 10 مشاريع كحد أقصى في المرة الواحدة."`, `tool_family_quota_exhausted "Tool quota exhausted for today." / "انتهت حصة الأدوات لهذا اليوم."`.
-
-- [ ] **Step 5: Run tests + typecheck**
-
-Run: `npm run test:ci -- assistant-tool-actions` then `npm run typecheck` (from `apps/web/`)
-Expected: PASS, PASS.
-
-- [ ] **Step 6: Commit**
-
-```bash
-git add apps/web/src/lib/assistant/types.ts apps/web/src/lib/assistant/cards.ts "apps/web/src/app/[locale]/assistant/ActionCards.tsx" apps/web/src/lib/assistant/format.ts "apps/web/src/app/[locale]/assistant/AssistantPanel.tsx" "apps/web/src/app/[locale]/plans/page.tsx" apps/web/messages/en.json apps/web/messages/ar.json apps/web/src/app/api/__tests__/assistant-tool-actions.test.ts
-git commit -m "feat(assistant): deterministic card wire, table cards, quota surface"
-```
-
-### Task 5: Assistant model wiring (new tools + per-call isolation)
-
-**Files:**
-- Modify: `apps/web/src/lib/assistant/model.ts`
-- Test: `apps/web/src/app/api/__tests__/assistant-chat.test.ts`
-
-**Interfaces:**
-- Consumes: Task 3 `schemas.ts` zod objects.
-- Produces: `TOOL_SCHEMAS`/`TOOL_NAMES` with 11 tools; `toolCatalog()` entries for the 6 new tools (`update_experiment` patch advertises `{status?, design?, assumption_id?}`; `create_experiment` status marked `IGNORED — server forces draft`); per-call isolation (one malformed call → deterministic error card for that call, others execute).
-
-- [ ] **Step 1: Write the failing test** in `assistant-chat.test.ts`:
-
-```ts
-import { parseAssistantToolCall, TOOL_NAMES } from "@/lib/assistant/model";
-it("parses update_experiment with assumption_id", () => {
-  const c = parseAssistantToolCall("update_experiment", {
-    experiment_id: "11111111-1111-4111-8111-111111111111",
-    patch: { assumption_id: "22222222-2222-4222-8222-222222222222" },
-  });
-  expect(c.name).toBe("update_experiment");
-});
-it("catalog covers every schema", () => {
-  for (const n of TOOL_NAMES) expect(n.length).toBeGreaterThan(0);
-  expect(TOOL_NAMES).toContain("compare_projects");
-});
-```
-
-- [ ] **Step 2: Run to verify it fails**
-
-Run: `npm run test:ci -- assistant-chat` (from `apps/web/`)
-Expected: FAIL (unknown tool / stripped patch).
-
-- [ ] **Step 3: Implement** — extend `TOOL_SCHEMAS` with the 6 new tools (import zod from `packages/tools/schemas.ts`); add `assumption_id: UUID.nullable().optional()` to `updateExperimentArgs.patch` (`model.ts:39-45`); update `toolCatalog()` entries; change `normalizeEnvelope` + tool loop contract to per-call isolation (malformed call → `{error: true, deterministic: true, code: "INVALID_ARGS"}` card for that call instead of failing the turn).
-
-- [ ] **Step 4: Run tests + typecheck**
-
-Run: `npm run test:ci -- assistant-chat` then `npm run typecheck` (from `apps/web/`)
-Expected: PASS, PASS.
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add apps/web/src/lib/assistant/model.ts apps/web/src/app/api/__tests__/assistant-chat.test.ts
-git commit -m "feat(assistant): gateway tool schemas, catalog, per-call isolation"
-```
-
-### Task 6: Assistant execution wiring (guard, draft, L2, claims, injection)
-
-**Files:**
-- Modify: `apps/web/src/lib/assistant/http.ts`, `apps/web/src/lib/assistant/quota.ts`, `apps/web/src/app/api/assistant/route.ts`, `apps/web/src/app/api/assistant/tools/route.ts`
-- Test: `assistant-tool-actions.test.ts` + `assistant-chat.test.ts`
-
-**Interfaces:**
-- Consumes: Task 1 RPCs, Task 3 `checkFamilyQuota`/`traceGuardDecision`/`FAMILY_OF`, Task 5 schemas.
-- Produces: execution-time family gate in tool loop; forced-draft; `assumption_id` forwarding; L2 retry refusal; corrected plan-claim guard; injection wrapping; quota helpers `consumeFamily(refundFamily)` in `quota.ts`.
-
-- [ ] **Step 1: Write the failing tests** in `assistant-tool-actions.test.ts`:
-
-```ts
-it("retry refuses update_experiment rows", async () => {
-  const res = await POST_toolAction({ rowId: "proposal-update-row", action: "retry" });
-  expect(res.status).toBe(422);
-  expect(res.body.code).toBe("NOT_DESTRUCTIVE");
-});
-it("undo on update_experiment stays 422 NOT_UNDOABLE", async () => {
-  const res = await POST_toolAction({ rowId: "proposal-update-row", action: "undo" });
-  expect(res.status).toBe(422);
-  expect(res.body.code).toBe("NOT_UNDOABLE");
-});
-```
-
-(Adapt `POST_toolAction` to the suite's existing helper shape.)
-
-- [ ] **Step 2: Run to verify they fail**
-
-Run: `npm run test:ci -- assistant-tool-actions` (from `apps/web/`)
-Expected: FAIL (retry executes / wrong code).
-
-- [ ] **Step 3: Implement in `http.ts`** — per-tool loop wraps each execution with `checkFamilyQuota` (quick=1, deep=3 analysis units; denial → deterministic `TOOL_FAMILY_QUOTA_EXHAUSTED` SSE + `trace(guard_blocked)`; turn continues); `create_experiment` forces `status: "draft"` + `trace(verification: {status_forced_draft: true, requested})`; forward `assumption_id` in update (delete narrowing cast at `http.ts:360-364`); `retryToolRow` returns 422 `NOT_DESTRUCTIVE` for `update_experiment` rows (never re-executes; no new proposal); `PLAN_CLAIM_RE = /Experiment (created|updated)|experiment (created|updated)|تم (إنشاء|تحديث) (التجربة|الخطة|تجربة|خطة)|أنشأ(ت)? (تجربة|خطة)/i` with `hasSuccessfulPlan` (this-turn create success OR confirm-success since conversation start; bare proposal never satisfies); wrap grounding fields (`startupBrief` name/one_liner/stage, `compiled`, each history content, `safeMessage`) with `truncateField(sanitizeForPrompt(s), 500)` + `<untrusted>` reusing `lib/companion/escape.ts`; `confirmToolRow` consumes 1 `plans_write` (current UTC day — cross-midnight confirm charges the new day); same-row retry never double-charges (idempotency = source `message_id`); tool-action re-executions re-check family + 10/min `assistant-tools:<user>` limiter. `quota.ts` gains `consumeFamily`/`refundFamily` via `ctx.admin`. Both assistant routes pass family-cap context + admin injection.
-
-- [ ] **Step 4: Run tests + typecheck**
-
-Run: `npm run test:ci -- assistant-tool-actions` then `npm run test:ci -- assistant-chat` then `npm run typecheck` (from `apps/web/`)
-Expected: PASS, PASS, PASS.
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add apps/web/src/lib/assistant/http.ts apps/web/src/lib/assistant/quota.ts apps/web/src/app/api/assistant/route.ts apps/web/src/app/api/assistant/tools/route.ts apps/web/src/app/api/__tests__/assistant-tool-actions.test.ts
-git commit -m "feat(assistant): family guard loop, forced draft, L2 safety, plan-claim guard"
-```
-
-### Task 7: Analysis grounding (critic, partitioning, depth, POSITION_RE)
-
-**Files:**
-- Modify: `apps/web/src/lib/assistant/http.ts` (grounding reads), `apps/web/src/lib/utils.ts` (`POSITION_RE` only), `packages/tools/analysis.ts` (partition + clamp helpers)
-- Test: `apps/web/src/app/api/__tests__/analysis.test.ts` (new) + `assistant-chat.test.ts`
-
-**Interfaces:**
-- Consumes: Task 3 `isMarketLine`, Task 5 `compare_projects` schema, Task 6 tool loop.
-- Produces: workspace-gated `IN` reads with caps; `total/returned/truncated`; widened `POSITION_RE`; market-line URL-only rule; depth clamp + trace; `excluded_count` privacy.
-
-- [ ] **Step 1: Write the failing test** `apps/web/src/app/api/__tests__/analysis.test.ts`:
-
-```ts
-import { isMarketLine } from "@tools/analysis";
-it("market lines need urls even with owned numbers", () => {
-  expect(isMarketLine("$50B TAM [S1]")).toBe(true);
-  expect(isMarketLine("stage 1/4 [S1]")).toBe(false);
-});
-```
-
-- [ ] **Step 2: Run to verify it fails**
-
-Run: `npm run test:ci -- analysis` (from `apps/web/`)
-Expected: FAIL with module export missing (or `isMarketLine` absent).
-
-- [ ] **Step 3: Implement** — `ownedEvidenceRows` selects `grounding_status`; new `IN(startup_ids)` reads for `assumptions/decisions/experiments` (workspace gate, caps evidence ≤10/id within global 100, assumptions ≤10/id, decisions ≤5/id, experiments ≤10/id; first-ids-win by `updated_at DESC`; `truncated` flag); market-pattern lines pass `claimHasUrlSupport` against evidence-only rows (owned support never applies); `POSITION_RE` becomes `/(?:stage\s*\d+\s*(?:of|\/)\s*\d+|\(?\d+\s*\/\s*\d+\)?|\d+\s*of\s*\d+|المرحلة\s*\d+\s*من\s*\d+)/i`; depth clamp (`deep` only when `args.depth == "deep"` AND user message matches `/بعمق|deeply|مقارنة معمقة/i` AND `ids.length <= 10`, else quick + `trace(verification: {depth_clamped: true})`); foreign ids excluded with `excluded_count` only (never uuids in cards/trace); `[S#]` over included-only; max tool-result context 60k chars (truncate + flag).
-
-- [ ] **Step 4: Run tests + typecheck**
-
-Run: `npm run test:ci -- analysis` then `npm run test:ci -- assistant-chat` then `npm run typecheck` (from `apps/web/`)
-Expected: PASS, PASS, PASS.
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add packages/tools/analysis.ts apps/web/src/lib/assistant/http.ts apps/web/src/lib/utils.ts apps/web/src/app/api/__tests__/analysis.test.ts
-git commit -m "feat(analysis): grounded compare with partitioned reads and market rule"
-```
-
-### Task 8: Portfolio CSV route + agent stage calls + acceptance
-
-**Files:**
-- Create: `apps/web/src/app/api/reports/portfolio/export/route.ts`
-- Modify: `apps/web/src/app/api/agent/route.ts`
-- Test: extend `reports-export.test.ts`; new `reporting.test.ts`; `npm run test:e2e` flows
-
-**Interfaces:**
-- Consumes: Task 2 builders, Task 3 constants + `checkAgentToolBudget`, Task 4 cards, Task 6 guard.
-- Produces: `GET /api/reports/portfolio/export?scope=all&format=csv`; stage-scoped agent gateway calls with forced-draft clamp + per-family budget; green acceptance.
-
-- [ ] **Step 1: Write the failing test** in `reports-export.test.ts`:
-
-```ts
-it("portfolio export requires scope=all and format=csv", async () => {
-  const res = await GET_portfolioExport({ scope: "all" });
-  expect(res.status).toBe(400);
-});
-it("startupId=portfolio never resolves as uuid", async () => {
-  const res = await GET_singleExport("portfolio");
-  expect(res.status).toBe(400);
-});
-```
-
-(Adapt to the suite's request helpers.)
-
-- [ ] **Step 2: Run to verify they fail**
-
-Run: `npm run test:ci -- reports-export` (from `apps/web/`)
-Expected: FAIL (route missing).
-
-- [ ] **Step 3: Implement the route** — auth + `workspace_members`→`startups` `.in("workspace_id", workspaceIds)` (identical to single-export; NULL-workspace rows 404/empty both routes); 1 `startups` query (`ORDER BY updated_at DESC LIMIT 50`) + 4 batched `IN` queries; ONE header row, per-startup `header,startup,name,"<name>"` sentinels (full UUIDs in item col), ONE global footer (raw-ASCII counts, single `generated_at`) + `footer,truncation,truncated,true` when capped; 5000-row cap; locale `NEXT_LOCALE` cookie → `Accept-Language` → `en`; BOM; `Content-Disposition: attachment; filename="portfolio-all.csv"`; `scope==all` + `format==csv` else 400.
-
-- [ ] **Step 4: Implement agent wiring** — market-research stage may call status/compare; decision-memo may call status; experiment stage may call create/update (forced-draft clamp before `route.ts:2700`); intake may call `run_validation`; others none. `checkAgentToolBudget(family, projectedFamilyTotal)` before every gateway call; breach throws `Tool family budget exceeded (<family>)` (whole-run abort) + `trace(guard_blocked)` via admin.
-
-- [ ] **Step 5: Run suites + typecheck + build + e2e**
-
-Run: `npm run test:ci -- reports-export` then `npm run typecheck` then `npm run build` then `npm run test:e2e` (from `apps/web/`)
-Expected: PASS, PASS, exit 0, PASS (locale links, CSV ar/en, compare 2..10 + >10 card, create→undo, update→confirm-once).
-
-- [ ] **Step 6: Commit**
-
-```bash
-git add apps/web/src/app/api/reports/portfolio/export/route.ts apps/web/src/app/api/agent/route.ts apps/web/src/app/api/__tests__/reports-export.test.ts
-git commit -m "feat(reports,agent): portfolio csv route and stage-scoped gateway calls"
-```
-
-## Self-Review
-
-**1. Spec coverage:** §2 gateway → Task 3; RPCs/trace → Task 1; reporting tools → Tasks 2/8; table cards/locale/icons/i18n → Task 4; schemas/catalog/isolation → Task 5; guard loop/draft/assumption/retry/claims/injection/quota → Task 6; grounding/POSITION_RE/depth/partitioning → Task 7; portfolio route/agent → Task 8; acceptance → Task 8 Step 5; compliance (RLS, ledgers, L0/L1/L2, no P2) pinned in Global Constraints + Tasks 1/6/8. No spec section without a task.
-
-**2. Placeholder scan:** no TBD/TODO/"similar to"/unshown code — every code step carries its block; exact SQL, regexes, key strings, route shapes, and commands included.
-
-**3. Type consistency:** `consume_tool_family(uuid, text, integer, integer)` used identically in Tasks 1/3/6; `FAMILY_OF`/`ToolFamily` names identical in Tasks 3/4/6; `deterministic/code/table/retryAfter/plans_url` field set identical in Tasks 3/4/6; `PER_STARTUP_CAPS` values identical in Tasks 3/7; `PLAN_CLAIM_RE`/`POSITION_RE` literals identical in Tasks 6/7; `refund_both_global_and_family(uuid, text)` identical in Tasks 1/6.
-
-**4. Review Focus:** all five lines have owning-task tests (Task 4: #1; Task 8: #2; Task 6: #3, #4; Task 7: #5).
+## Rulings (spec-vs-plan conflicts, locked)
+
+1. **Relative imports, no alias, no package.json** (repo consistency wins): `packages/tools/` is consumed relatively (`utils.ts:16`, `tsconfig.json:15`) and declares itself dependency-free (`campaign.ts:51`). The `@tools/*` alias and `packages/tools/package.json` from plan v1 are WITHDRAWN. `zod` bare-import in the 5 new files only (resolved via `apps/web`; tsc probe in Task 3 Step-2 is the gate); existing modules untouched.
+2. **No `kind` param**: `FAMILY_OF: Record<ToolName, ToolFamily>` with local `ToolName` union (no import cycle, no extra misuse surface).
+3. **`createExperiment` name** (spec wins): camelCase consistent with `runValidation`.
+4. **Proposal-row undo**: stays 422 `NOT_UNDOABLE` — no contract change (existing clients depend on it).
+5. **`excluded_count` carrier**: prose (`result_summary`) + trace only — zero wire change.
+6. **60k cap carrier**: `result_summary` `"[truncated]"` suffix + trace flag — zero wire change.
+7. **Retry quota semantics**: first execution consumes 1 unit; retries NEVER consume (advisory units=0 check only) — no double-charge by construction.
+8. **`ToolFamily` as const object**, not enum (isolatedModules).
+9. **`UUID`**: module-private `const UUID` in `model.ts:16`; gateway defines its own one-liner (no cross-import).
+10. **`plans_url` reuses `assistant_quota`** (`plans/page.tsx:35` banner as-is; no page change) — SUPERSEDES spec v3's `reason=tool_quota&family` which matches no existing code.
+11. **Spec line-anchors are advisory, not gospel**: the implementer greps each spec-cited anchor before using it (several spec anchors drifted, e.g. new-file line numbers); if an anchor is stale, the implementer records the corrected anchor in the task log and the reviewer confirms. Behavior described in spec always wins over a stale number.
+12. **Task 6 split into 6a/6b/6c** + e2e to Task 9: each gate independently reviewable; Task 6 as one unit was unreviewable (7 concerns, 1 gate).
+
+## Self-review checklist (corrected — every item is mechanically checkable)
+
+- [ ] Each task's red test FAILS on unmodified code (reviewer runs red BEFORE green).
+- [ ] `git diff --stat` per task shows ONLY the task's listed files (+ its test files).
+- [ ] No `@/` imports in `packages/tools` (`grep -r "@/“ packages/tools` → empty).
+- [ ] Relative-import convention holds: `grep -r "@tools/" apps/web/src packages/tools` empty; new gateway imports use the `../../../../packages/tools/...` form (Task 3 reviewer).
+- [ ] `shapeToolCard` criterion re-grepped green: every `type:"tool"` push in `http.ts` carries `deterministic?`, all `cardBody` responses route through `shapeToolCard` (Task 4 reviewer).
+- [ ] Denial JSON contains all three keys `{code, retryAfter, plans_url}` with `plans_url="/plans?reason=assistant_quota"` (6a test asserts shape + value).
+- [ ] Concurrency test run 10× green (6b reviewer).
+- [ ] `npm run lint` green after every task (no new violations).
+- [ ] Agent persist region `2698-2712` diff empty post-Task-8.
+- [ ] en/ar locale parity for all new card keys (no invented totals).
+- [ ] All 5 Review Focus pins have named tests (trace: RF1→T7, RF2→T8, RF3→T7, RF4→T8, RF5→T6b).
