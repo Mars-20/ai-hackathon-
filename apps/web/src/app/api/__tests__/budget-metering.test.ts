@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isBudgetExceeded } from "@/lib/utils";
 import { extractUsageCost } from "@/lib/cost";
+import { createAgentFamilyLedger } from "../../../../../../packages/tools/tool-guard.ts";
 
 // Task 3 — runtime metering + per-phase budget + prompt delimiters + router/backoff.
 // RED-first: runtime assertions pin the contract; static assertions fail until
@@ -133,6 +134,15 @@ describe("groq key rotation (static)", () => {
   test("groq 401 (dead key in pool) rotates instead of failing the run", () => {
     // 400/403/404 still fail fast — only a dead KEY is worth rotating past.
     expect(routeSrc).toMatch(/res\.status === 401/);
+  });
+});
+
+describe("agent family spend ledger (tools-gateway Task 3)", () => {
+  test("family spend accounted on createAgentFamilyLedger, isolated per family", () => {
+    const ledger = createAgentFamilyLedger();
+    ledger.record("reports", 0.002);
+    expect(ledger.total("reports")).toBeCloseTo(0.002, 6);
+    expect(ledger.total("analysis")).toBe(0);
   });
 });
 

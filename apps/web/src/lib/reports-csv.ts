@@ -6,59 +6,19 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import type { NextRequest } from "next/server";
 import { isGroundedEvidence } from "@/lib/skills-helpers";
-import type { InvestorScorecard } from "@/lib/types";
+// Task 3 Step-7: row types live in the gateway (single source beside the
+// executors); this module re-exports them so existing @/lib/reports-csv
+// type consumers (the export route) keep working unchanged.
+import type {
+  DecisionRow,
+  StartupDetail,
+} from "../../../../packages/tools/schemas.ts";
+
+export type { DecisionRow, StartupDetail } from "../../../../packages/tools/schemas.ts";
 
 export type AppLocale = "ar" | "en";
 
 export const FILENAME_PREFIX = "report-";
-
-export interface DecisionRow {
-  id: string;
-  verdict: string;
-  confidence: string;
-  rationale: string | null;
-  next_experiment: string | null;
-  sample_size?: number | null;
-  scorecard?: InvestorScorecard | null;
-  created_at: string;
-}
-
-export interface StartupDetail {
-  id: string;
-  name: string;
-  domain: string | null;
-  stage: string;
-  created_at: string;
-  decisions?: DecisionRow[] | null;
-  assumptions?: {
-    id: string;
-    statement: string;
-    category: string | null;
-    risk_level: string | null;
-    status: string | null;
-    reasoning: string | null;
-  }[] | null;
-  evidence?: {
-    id: string;
-    assumption_id: string | null;
-    evidence_type: string | null;
-    source_type: string | null;
-    source_url: string | null;
-    claim: string;
-    strength: string | null;
-    sample_size?: number | null;
-    collected_at: string | null;
-    grounding_status?: string | null;
-    quarantined_at?: string | null;
-  }[] | null;
-  experiments?: {
-    id: string;
-    type: string | null;
-    status: string | null;
-    design: unknown;
-    created_at: string | null;
-  }[] | null;
-}
 
 // Locale the same way the UI does: NEXT_LOCALE cookie (written by the
 // LanguageSwitcher the history page reads via useLocale) wins, then the

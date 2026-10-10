@@ -17,6 +17,10 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "src"),
+      // Ruling R11 (tools-gateway Task 3): mirror of the tsconfig `paths`
+      // entry above — vitest must resolve the same single zod copy
+      // (apps/web/node_modules/zod) for packages/tools imports.
+      zod: path.resolve(__dirname, "node_modules/zod"),
     },
   },
 });

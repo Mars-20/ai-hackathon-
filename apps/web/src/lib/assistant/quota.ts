@@ -79,21 +79,20 @@ export function secondsToUtcMidnight(nowMs: number = Date.now()): number {
 
 /**
  * Daily per-family caps alongside the global outer bound (NOT a partition; a
- * write costs 1 global + 1 family). Single source of truth — Task 3 imports
- * this map; the SQL takes p_max per call (0015 pattern), never its own copy.
+ * write costs 1 global + 1 family). Ruling R10 single source: the map lives
+ * in packages/tools/tool-guard.ts — this module re-exports it (same object
+ * identity; behavior unchanged) so existing @/lib/assistant/quota consumers
+ * and quota tests keep working. The SQL takes p_max per call (0015 pattern),
+ * never its own copy.
  */
-export const FAMILY_QUOTA_MAX = {
-  reports: 10,
-  analysis: 10,
-  plans_write: 20,
-  general: 10,
-} as const;
+export { FAMILY_QUOTA_MAX } from "../../../../../packages/tools/tool-guard.ts";
+import { FAMILY_QUOTA_MAX as FAMILY_QUOTA_MAX_VALUE } from "../../../../../packages/tools/tool-guard.ts";
 
-export type ToolFamily = keyof typeof FAMILY_QUOTA_MAX;
+export type ToolFamily = keyof typeof FAMILY_QUOTA_MAX_VALUE;
 
 /** Fail-closed family lookup: unknown families throw a plain Error (never Budget). */
 function familyMaxOrThrow(family: string): number {
-  const max: number | undefined = (FAMILY_QUOTA_MAX as Record<string, number>)[family];
+  const max: number | undefined = (FAMILY_QUOTA_MAX_VALUE as Record<string, number>)[family];
   if (max === undefined) {
     throw new Error(`unknown tool family: ${family}`);
   }

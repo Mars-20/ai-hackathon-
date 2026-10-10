@@ -1,0 +1,195 @@
+// Unified Tools Gateway — zod contracts (single source of truth, spec v3 §2).
+// Dependency-free EXCEPT the bare `zod` import (resolved via apps/web;
+// tsc probe in Task 3 Step-2 gates this file). No `@/` imports: db/userId
+// arrive as params at the executor layer (tool-guard/reporting/analysis/plans).
+//
+// Documented duplications (never cross-import — repo layering is app→package):
+// - `UUID`: model.ts:16 owns an identical module-private line.
+// - save_memory `kind` enum mirrors memoryKindSchema's catalog shape
+//   (model.ts toolCatalog: "fact|preference|style|episode").
+// - create/update experiment + navigate + run_validation shapes mirror
+//   model.ts:18-47 so gateway parse and chat parse cannot drift (Task 5
+//   re-exports these for TOOL_SCHEMAS).
+import { z } from "zod";
+
+const UUID = z.string().uuid();
+
+// ---- Existing chat tools (gateway-owned copies; see header) ----
+const runValidationArgs = z.object({
+  idea: z.string().min(1).max(2000),
+  uploaded_data: z.unknown().optional(),
+});
+
+const saveMemoryArgs = z.object({
+  kind: z.enum(["fact", "preference", "style", "episode"]),
+  value: z.string().min(1).max(500),
+  startup_id: UUID.optional(),
+});
+
+const experimentType = z.enum(["interview", "survey", "landing_page", "presale"]);
+const experimentStatus = z.enum(["draft", "approved", "running", "completed"]);
+
+const createExperimentArgs = z.object({
+  startup_id: UUID,
+  assumption_id: UUID.nullable().optional(),
+  type: experimentType,
+  design: z.unknown(),
+  status: experimentStatus.optional(),
+});
+
+const updateExperimentArgs = z.object({
+  experiment_id: UUID,
+  patch: z.object({
+    status: experimentStatus.optional(),
+    design: z.unknown().optional(),
+  }),
+});
+
+const navigateArgs = z.object({ startup_id: UUID });
+
+// ---- A) Reporting tools (spec §3) ----
+const getReportLinkArgs = z.object({ startup_id: UUID });
+const exportStartupCsvArgs = z.object({ startup_id: UUID });
+// No per-startup scoping: portfolio reads are workspace-gated server-side.
+const getPortfolioSummaryArgs = z.object({});
+const exportPortfolioCsvArgs = z.object({});
+
+// ---- B) Analysis tools (spec §4) ----
+const getPortfolioStatusArgs = z.object({});
+const compareProjectsArgs = z.object({
+  startup_ids: z.array(UUID).min(2).max(10),
+  // Server DEFAULTS depth=quick; deep requires an explicit-ask match
+  // (/بعمق|deeply|مقارنة معمقة/i) and is clamp-traced (Task 7).
+  depth: z.enum(["quick", "deep"]).optional(),
+});
+
+export const TOOL_SCHEMAS = {
+  run_validation: runValidationArgs,
+  save_memory: saveMemoryArgs,
+  create_experiment: createExperimentArgs,
+  update_experiment: updateExperimentArgs,
+  navigate: navigateArgs,
+  get_report_link: getReportLinkArgs,
+  export_startup_csv: exportStartupCsvArgs,
+  get_portfolio_summary: getPortfolioSummaryArgs,
+  export_portfolio_csv: exportPortfolioCsvArgs,
+  get_portfolio_status: getPortfolioStatusArgs,
+  compare_projects: compareProjectsArgs,
+} as const;
+
+export type ToolName = keyof typeof TOOL_SCHEMAS;
+
+export const TOOL_NAMES: ToolName[] = [
+  "run_validation",
+  "save_memory",
+  "create_experiment",
+  "update_experiment",
+  "navigate",
+  "get_report_link",
+  "export_startup_csv",
+  "get_portfolio_summary",
+  "export_portfolio_csv",
+  "get_portfolio_status",
+  "compare_projects",
+];
+
+// Const object, NOT enum: enums break isolatedModules (tsconfig:20).
+export const ToolFamily = {
+  reports: "reports",
+  analysis: "analysis",
+  plans_write: "plans_write",
+  general: "general",
+} as const;
+
+export type ToolFamily = (typeof ToolFamily)[keyof typeof ToolFamily];
+
+// Exhaustive: every tool in exactly one family; unknown family throws
+// fail-closed at the guard (never an unmapped-tool bypass).
+export const FAMILY_OF: Record<ToolName, ToolFamily> = {
+  get_report_link: "reports",
+  export_startup_csv: "reports",
+  get_portfolio_summary: "reports",
+  export_portfolio_csv: "reports",
+  navigate: "reports",
+  get_portfolio_status: "analysis",
+  compare_projects: "analysis",
+  create_experiment: "plans_write",
+  update_experiment: "plans_write",
+  run_validation: "plans_write",
+  save_memory: "general",
+};
+
+// ---- Shared report row types (Task 3 Step-7 target) ----
+// Moved here from apps/web/src/lib/reports-csv.ts so gateway executors
+// (reporting.ts/analysis.ts) and app CSV builders share one shape. The
+// scorecard mirror below duplicates @/lib/types InvestorScorecard with
+// looser scalar fields (key/verdict_fit as string) because packages/tools
+// cannot import from apps/web (repo layering is app→package only); app code
+// casts at the boundary (the export route already casts `as StartupDetail`).
+// Readers only — writers keep the strict @/lib/types shape.
+export interface GatewaySignal {
+  key: string;
+  score_1_10: number;
+  note: string;
+}
+
+export interface GatewayScorecard {
+  signals: GatewaySignal[];
+  overall_1_10: number;
+  verdict_fit: string;
+  top_gaps: string[];
+}
+
+export interface DecisionRow {
+  id: string;
+  verdict: string;
+  confidence: string;
+  rationale: string | null;
+  next_experiment: string | null;
+  sample_size?: number | null;
+  scorecard?: GatewayScorecard | null;
+  created_at: string;
+}
+
+export interface StartupAssumptionRow {
+  id: string;
+  statement: string;
+  category: string | null;
+  risk_level: string | null;
+  status: string | null;
+  reasoning: string | null;
+}
+
+export interface StartupEvidenceRow {
+  id: string;
+  assumption_id: string | null;
+  evidence_type: string | null;
+  source_type: string | null;
+  source_url: string | null;
+  claim: string;
+  strength: string | null;
+  sample_size?: number | null;
+  collected_at: string | null;
+  grounding_status?: string | null;
+  quarantined_at?: string | null;
+}
+
+export interface StartupExperimentRow {
+  id: string;
+  type: string | null;
+  status: string | null;
+  design: unknown;
+  created_at: string | null;
+}
+
+export interface StartupDetail {
+  id: string;
+  name: string;
+  domain: string | null;
+  stage: string;
+  created_at: string;
+  decisions?: DecisionRow[] | null;
+  assumptions?: StartupAssumptionRow[] | null;
+  evidence?: StartupEvidenceRow[] | null;
+  experiments?: StartupExperimentRow[] | null;
+}
