@@ -18,6 +18,7 @@ import type {
   InvestorScorecard,
 } from "@/lib/types";
 import {
+  buildDecisionInsert,
   buildIcpSummary,
   buildMarketCtx,
   fallbackIcpProfile,
@@ -2670,13 +2671,9 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
               }))
             );
           }
-          await supabase.from("decisions").insert({
-            id: decision.id, startup_id: startup.id, workspace_id: workspaceId || null,
-            verdict: decision.verdict, confidence: decision.confidence,
-            rationale: decision.rationale, evidence_ids: decision.evidence_ids,
-            sample_size: decision.sample_size ?? null,
-            next_experiment: decision.next_experiment ?? null,
-          });
+          await supabase.from("decisions").insert(
+            buildDecisionInsert(decision, investorScorecard, workspaceId || null)
+          );
           // ── Trial consumption (best-effort; run already delivered value) ──
           // Service-role client: RLS denies user-client writes here. Awaited.
           // 'already_consumed' → trace notice (generous edge, memo stands).

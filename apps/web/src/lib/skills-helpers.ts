@@ -2,7 +2,7 @@
 // Testable core for the icp_sizing / investor_readiness integration:
 // verdict gating, prompt-string constructors with caps, fail-soft model
 // JSON parsing, and the trace slice-plus-append persistence rule.
-import type { IcpProfile, InvestorScorecard, InvestorSignal, TraceEvent, Verdict } from "@/lib/types";
+import type { Decision, IcpProfile, InvestorScorecard, InvestorSignal, TraceEvent, Verdict } from "@/lib/types";
 
 const VALID_VERDICTS = new Set<Verdict>(["go", "iterate", "stop", "test_more"]);
 
@@ -125,6 +125,28 @@ export function parseInvestorScorecard(text: string): InvestorScorecard | null {
   } catch {
     return null;
   }
+}
+
+// ── Decisions insert row (Sub-project A Task 2: scorecard persistence) ───
+// Pure builder for the agent route's `decisions` insert. Lives here (not in
+// route.ts) because Next.js route modules may only export HTTP handlers —
+// any extra export breaks the generated route type-check. Best-effort by
+// design: a skipped (stop/test_more) or failed (fail-soft null) scorecard
+// persists as NULL — old/ephemeral-missing rows read as "no scored run
+// yet". Never throws on missing optionals (?? null throughout).
+export function buildDecisionInsert(
+  decision: Decision,
+  investorScorecard: InvestorScorecard | null | undefined,
+  workspaceId: string | null,
+) {
+  return {
+    id: decision.id, startup_id: decision.startup_id, workspace_id: workspaceId,
+    verdict: decision.verdict, confidence: decision.confidence,
+    rationale: decision.rationale, evidence_ids: decision.evidence_ids,
+    sample_size: decision.sample_size ?? null,
+    next_experiment: decision.next_experiment ?? null,
+    scorecard: investorScorecard ?? null,
+  };
 }
 
 // ── Evidence grounding ──

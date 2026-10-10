@@ -181,6 +181,10 @@ export interface Decision {
   sample_size?: number;
   response_rate?: number;
   next_experiment?: string;
+  // Sub-project A Task 2: persisted investor scorecard (decisions.scorecard
+  // jsonb, nullable). Null = skipped (stop/test_more) or fail-soft failure —
+  // renders the "no scored run yet" empty state.
+  scorecard?: InvestorScorecard | null;
   created_at: string;
 }
 
