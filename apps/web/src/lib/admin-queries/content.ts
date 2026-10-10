@@ -412,8 +412,8 @@ export async function queryContentDetails(
     const [startupRes, assumptionsRes, evidenceRes, decisionsRes, tracesRes] =
       await Promise.all([
         service.from("startups").select("*").eq("id", startupId).maybeSingle(),
-        service.from("evidence").select("*").eq("startup_id", startupId).not("workspace_id", "is", null).order("collected_at", { ascending: false }).limit(1000),
         service.from("assumptions").select("*").eq("startup_id", startupId).not("workspace_id", "is", null).order("created_at", { ascending: false }).limit(1000),
+        service.from("evidence").select("*").eq("startup_id", startupId).not("workspace_id", "is", null).order("collected_at", { ascending: false }).limit(1000),
         service.from("decisions").select("*").eq("startup_id", startupId).not("workspace_id", "is", null).order("created_at", { ascending: false }).limit(500),
         service.from("trace_events").select("*").eq("startup_id", startupId).not("workspace_id", "is", null).order("created_at", { ascending: false }).limit(1000),
       ]);
