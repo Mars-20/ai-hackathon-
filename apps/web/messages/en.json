@@ -1038,5 +1038,73 @@
         "unknown": "Unknown"
       }
     }
+  },
+  "reports": {
+    "page": {
+      "title": "Founder Report",
+      "backToValidate": "Back to validation",
+      "print": "Print / Save PDF"
+    },
+    "header": {
+      "domain": "Domain",
+      "stage": "Stage",
+      "created": "Created"
+    },
+    "memo": {
+      "title": "Decision Memo",
+      "rationale": "Rationale",
+      "confidence": "confidence",
+      "samplePattern": "n={n}",
+      "nextExperiment": "Suggested next experiment",
+      "noDecision": "No decision yet",
+      "noDecisionHint": "Run validation to produce your first decision memo.",
+      "validateCta": "Open validation"
+    },
+    "assumptions": {
+      "title": "Key Assumptions",
+      "empty": "No assumptions recorded yet."
+    },
+    "evidence": {
+      "title": "Supporting Evidence",
+      "empty": "No evidence collected yet.",
+      "source": "Source",
+      "unverifiedBadge": "Unverified — not evidence",
+      "strengths": {
+        "opinion": "Opinion",
+        "intent": "Intent",
+        "timeGiven": "Time given",
+        "contactShared": "Contact shared",
+        "commitment": "Commitment"
+      }
+    },
+    "experiments": {
+      "title": "Experiments & Results",
+      "empty": "No experiments recorded yet.",
+      "targetSample": "Target sample",
+      "estCost": "Est. cost",
+      "timeToRun": "Time to run",
+      "successCriteria": "Success criteria",
+      "questions": "Questions"
+    },
+    "scorecard": {
+      "title": "Investor Readiness",
+      "scoredOn": "Scored on {date}",
+      "topGaps": "Top gaps",
+      "noScore": "No scored run yet",
+      "noScoreHint": "Scorecards are computed for Go and Iterate decisions. Run validation to get your first score.",
+      "fits": {
+        "fundable": "Fundable",
+        "notYet": "Not yet",
+        "unfit": "Unfit"
+      }
+    },
+    "footer": {
+      "generated": "Report generated {date}",
+      "groundingPattern": "{grounded} grounded · {quarantined} quarantined · {total} total"
+    },
+    "links": {
+      "openReport": "Founder report",
+      "openReportTitle": "Open founder report"
+    }
   }
 }

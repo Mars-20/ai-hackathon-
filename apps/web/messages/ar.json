@@ -1038,5 +1038,73 @@
         "unknown": "غير معروف"
       }
     }
+  },
+  "reports": {
+    "page": {
+      "title": "تقرير المؤسس",
+      "backToValidate": "رجوع للتحقق",
+      "print": "اطبع / احفظ PDF"
+    },
+    "header": {
+      "domain": "المجال",
+      "stage": "المرحلة",
+      "created": "تاريخ الإنشاء"
+    },
+    "memo": {
+      "title": "مذكرة القرار",
+      "rationale": "السبب",
+      "confidence": "ثقة",
+      "samplePattern": "n={n}",
+      "nextExperiment": "التجربة المقترحة",
+      "noDecision": "لسه مفيش قرار",
+      "noDecisionHint": "شغّل التحقق عشان تطلع أول مذكرة قرار.",
+      "validateCta": "افتح التحقق"
+    },
+    "assumptions": {
+      "title": "الافتراضات الأساسية",
+      "empty": "مفيش افتراضات متسجلة لسه."
+    },
+    "evidence": {
+      "title": "الأدلة الداعمة",
+      "empty": "مفيش أدلة متجمعة لسه.",
+      "source": "المصدر",
+      "unverifiedBadge": "غير موثّق — مش دليل",
+      "strengths": {
+        "opinion": "رأي",
+        "intent": "نية",
+        "timeGiven": "وقت مبذول",
+        "contactShared": "بيانات تواصل",
+        "commitment": "التزام"
+      }
+    },
+    "experiments": {
+      "title": "التجارب والنتائج",
+      "empty": "مفيش تجارب متسجلة لسه.",
+      "targetSample": "العينة المستهدفة",
+      "estCost": "التكلفة المتوقعة",
+      "timeToRun": "مدة التنفيذ",
+      "successCriteria": "معايير النجاح",
+      "questions": "الأسئلة"
+    },
+    "scorecard": {
+      "title": "الجاهزية للمستثمرين",
+      "scoredOn": "اتقيّم بتاريخ {date}",
+      "topGaps": "أهم الفجوات",
+      "noScore": "لسه مفيش تقييم",
+      "noScoreHint": "التقييم بيتعمل لقرارات انطلق وعدّل بس. شغّل التحقق عشان تاخد أول تقييم.",
+      "fits": {
+        "fundable": "قابل للتمويل",
+        "notYet": "لسه بدري",
+        "unfit": "غير مناسب"
+      }
+    },
+    "footer": {
+      "generated": "التقرير اتعمل بتاريخ {date}",
+      "groundingPattern": "{grounded} موثّق · {quarantined} معزول · {total} إجمالي"
+    },
+    "links": {
+      "openReport": "تقرير المؤسس",
+      "openReportTitle": "افتح تقرير المؤسس"
+    }
   }
 }

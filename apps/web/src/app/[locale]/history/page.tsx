@@ -9,7 +9,7 @@ import {
   Brain, Search, X, ChevronDown, ChevronLeft, ChevronRight,
   ArrowRight, Calendar, BarChart2, FlaskConical, Target, Clock,
   AlertTriangle, CheckCircle2, XCircle, RotateCcw,
-  SlidersHorizontal, Download, RefreshCw, MessageCircle,
+  SlidersHorizontal, Download, RefreshCw, MessageCircle, FileText,
 } from "lucide-react";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -110,6 +110,7 @@ export default function HistoryPage() {
   const t = useTranslations("nav");
   const tH = useTranslations("history");
   const tShared = useTranslations("shared");
+  const tR = useTranslations("reports");
   // Stage keys from the API resolve to shared.stages labels by id; unknown keys fall back raw.
   const stageLabel = (key: string) => {
     try {
@@ -570,14 +571,24 @@ export default function HistoryPage() {
                         <div className="font-bold text-slate-200 truncate">{record.name}</div>
                         <p className="text-xs text-slate-400 mt-0.5 line-clamp-2">{record.one_liner}</p>
                       </div>
-                      <Link
-                        href={withLocale(`/validate?startup_id=${record.id}`, locale)}
-                        className="flex-shrink-0 text-slate-600 group-hover:text-brand-400 transition-colors"
-                        title={tH("header.openTitle")}
-                        aria-label={tH("header.openTitle")}
-                      >
-                        <ArrowRight className="w-4 h-4 rtl:scale-x-[-1]" />
-                      </Link>
+                      <div className="flex items-center gap-2 flex-shrink-0">
+                        <Link
+                          href={withLocale(`/reports/${record.id}`, locale)}
+                          className="text-slate-600 group-hover:text-brand-400 transition-colors"
+                          title={tR("links.openReportTitle")}
+                          aria-label={tR("links.openReportTitle")}
+                        >
+                          <FileText className="w-4 h-4" />
+                        </Link>
+                        <Link
+                          href={withLocale(`/validate?startup_id=${record.id}`, locale)}
+                          className="text-slate-600 group-hover:text-brand-400 transition-colors"
+                          title={tH("header.openTitle")}
+                          aria-label={tH("header.openTitle")}
+                        >
+                          <ArrowRight className="w-4 h-4 rtl:scale-x-[-1]" />
+                        </Link>
+                      </div>
                     </div>
 
                     {/* Tags */}

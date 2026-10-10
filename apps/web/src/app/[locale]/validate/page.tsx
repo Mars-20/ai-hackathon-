@@ -618,6 +618,7 @@ function ValidateDashboard() {
   const t = useTranslations("nav");
   const tVal = useTranslations("validate");
   const tShared = useTranslations("shared");
+  const tR = useTranslations("reports");
   // Stage keys from the API resolve to shared.stages labels by id (lib UNTOUCHED).
   const stageLabel = (key: string, fb: string) => {
     try {
@@ -1463,6 +1464,17 @@ function ValidateDashboard() {
                   <div className="flex items-center gap-2 mb-3">
                     <LineChart className="w-4 h-4 text-brand-400" />
                     <h3 className="font-bold text-slate-200 text-sm">{tVal("results.memoTitle")}</h3>
+                    {startup?.id && (
+                      <Link
+                        href={withLocale(`/reports/${startup.id}`, locale)}
+                        className="ms-auto flex items-center gap-1 text-xs text-brand-400 hover:underline"
+                        title={tR("links.openReportTitle")}
+                        aria-label={tR("links.openReportTitle")}
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        {tR("links.openReport")}
+                      </Link>
+                    )}
                   </div>
                   <DecisionMemoPanel decision={decision} />
                 </section>
