@@ -36,27 +36,20 @@ import {
   queryExperimentViews,
 } from "@/lib/admin-queries/analytics";
 import type { ExperimentView } from "@/lib/admin-queries/analytics";
-
-function csvEscape(value: string | number): string {
-  const text = String(value);
-  if (/[",\n\r]/.test(text)) {
-    return `"${text.replace(/"/g, '""')}"`;
-  }
-  return text;
-}
+import { toCsvLine } from "@/lib/csv";
 
 function toCsv(views: ExperimentView[]): string {
   const header = "id,name,startup_id,status,type,sample_size,created_at";
   const lines = views.map((v) =>
-    [
-      csvEscape(v.id),
-      csvEscape(v.name),
-      csvEscape(v.startup_id),
-      csvEscape(v.status),
-      csvEscape(v.type),
-      csvEscape(v.sample_size),
-      csvEscape(v.created_at),
-    ].join(","),
+    toCsvLine([
+      v.id,
+      v.name,
+      v.startup_id,
+      v.status,
+      v.type,
+      v.sample_size,
+      v.created_at,
+    ]),
   );
   return [header, ...lines].join("\n") + "\n";
 }
