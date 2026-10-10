@@ -8,7 +8,8 @@
 // entitlement check): foreign-or-missing id → 404, never 403, never leak
 // existence. Logged-out → login redirect (memories/page.tsx precedent).
 // The detail read mirrors history detail mode (workspace .in() scoping +
-// the three-generation ladder fallback). L0 read: no quota, no model calls.
+// the three-generation ladder; requires `decisions.scorecard` — apply
+// `20261010_decisions_scorecard.sql` before deploy). L0 read: no quota, no model calls.
 import { notFound, redirect } from "next/navigation";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { withLocale, type AppLocale } from "@/lib/i18n-path";
@@ -88,7 +89,8 @@ export default async function FounderReportPage({
   if (workspaceIds.length === 0) notFound();
 
   // Workspace-scoped detail read — same three-generation ladder as history
-  // detail mode (best-effort read path, never 500 on old schema).
+  // detail mode; requires `decisions.scorecard` (apply
+  // `20261010_decisions_scorecard.sql` before deploy).
   let startup: unknown = null;
   let detailError: unknown = null;
   {

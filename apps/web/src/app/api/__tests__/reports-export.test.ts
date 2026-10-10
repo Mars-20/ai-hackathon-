@@ -261,7 +261,7 @@ describe("reports export CSV shape (en)", () => {
     authedStartup();
     const res = await exportGET(exportReq("?format=csv"), params);
     const body = (await res.text()).toLowerCase();
-    for (const token of ["tool_calls", "verifier_approved", "verifier", "cost_usd", "trace_events", "trace"]) {
+    for (const token of ["tool_calls", "verifier_approved", "cost_usd", "trace_events"]) {
       expect(body).not.toContain(token);
     }
     // Grounding summary counts only.

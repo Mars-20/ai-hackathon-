@@ -243,7 +243,8 @@ export async function GET(
   }
 
   // Workspace-scoped detail read — same three-generation ladder as history
-  // detail mode (best-effort read path, never 500 on old schema).
+  // detail mode; requires `decisions.scorecard` (apply
+  // `20261010_decisions_scorecard.sql` before deploy).
   let startup: unknown = null;
   let detailError: unknown = null;
   {

@@ -1074,17 +1074,20 @@
         "intent": "نية",
         "timeGiven": "وقت مبذول",
         "contactShared": "بيانات تواصل",
-        "commitment": "التزام"
+        "commitment": "التزام",
+        "unknown": "غير معروف"
       }
     },
     "experiments": {
       "title": "التجارب والنتائج",
       "empty": "مفيش تجارب متسجلة لسه.",
       "targetSample": "العينة المستهدفة",
+      "targetSamplePattern": "n≥{n}",
       "estCost": "التكلفة المتوقعة",
       "timeToRun": "مدة التنفيذ",
       "successCriteria": "معايير النجاح",
-      "questions": "الأسئلة"
+      "questions": "الأسئلة",
+      "questionPattern": "Q{n}"
     },
     "scorecard": {
       "title": "الجاهزية للمستثمرين",

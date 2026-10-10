@@ -79,11 +79,13 @@ export async function GET(request: NextRequest) {
 
   // ── Detail mode for resume (?startup_id=): single startup + relations ──────
   // Used by /validate?page resume. Workspace scoping stays in the DB query.
-  // Three-generation ladder (best-effort read path, never 500 on old schema):
-  // Attempt 1 (0018+): track cols + grounding cols; Attempt 2 (pre-0016 with
-  // 0018): legacy top-level cols + grounding cols; Attempt 3 (legacy): legacy
-  // top-level cols + legacy children. First success wins; all three failing
-  // means a real DB error, not a missing migration.
+  // Three-generation ladder — requires `decisions.scorecard` (apply
+  // `20261010_decisions_scorecard.sql` before deploy): Attempt 1 (0018+):
+  // track cols + grounding cols; Attempt 2 (pre-0016 with 0018): legacy
+  // top-level cols + grounding cols; Attempt 3 (legacy): legacy top-level
+  // cols + legacy children. All attempts embed `scorecard`, so a missing
+  // column fails every attempt → 500; first success wins, all three failing
+  // means a real DB error (deploy gate), not an old-schema fallback.
   if (startupIdParam) {
     const detailChildSelectFull = `decisions(id, verdict, confidence, rationale, next_experiment, evidence_ids, sample_size, created_at, scorecard),
         experiments(id, type, status, design, created_at),

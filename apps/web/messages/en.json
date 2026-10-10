@@ -1053,7 +1053,7 @@
     "memo": {
       "title": "Decision Memo",
       "rationale": "Rationale",
-      "confidence": "confidence",
+      "confidence": "Confidence",
       "samplePattern": "n={n}",
       "nextExperiment": "Suggested next experiment",
       "noDecision": "No decision yet",
@@ -1074,17 +1074,20 @@
         "intent": "Intent",
         "timeGiven": "Time given",
         "contactShared": "Contact shared",
-        "commitment": "Commitment"
+        "commitment": "Commitment",
+        "unknown": "Unknown"
       }
     },
     "experiments": {
       "title": "Experiments & Results",
       "empty": "No experiments recorded yet.",
       "targetSample": "Target sample",
+      "targetSamplePattern": "n≥{n}",
       "estCost": "Est. cost",
       "timeToRun": "Time to run",
       "successCriteria": "Success criteria",
-      "questions": "Questions"
+      "questions": "Questions",
+      "questionPattern": "Q{n}"
     },
     "scorecard": {
       "title": "Investor Readiness",

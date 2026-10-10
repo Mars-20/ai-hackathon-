@@ -167,6 +167,7 @@ export async function ReportHeaderSection({
 }
 
 // ── Decision memo + verdict ──────────────────────────────────────────────
+const VALID_VERDICTS = new Set(["go", "iterate", "stop", "test_more"]);
 export async function ReportMemoSection({
   decision,
   validateHref,
@@ -176,6 +177,12 @@ export async function ReportMemoSection({
 }) {
   const t = await getTranslations("reports");
   const tShared = await getTranslations("shared");
+  const rawVerdict =
+    typeof decision?.verdict === "string"
+      ? decision.verdict.trim().toLowerCase()
+      : "";
+  const isValidVerdict = VALID_VERDICTS.has(rawVerdict);
+  const verdictKey = rawVerdict === "test_more" ? "testMore" : rawVerdict;
   return (
     <section className="report-section">
       <SectionTitle icon={<LineChart className="w-4 h-4 text-brand-400" />}>
@@ -205,9 +212,9 @@ export async function ReportMemoSection({
                 className="text-3xl font-black uppercase tracking-wider"
                 style={{ color: getVerdictColor(decision.verdict) }}
               >
-                {tShared(
-                  `verdicts.${decision.verdict === "test_more" ? "testMore" : decision.verdict}`,
-                )}
+                {isValidVerdict
+                  ? tShared(`verdicts.${verdictKey}`)
+                  : decision.verdict}
               </span>
               <div className="flex items-center gap-3 mt-2">
                 {decision.confidence && (
@@ -269,9 +276,11 @@ async function EvidenceRow({ e }: { e: ReportEvidence }) {
   const t = await getTranslations("reports");
   const color =
     (STRENGTH_COLOR as Record<string, string>)[e.strength ?? ""] ?? "#94a3b8";
-  const strengthLabel = t(
-    `evidence.strengths.${STRENGTH_KEY[e.strength ?? ""] ?? "opinion"}`,
-  );
+  const rawStrength = e.strength ?? "";
+  const strengthKey = STRENGTH_KEY[rawStrength];
+  const strengthLabel = strengthKey
+    ? t(`evidence.strengths.${strengthKey}`)
+    : rawStrength || t("evidence.strengths.unknown");
   const ungrounded =
     e.grounding_status === "unverified" ||
     e.grounding_status === "quarantined" ||
@@ -303,7 +312,9 @@ async function EvidenceRow({ e }: { e: ReportEvidence }) {
               </span>
             )}
             {typeof e.sample_size === "number" && e.sample_size > 1 && (
-              <span className="text-xs text-slate-500">n={e.sample_size}</span>
+              <span className="text-xs text-slate-500">
+                {t("memo.samplePattern", { n: e.sample_size })}
+              </span>
             )}
             {ungrounded && (
               <span className="badge text-xs text-yellow-400 bg-yellow-500/10 border border-yellow-500/30 ms-auto">
@@ -444,7 +455,9 @@ export async function ReportExperimentsSection({
                         {t("experiments.targetSample")}
                       </div>
                       <div className="text-lg font-bold text-brand-400">
-                        n≥{exp.design.target_sample_size}
+                        {t("experiments.targetSamplePattern", {
+                          n: exp.design.target_sample_size,
+                        })}
                       </div>
                     </div>
                   )}
@@ -492,7 +505,7 @@ export async function ReportExperimentsSection({
                         className="glass rounded-xl p-3 border border-white/5 flex items-start gap-3"
                       >
                         <span className="text-xs font-bold text-slate-500 shrink-0 mt-0.5">
-                          Q{i + 1}
+                          {t("experiments.questionPattern", { n: i + 1 })}
                         </span>
                         <p className="text-sm text-slate-200">{q.text}</p>
                       </div>
@@ -573,7 +586,7 @@ export async function ReportScorecardSection({
             {scored.scorecard.signals.map((s) => (
               <div key={s.key} className="flex items-start gap-2 text-sm">
                 <span className="text-xs text-slate-500 uppercase tracking-wider shrink-0 w-28">
-                  {s.key.replace("_", " ")}
+                  {s.key.replace(/_/g, " ")}
                 </span>
                 <span className="text-sm font-bold text-slate-100 shrink-0 w-8">
                   {s.score_1_10}/10
@@ -588,8 +601,8 @@ export async function ReportScorecardSection({
                 {t("scorecard.topGaps")}
               </div>
               <ul className="text-sm text-slate-300 list-disc list-inside">
-                {scored.scorecard.top_gaps.map((g) => (
-                  <li key={g}>{g}</li>
+                {scored.scorecard.top_gaps.map((g, i) => (
+                  <li key={`${g}-${i}`}>{g}</li>
                 ))}
               </ul>
             </div>
