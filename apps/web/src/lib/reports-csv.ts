@@ -9,10 +9,7 @@ import { isGroundedEvidence } from "@/lib/skills-helpers";
 // Task 3 Step-7: row types live in the gateway (single source beside the
 // executors); this module re-exports them so existing @/lib/reports-csv
 // type consumers (the export route) keep working unchanged.
-import type {
-  DecisionRow,
-  StartupDetail,
-} from "../../../../packages/tools/schemas.ts";
+import type { StartupDetail } from "../../../../packages/tools/schemas.ts";
 
 export type { DecisionRow, StartupDetail } from "../../../../packages/tools/schemas.ts";
 

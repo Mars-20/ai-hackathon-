@@ -39,14 +39,12 @@ export interface GuardQuery {
   in(column: string, values: unknown[]): GuardQuery;
   order(column: string, options?: { ascending?: boolean }): GuardQuery;
   limit(count: number): GuardQuery;
-  gte(column: string, value: unknown): GuardQuery;
   maybeSingle(): Promise<{ data: unknown; error: unknown }>;
   single(): Promise<{ data: unknown; error: unknown }>;
   /** Multi-row terminator (portfolio/evidence reads). No postgrest-builder
    * equivalent — the call-site adapter awaits the built query. */
   all(): Promise<{ data: unknown; error: unknown }>;
   insert(values: unknown): GuardQuery;
-  update(values: unknown): GuardQuery;
 }
 
 export interface GuardDb {

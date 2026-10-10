@@ -146,8 +146,9 @@ interface StartupBrief {
 }
 
 /**
- * get_portfolio_summary: 1 startups query (ORDER BY updated_at DESC LIMIT 50)
- * + 4 batched IN queries, never per-startup N+1. Text carries [S#] per claim
+ * get_portfolio_summary: 1 limited startups query (ORDER BY updated_at DESC
+ * LIMIT 50) + 1 unbounded count query (total matched) + 4 batched IN queries,
+ * never per-startup N+1. Text carries [S#] per claim
  * over included-only startups in read order.
  */
 export async function getPortfolioSummary(
@@ -172,6 +173,17 @@ export async function getPortfolioSummary(
     .limit(PORTFOLIO_STARTUP_LIMIT)
     .all();
   if (startupError) throw startupError;
+  // I1: total counts ALL matched startups beyond LIMIT 50 via a separate
+  // count query (same gate, no limit/order), so `truncated` is reachable.
+  // Extra read (2 startups queries + 4 batched IN) is the review-approved
+  // cost of real total/truncated semantics per spec §3.
+  const { data: countData, error: countError } = await db
+    .from("startups")
+    .select("id")
+    .in("workspace_id", workspaceIds)
+    .all();
+  if (countError) throw countError;
+  const total = Array.isArray(countData) ? countData.length : 0;
   const briefs: StartupBrief[] = [];
   if (Array.isArray(startupData)) {
     for (const s of startupData) {
@@ -184,16 +196,18 @@ export async function getPortfolioSummary(
       }
     }
   }
-  const total = briefs.length;
-  if (total === 0) return empty;
+  if (briefs.length === 0) return { ...empty, total };
   const ids = briefs.map((b) => b.id);
 
   async function inRows(table: string, columns: string): Promise<Record<string, unknown>[]> {
+    // C1: evidence has NO created_at column (schema 0000:89-101) — only
+    // collected_at. Order/select per table so live PostgREST reads succeed.
+    const orderColumn = table === "evidence" ? "collected_at" : "created_at";
     const { data, error } = await db
       .from(table)
       .select(columns)
       .in("startup_id", ids)
-      .order("created_at", { ascending: false })
+      .order(orderColumn, { ascending: false })
       .all();
     if (error) throw error;
     if (!Array.isArray(data)) return [];
@@ -202,7 +216,7 @@ export async function getPortfolioSummary(
 
   const [decisions, evidence, experiments] = await Promise.all([
     inRows("decisions", "id,startup_id,verdict,confidence,created_at"),
-    inRows("evidence", "id,startup_id,created_at"),
+    inRows("evidence", "id,startup_id,collected_at"),
     inRows("experiments", "id,startup_id,status,created_at"),
   ]);
 

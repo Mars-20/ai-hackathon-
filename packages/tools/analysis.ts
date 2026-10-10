@@ -113,11 +113,14 @@ export async function collectReportEvidence(
     table: EvidenceRow["table"],
     columns: string
   ): Promise<EvidenceRow[]> {
+    // C1: evidence has NO created_at column (schema 0000:89-101) — only
+    // collected_at. Order per table so live PostgREST reads succeed.
+    const orderColumn = table === "evidence" ? "collected_at" : "created_at";
     const { data, error } = await db
       .from(table)
       .select(columns)
       .in("startup_id", included)
-      .order("created_at", { ascending: false })
+      .order(orderColumn, { ascending: false })
       .all();
     if (error) throw error;
     const out: EvidenceRow[] = [];
@@ -143,7 +146,7 @@ export async function collectReportEvidence(
   const [decisions, assumptions, evidence, experiments] = await Promise.all([
     inRows("decisions", "id,startup_id,rationale,created_at"),
     inRows("assumptions", "id,startup_id,statement,created_at"),
-    inRows("evidence", "id,startup_id,claim,source_url,created_at"),
+    inRows("evidence", "id,startup_id,claim,source_url,collected_at"),
     inRows("experiments", "id,startup_id,type,status,created_at"),
   ]);
   return { rows: [...decisions, ...assumptions, ...evidence, ...experiments], excluded_count };
