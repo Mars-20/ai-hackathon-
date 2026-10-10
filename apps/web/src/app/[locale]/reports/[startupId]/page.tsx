@@ -148,19 +148,20 @@ export default async function FounderReportPage({
   const generatedAt = new Date().toISOString();
 
   return (
-    <ReportShell backHref={backHref}>
+    <ReportShell backHref={backHref} locale={appLocale}>
       <style>{PRINT_CSS}</style>
-      <ReportHeaderSection startup={detail} />
+      <ReportHeaderSection startup={detail} locale={appLocale} />
       <ReportMemoSection decision={latestDecision} validateHref={backHref} />
       <ReportAssumptionsEvidenceSection
         assumptions={detail.assumptions ?? []}
         evidence={detail.evidence ?? []}
       />
       <ReportExperimentsSection experiments={detail.experiments ?? []} />
-      <ReportScorecardSection scored={scoredDecision} />
+      <ReportScorecardSection scored={scoredDecision} locale={appLocale} />
       <ReportFooterSection
         grounding={shaped.grounding}
         generatedAt={generatedAt}
+        locale={appLocale}
       />
     </ReportShell>
   );

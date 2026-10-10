@@ -5,18 +5,18 @@
 // re-implements the same visual language (glass cards, badges, cite-links,
 // border-s accents) on report-owned components.
 //
-// This module is `"use client"` for exactly one reason: the print button
-// calls `window.print()`. All user-facing strings come from the `reports.*`
-// (chrome) and `shared.*` (verdict/confidence/stage values) namespaces via
-// useTranslations — no literals, no Arabic script (no-hardcoded-strings
-// guard). Enum-ish values reuse the same shared labels as the history page
-// (verdicts.*, confidence.*, stages.* with raw fallback); stored/model
-// content (statements, claims, notes, signal keys) renders as stored.
-"use client";
+// Server components throughout — the single `window.print()` caller lives
+// in the `PrintButton.tsx` client island. All user-facing strings come from
+// the `reports.*` (chrome) and `shared.*` (verdict/confidence/stage values)
+// namespaces via getTranslations — no literals, no Arabic script
+// (no-hardcoded-strings guard). Enum-ish values reuse the same shared
+// labels as the history page (verdicts.*, confidence.*, stages.* with raw
+// fallback); stored/model content (statements, claims, notes, signal keys)
+// renders as stored.
 
 import { Suspense, type ReactNode } from "react";
 import Link from "next/link";
-import { useLocale, useTranslations } from "next-intl";
+import { getTranslations } from "next-intl/server";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -25,13 +25,13 @@ import {
   FileText,
   FlaskConical,
   LineChart,
-  Printer,
   Target,
   TrendingUp,
 } from "lucide-react";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import type { AppLocale } from "@/lib/i18n-path";
 import { getVerdictColor, STRENGTH_COLOR } from "@/lib/utils";
+import { PrintButton } from "./PrintButton";
 import type {
   ReportAssumption,
   ReportDecision,
@@ -69,30 +69,16 @@ function formatDateTime(
   );
 }
 
-export function PrintButton() {
-  const t = useTranslations("reports");
-  return (
-    <button
-      onClick={() => window.print()}
-      className="report-no-print glass glass-hover flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs text-slate-300 border border-white/5"
-      title={t("page.print")}
-      aria-label={t("page.print")}
-    >
-      <Printer className="w-3.5 h-3.5" />
-      <span className="hidden sm:inline">{t("page.print")}</span>
-    </button>
-  );
-}
-
-export function ReportShell({
+export async function ReportShell({
   backHref,
+  locale,
   children,
 }: {
   backHref: string;
+  locale: AppLocale;
   children: ReactNode;
 }) {
-  const locale = useLocale() as AppLocale;
-  const t = useTranslations("reports");
+  const t = await getTranslations("reports");
   return (
     <div
       dir={locale === "ar" ? "rtl" : "ltr"}
@@ -139,10 +125,15 @@ function SectionTitle({ icon, children }: { icon: ReactNode; children: ReactNode
 }
 
 // ── Header: name / domain / stage / date ─────────────────────────────────
-export function ReportHeaderSection({ startup }: { startup: ReportStartup }) {
-  const locale = useLocale() as AppLocale;
-  const t = useTranslations("reports");
-  const tShared = useTranslations("shared");
+export async function ReportHeaderSection({
+  startup,
+  locale,
+}: {
+  startup: ReportStartup;
+  locale: AppLocale;
+}) {
+  const t = await getTranslations("reports");
+  const tShared = await getTranslations("shared");
   let stageLabel = startup.stage;
   try {
     const v = tShared(`stages.${startup.stage}`);
@@ -176,15 +167,15 @@ export function ReportHeaderSection({ startup }: { startup: ReportStartup }) {
 }
 
 // ── Decision memo + verdict ──────────────────────────────────────────────
-export function ReportMemoSection({
+export async function ReportMemoSection({
   decision,
   validateHref,
 }: {
   decision: ReportDecision | null;
   validateHref: string;
 }) {
-  const t = useTranslations("reports");
-  const tShared = useTranslations("shared");
+  const t = await getTranslations("reports");
+  const tShared = await getTranslations("shared");
   return (
     <section className="report-section">
       <SectionTitle icon={<LineChart className="w-4 h-4 text-brand-400" />}>
@@ -274,8 +265,8 @@ const STRENGTH_KEY: Record<string, string> = {
   commitment: "commitment",
 };
 
-function EvidenceRow({ e }: { e: ReportEvidence }) {
-  const t = useTranslations("reports");
+async function EvidenceRow({ e }: { e: ReportEvidence }) {
+  const t = await getTranslations("reports");
   const color =
     (STRENGTH_COLOR as Record<string, string>)[e.strength ?? ""] ?? "#94a3b8";
   const strengthLabel = t(
@@ -314,22 +305,21 @@ function EvidenceRow({ e }: { e: ReportEvidence }) {
             {typeof e.sample_size === "number" && e.sample_size > 1 && (
               <span className="text-xs text-slate-500">n={e.sample_size}</span>
             )}
-            {ungrounded ? (
+            {ungrounded && (
               <span className="badge text-xs text-yellow-400 bg-yellow-500/10 border border-yellow-500/30 ms-auto">
                 {t("evidence.unverifiedBadge")}
               </span>
-            ) : (
-              e.source_url && (
-                <a
-                  href={e.source_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="cite-link ms-auto"
-                >
-                  <ExternalLink className="w-3 h-3" />
-                  {t("evidence.source")}
-                </a>
-              )
+            )}
+            {e.source_url && (
+              <a
+                href={e.source_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="cite-link ms-auto"
+              >
+                <ExternalLink className="w-3 h-3" />
+                {t("evidence.source")}
+              </a>
             )}
           </div>
         </div>
@@ -338,14 +328,14 @@ function EvidenceRow({ e }: { e: ReportEvidence }) {
   );
 }
 
-export function ReportAssumptionsEvidenceSection({
+export async function ReportAssumptionsEvidenceSection({
   assumptions,
   evidence,
 }: {
   assumptions: ReportAssumption[];
   evidence: ReportEvidence[];
 }) {
-  const t = useTranslations("reports");
+  const t = await getTranslations("reports");
   return (
     <section className="report-section">
       <SectionTitle icon={<Target className="w-4 h-4 text-brand-400" />}>
@@ -403,12 +393,12 @@ export function ReportAssumptionsEvidenceSection({
 }
 
 // ── Experiments + results ────────────────────────────────────────────────
-export function ReportExperimentsSection({
+export async function ReportExperimentsSection({
   experiments,
 }: {
   experiments: ReportExperiment[];
 }) {
-  const t = useTranslations("reports");
+  const t = await getTranslations("reports");
   return (
     <section className="report-section">
       <SectionTitle icon={<FlaskConical className="w-4 h-4 text-brand-400" />}>
@@ -525,13 +515,14 @@ const FIT_COLOR: Record<string, string> = {
   unfit: "#ef4444",
 };
 
-export function ReportScorecardSection({
+export async function ReportScorecardSection({
   scored,
+  locale,
 }: {
   scored: ReportDecision | null;
+  locale: AppLocale;
 }) {
-  const locale = useLocale() as AppLocale;
-  const t = useTranslations("reports");
+  const t = await getTranslations("reports");
   return (
     <section className="report-section">
       <SectionTitle icon={<TrendingUp className="w-4 h-4 text-brand-400" />}>
@@ -612,15 +603,16 @@ export function ReportScorecardSection({
 // ── Footer: generated-at + grounding summary (persisted rows ONLY) ────────
 // Run stats (tool_calls, verifier_approved, costs, trace) are SSE-only and
 // must never be selected or rendered here.
-export function ReportFooterSection({
+export async function ReportFooterSection({
   grounding,
   generatedAt,
+  locale,
 }: {
   grounding: { total: number; grounded: number; quarantined: number };
   generatedAt: string;
+  locale: AppLocale;
 }) {
-  const locale = useLocale() as AppLocale;
-  const t = useTranslations("reports");
+  const t = await getTranslations("reports");
   return (
     <section className="report-section">
       <div className="glass rounded-xl p-4 border border-white/5">
