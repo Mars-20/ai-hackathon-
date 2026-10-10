@@ -29,8 +29,9 @@ scorecard is currently SSE-ephemeral — see §3.2). No new tables, no new depen
 - Gate mirrors `/api/history` exactly: auth + workspace membership, no entitlement
   check. Foreign/missing id → 404 page / 404 `NOT_FOUND` JSON (history detail
   convention, `history/route.ts:135-137`) — never 403, never leak existence.
-- Verdict enum is four-valued: `go | iterate | stop | test_more`
-  (`history/route.ts:8`). The report never invents verdict labels.
+- Verdict enum is four-valued: `go | iterate | stop | test_more` (canonical:
+  `lib/types.ts:81`, DB check constraint; also `history/route.ts:8`). The report
+  never invents verdict labels.
 - ar/en via next-intl `reports.*` namespace (no-hardcoded-strings guard applies).
 - Report reads are L0: no quota consumption, no model calls, no new generated prose.
   Stored scorecards render as stored (produced by skill:investor-readiness under its
@@ -45,8 +46,8 @@ scorecard is currently SSE-ephemeral — see §3.2). No new tables, no new depen
    Data: the page performs the detail read server-side with the session client,
    mirroring `/api/history?startup_id=` detail mode — workspace `.in()` scoping +
    the three-generation ladder fallback (`history/route.ts:87-139`). There are no
-   "validate dashboard server queries" to reuse: the dashboard is `"use client"`
-   (`validate/page.tsx:1`) and fetches that same endpoint (`validate/page.tsx:673).
+   "validate dashboard server queries" to reuse: the    dashboard is `"use client"`
+   (`validate/page.tsx:1`) and fetches that same endpoint (`validate/page.tsx:673`).
 2. Scorecard persistence (approved scope addition — the scorecard is SSE-only today:
    computed at `agent/route.ts:2583`, emitted at `2602`/`2747`, never stored):
    - Migration `supabase/migrations/20261010_decisions_scorecard.sql`:
@@ -57,6 +58,9 @@ scorecard is currently SSE-ephemeral — see §3.2). No new tables, no new depen
      `scorecard: investorScorecard ?? null`, best-effort — never fail the stream
      (same persist_warning pattern as the surrounding block).
    - `Decision` type + history detail select gain the nullable `scorecard` field.
+     The report page's own server-side read must select `scorecard` explicitly
+     (it mirrors detail mode but is its own query); the history list-mode select
+     intentionally stays without it.
    - Staleness rule: the report shows the scorecard of the **latest decision with a
      non-null scorecard**, labeled with that decision's date. Scorecards are computed
      for Go/Iterate verdicts only (`agent/route.ts:1847-1850`); otherwise the section
