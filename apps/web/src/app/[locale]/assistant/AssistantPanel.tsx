@@ -261,6 +261,7 @@ export default function AssistantPanel({
                 ...(data.url ? { url: data.url } : {}),
                 ...(data.error ? { error: true } : {}),
                 ...(data.needs_confirm ? { needsConfirm: true as const } : {}),
+                ...(data.deterministic ? { deterministic: data.deterministic } : {}),
                 ...(data.message_id ? { messageId: data.message_id } : {}),
               };
               cards = [...cards, card];

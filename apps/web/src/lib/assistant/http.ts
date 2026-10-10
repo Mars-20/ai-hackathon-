@@ -38,6 +38,8 @@ import {
 import {
   PROPOSED_ACTION_PREFIX,
   UNDONE_SUFFIX,
+  shapeToolCard,
+  type DeterministicPayload,
 } from "@/lib/assistant/cards";
 import {
   resolveLocale,
@@ -80,19 +82,19 @@ export interface AssistantTools {
   saveMemory(
     userId: string,
     args: { kind: string; value: string; startup_id?: string }
-  ): Promise<{ id: string }>;
+  ): Promise<{ id: string; deterministic?: DeterministicPayload }>;
   createExperiment(
     userId: string,
     args: Record<string, unknown>
-  ): Promise<{ id: string }>;
+  ): Promise<{ id: string; deterministic?: DeterministicPayload }>;
   updateExperiment(
     userId: string,
     args: Record<string, unknown>
-  ): Promise<{ id: string }>;
+  ): Promise<{ id: string; deterministic?: DeterministicPayload }>;
   runValidation(
     userId: string,
     args: { idea: string; uploaded_data?: unknown }
-  ): Promise<{ startup_id: string }>;
+  ): Promise<{ startup_id: string; deterministic?: DeterministicPayload }>;
 }
 
 export interface AssistantGrounding {
@@ -310,35 +312,62 @@ function proposalSummary(tc: AssistantToolCall): string {
 
 /** Shared tool executor: the chat loop, the retry endpoint and the confirm
  * endpoint all run tools through here, so proposals, retries and live calls
- * can never drift apart. Returns the card summary (+ deep link, if any). */
+ * can never drift apart. Returns the card summary (+ deep link, if any, +
+ * server-computed deterministic payload for table/code/file cards). */
 export async function executeAssistantToolCall(
   tools: AssistantTools,
   userId: string,
   tc: AssistantToolCall
-): Promise<{ summary: string; url?: string }> {
+): Promise<{ summary: string; url?: string; deterministic?: DeterministicPayload }> {
   if (tc.name === "save_memory") {
-    const { id } = await tools.saveMemory(userId, {
+    const r = await tools.saveMemory(userId, {
       kind: tc.args.kind as string,
       value: tc.args.value as string,
       startup_id: tc.args.startup_id as string | undefined,
     });
-    return { summary: `Saved to memory (${id})` };
+    return {
+      summary: `Saved to memory (${r.id})`,
+      ...(r.deterministic ? { deterministic: r.deterministic } : {}),
+    };
   } else if (tc.name === "create_experiment") {
-    const { id } = await tools.createExperiment(userId, tc.args);
-    return { summary: `Experiment created (${id})` };
+    const r = await tools.createExperiment(userId, tc.args);
+    return {
+      summary: `Experiment created (${r.id})`,
+      ...(r.deterministic ? { deterministic: r.deterministic } : {}),
+    };
   } else if (tc.name === "update_experiment") {
-    const { id } = await tools.updateExperiment(userId, tc.args);
-    return { summary: `Experiment updated (${id})` };
+    const r = await tools.updateExperiment(userId, tc.args);
+    return {
+      summary: `Experiment updated (${r.id})`,
+      ...(r.deterministic ? { deterministic: r.deterministic } : {}),
+    };
   } else if (tc.name === "run_validation") {
-    const { startup_id } = await tools.runValidation(userId, {
+    const r = await tools.runValidation(userId, {
       idea: tc.args.idea as string,
       uploaded_data: tc.args.uploaded_data,
     });
-    return { summary: `Validation session started`, url: `/validate?startup_id=${startup_id}` };
+    return {
+      summary: `Validation session started`,
+      url: `/validate?startup_id=${r.startup_id}`,
+      ...(r.deterministic ? { deterministic: r.deterministic } : {}),
+    };
   } else {
     const sid = tc.args.startup_id as string;
     return { summary: `Opening project`, url: `/validate?startup_id=${sid}` };
   }
+}
+
+/**
+ * Executor-thrown structured payload (Task 4 wire): gateway executors may
+ * throw errors carrying a deterministic card payload (code/table/filename)
+ * for denial cards. Absent today — the failure spreads stay empty — but the
+ * push sites already carry it so later tasks need no new plumbing.
+ */
+function thrownDeterministic(err: unknown): DeterministicPayload | undefined {
+  if (err instanceof Error) {
+    return (err as Error & { deterministic?: DeterministicPayload }).deterministic;
+  }
+  return undefined;
 }
 
 function defaultTools(db: SupabaseClient): AssistantTools {
@@ -755,7 +784,7 @@ export async function handleAssistantPost(
       continue;
     }
     try {
-      const { summary, url } = await executeAssistantToolCall(tools, ctx.userId, {
+      const { summary, url, deterministic } = await executeAssistantToolCall(tools, ctx.userId, {
         name: tc.name,
         args: tc.args,
       });
@@ -777,10 +806,12 @@ export async function handleAssistantPost(
         args: safeArgs,
         result_summary: safeSummary,
         ...(url ? { url } : {}),
+        ...(deterministic ? { deterministic } : {}),
         message_id: rowId,
       });
     } catch (toolErr) {
       const msg = toolErr instanceof Error ? toolErr.message : String(toolErr);
+      const errDet = thrownDeterministic(toolErr);
       await traceTool(ctx.admin, "tool_result", { tool: tc.name, ok: false, error: msg });
       const summary = `Action failed: ${msg.slice(0, 500)} — you can retry this action.`;
       const rowId = crypto.randomUUID();
@@ -793,7 +824,7 @@ export async function handleAssistantPost(
         tool_name: tc.name,
         tool_args: JSON.parse(JSON.stringify(redactPii(JSON.stringify(tc.args)))),
       });
-      toolEvents.push({ type: "tool", tool: tc.name, result_summary: summary, error: true, message_id: rowId });
+      toolEvents.push({ type: "tool", tool: tc.name, result_summary: summary, error: true, message_id: rowId, ...(errDet ? { deterministic: errDet } : {}) });
     }
   }
 
@@ -1037,16 +1068,27 @@ function cardBody(
   tool: string,
   summary: string,
   messageId: string,
-  extra?: { url?: string; error?: boolean; needs_confirm?: boolean }
+  extra?: { url?: string; error?: boolean; needs_confirm?: boolean; deterministic?: DeterministicPayload }
 ): Response {
+  // Route through the shared shape so server cards and client-shaped cards
+  // can never drift: proposal/undone markers derive here, not by hand.
+  // (Retry/confirm summaries never carry the proposal prefix, so no
+  // needs_confirm appears on these responses — same output as before.)
+  const shaped = shapeToolCard(tool, summary, {
+    ...(extra?.url ? { url: extra.url } : {}),
+    ...(extra?.error ? { error: true } : {}),
+    messageId,
+    ...(extra?.deterministic ? { deterministic: extra.deterministic } : {}),
+  });
   return json(
     {
       card: {
-        tool,
-        result_summary: summary,
-        ...(extra?.url ? { url: extra.url } : {}),
-        ...(extra?.error ? { error: true } : {}),
-        ...(extra?.needs_confirm ? { needs_confirm: true } : {}),
+        tool: shaped.tool,
+        result_summary: shaped.result_summary,
+        ...(shaped.url ? { url: shaped.url } : {}),
+        ...(shaped.error ? { error: true } : {}),
+        ...(shaped.needsConfirm ? { needs_confirm: true } : {}),
+        ...(shaped.deterministic ? { deterministic: shaped.deterministic } : {}),
         message_id: messageId,
       },
     },
@@ -1071,17 +1113,21 @@ async function retryToolRow(
   const safeArgs = JSON.parse(redactPii(JSON.stringify(tc.args)));
   await traceTool(ctx.admin, "tool_call", { tool: tc.name, args: safeArgs, retry: true });
   try {
-    const { summary, url } = await executeAssistantToolCall(tools, ctx.userId, tc);
+    const { summary, url, deterministic } = await executeAssistantToolCall(tools, ctx.userId, tc);
     await traceTool(ctx.admin, "tool_result", { tool: tc.name, ok: true, retry: true });
     const safeSummary = redactPii(summary).slice(0, 2000);
     const rowId = await persistToolResult(ctx, row.conversation_id, tc.name, safeSummary, safeArgs, url);
-    return cardBody(tc.name, safeSummary, rowId, url ? { url } : undefined);
+    return cardBody(tc.name, safeSummary, rowId, {
+      ...(url ? { url } : {}),
+      ...(deterministic ? { deterministic } : {}),
+    });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     await traceTool(ctx.admin, "tool_result", { tool: tc.name, ok: false, retry: true, error: msg });
     const summary = `Action failed: ${msg.slice(0, 500)} — you can retry this action.`;
     const rowId = await persistToolResult(ctx, row.conversation_id, tc.name, summary, safeArgs);
-    return cardBody(tc.name, summary, rowId, { error: true });
+    const errDet = thrownDeterministic(err);
+    return cardBody(tc.name, summary, rowId, { error: true, ...(errDet ? { deterministic: errDet } : {}) });
   }
 }
 
@@ -1105,19 +1151,22 @@ async function confirmToolRow(
   const safeArgs = JSON.parse(redactPii(JSON.stringify(tc.args)));
   await traceTool(ctx.admin, "tool_call", { tool: tc.name, args: safeArgs, confirmed: true });
   try {
-    const { summary } = await executeAssistantToolCall(tools, ctx.userId, tc);
+    const { summary, deterministic } = await executeAssistantToolCall(tools, ctx.userId, tc);
     await traceTool(ctx.admin, "tool_result", { tool: tc.name, ok: true, confirmed: true });
     const safeSummary = redactPii(summary).slice(0, 2000);
     // Resolve in place: the proposal row becomes the result row, so a
     // double-click confirm finds no proposal marker (409, no re-execution).
     await ctx.db.from("assistant_messages").update({ content: safeSummary }).eq("id", row.id);
-    return cardBody(tc.name, safeSummary, row.id);
+    return cardBody(tc.name, safeSummary, row.id, {
+      ...(deterministic ? { deterministic } : {}),
+    });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     await traceTool(ctx.admin, "tool_result", { tool: tc.name, ok: false, confirmed: true, error: msg });
     const summary = `Action failed: ${msg.slice(0, 500)} — you can retry this action.`;
     await ctx.db.from("assistant_messages").update({ content: summary }).eq("id", row.id);
-    return cardBody(tc.name, summary, row.id, { error: true });
+    const errDet = thrownDeterministic(err);
+    return cardBody(tc.name, summary, row.id, { error: true, ...(errDet ? { deterministic: errDet } : {}) });
   }
 }
 

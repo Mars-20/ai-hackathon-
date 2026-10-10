@@ -4,9 +4,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { FlaskConical, ArrowRight, Brain, BookmarkPlus, AlertTriangle, RotateCcw, Check, Undo2 } from "lucide-react";
+import { FlaskConical, ArrowRight, Brain, BookmarkPlus, AlertTriangle, RotateCcw, Check, Undo2, LayoutGrid, Download, CheckCircle2, Clock, Ban, Loader2 } from "lucide-react";
 import { stripLocale, withLocale } from "@/lib/i18n-path";
-import { UNDONE_SUFFIX, shapeToolCard } from "@/lib/assistant/cards";
+import { UNDONE_SUFFIX, shapeToolCard, deterministicTableOf, DETERMINISTIC_TABLE_ROW_CAP } from "@/lib/assistant/cards";
+import type { DeterministicPayload } from "@/lib/assistant/cards";
 import type { ToolCard } from "@/lib/assistant/types";
 
 // Action cards (§8) built from SSE `tool` events / persisted tool rows:
@@ -25,6 +26,15 @@ const ICONS: Record<string, typeof Brain> = {
   update_experiment: FlaskConical,
   run_validation: Brain,
   open_project: Brain,
+  // Deterministic card statuses (Task 4 wire). `compare` reuses LayoutGrid:
+  // compare payloads render as data tables and lucide offers no dedicated
+  // compare glyph in the icon set used here.
+  success: CheckCircle2,
+  failed: AlertTriangle,
+  running: Loader2,
+  pending: Clock,
+  blocked: Ban,
+  compare: LayoutGrid,
 };
 
 const UNDOABLE = new Set(["save_memory", "create_experiment"]);
@@ -48,6 +58,7 @@ export function toolCardFromRow(
     ...(shaped.messageId ? { messageId: shaped.messageId } : {}),
     ...(shaped.needsConfirm ? { needsConfirm: true as const } : {}),
     ...(shaped.undone ? { undone: true as const } : {}),
+    ...(shaped.deterministic ? { deterministic: shaped.deterministic } : {}),
   };
 }
 
@@ -58,6 +69,7 @@ interface ServerCard {
   error?: boolean;
   needs_confirm?: boolean;
   message_id: string;
+  deterministic?: DeterministicPayload;
 }
 
 function toToolCard(raw: ServerCard): ToolCard {
@@ -67,6 +79,7 @@ function toToolCard(raw: ServerCard): ToolCard {
     ...(raw.url ? { url: raw.url } : {}),
     ...(raw.error ? { error: true } : {}),
     ...(raw.needs_confirm ? { needsConfirm: true as const } : {}),
+    ...(raw.deterministic ? { deterministic: raw.deterministic } : {}),
     messageId: raw.message_id,
   };
 }
@@ -131,10 +144,88 @@ export default function ActionCards({
       {cards.map((card, i) => {
         const Icon = ICONS[card.tool] ?? Brain;
         const busy = busyIdx === i;
-        const showRetry = card.error && !card.undone && card.messageId;
+        // Deterministic (server-computed) error cards never offer Retry —
+        // there is nothing non-deterministic to re-attempt (spec §3 wire).
+        const showRetry = card.error && !card.undone && !card.deterministic && card.messageId;
         const showConfirm = card.needsConfirm && card.messageId;
         const showUndo =
           !card.error && !card.needsConfirm && !card.undone && card.messageId && UNDOABLE.has(card.tool);
+        const detTable = deterministicTableOf(card.deterministic);
+        const hasDetBlock = Boolean(
+          card.deterministic?.code ?? detTable ?? card.deterministic?.filename
+        );
+        const isCardLink = Boolean(card.url && !showConfirm);
+        const detDownloadHref = card.deterministic?.downloadUrl ?? card.url;
+        const detNode = hasDetBlock && card.deterministic ? (
+          <div className="flex flex-col gap-1.5 min-w-0">
+            {card.deterministic.code ? (
+              <pre
+                dir="ltr"
+                className="text-[11px] leading-relaxed font-mono text-slate-200 bg-black/30 rounded-lg px-2.5 py-2 overflow-x-auto whitespace-pre-wrap break-words"
+              >
+                {card.deterministic.code}
+              </pre>
+            ) : null}
+            {detTable ? (
+              detTable.rows.length === 0 ? (
+                <p className="text-[11px] text-slate-400 px-0.5">
+                  {tActions("toolTableEmpty")}
+                </p>
+              ) : (
+                <div className="overflow-x-auto rounded-lg border border-white/5">
+                  <table className="w-full text-[11px] text-slate-300">
+                    {detTable.columns.length > 0 ? (
+                      <thead>
+                        <tr className="text-slate-400 border-b border-white/5">
+                          {detTable.columns.map((c, ci) => (
+                            <th key={ci} className="text-start font-medium px-2 py-1.5 whitespace-nowrap">
+                              {c}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                    ) : null}
+                    <tbody>
+                      {detTable.rows.slice(0, DETERMINISTIC_TABLE_ROW_CAP).map((row, ri) => (
+                        <tr key={ri} className="border-b border-white/5 last:border-0">
+                          {row.map((cell, ci) => (
+                            <td key={ci} className="px-2 py-1.5 align-top break-words max-w-[220px]">
+                              {cell}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {detTable.rows.length > DETERMINISTIC_TABLE_ROW_CAP ? (
+                    <p className="text-[11px] text-slate-400 px-2 py-1">
+                      {tActions("toolTableMore", {
+                        count: detTable.rows.length - DETERMINISTIC_TABLE_ROW_CAP,
+                      })}
+                    </p>
+                  ) : null}
+                </div>
+              )
+            ) : null}
+            {card.deterministic.filename ? (
+              detDownloadHref && !isCardLink ? (
+                <a
+                  href={detDownloadHref}
+                  download={card.deterministic.filename}
+                  className="shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-2 py-1 text-[11px] text-slate-300 hover:bg-white/5 self-start max-w-full"
+                >
+                  <Download className="w-3 h-3 shrink-0" />
+                  <span className="truncate">{card.deterministic.filename}</span>
+                </a>
+              ) : (
+                <span className="shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-2 py-1 text-[11px] text-slate-300 self-start max-w-full">
+                  <Download className="w-3 h-3 shrink-0" />
+                  <span className="truncate">{card.deterministic.filename}</span>
+                </span>
+              )
+            ) : null}
+          </div>
+        ) : null;
         const inner = (
           <>
             {card.error ? (
@@ -182,18 +273,27 @@ export default function ActionCards({
           </>
         );
         const cls =
-          "rounded-xl px-3 py-2.5 flex items-center gap-2.5 border " +
+          "rounded-xl px-3 py-2.5 flex gap-2.5 border " +
+          (hasDetBlock ? "flex-col items-stretch " : "items-center ") +
           (card.error
             ? "glass border-yellow-500/20"
             : "glass glass-hover border-white/5");
         const fail = failedIdx && failedIdx.i === i ? failedIdx.msg : null;
+        const body = hasDetBlock ? (
+          <>
+            <div className="flex items-center gap-2.5 w-full">{inner}</div>
+            {detNode}
+          </>
+        ) : (
+          inner
+        );
         const node = card.url && !showConfirm ? (
           <Link key={`${card.tool}-${i}`} href={card.url.startsWith("/") ? withLocale(card.url, cardLocale) : card.url} className={cls}>
-            {inner}
+            {body}
           </Link>
         ) : (
           <div key={`${card.tool}-${i}`} className={cls}>
-            {inner}
+            {body}
           </div>
         );
         return (

@@ -607,6 +607,8 @@
       "undo": "تراجع",
       "actionFailed": "تعذّر الإجراء ({code})"
     },
+    "toolTableMore": "+{count} المزيد",
+    "toolTableEmpty": "لا توجد صفوف للعرض.",
     "view": {
       "loading": "جارٍ تحميل المساعد…"
     },

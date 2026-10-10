@@ -607,6 +607,8 @@
       "undo": "Undo",
       "actionFailed": "Action failed ({code})"
     },
+    "toolTableMore": "+{count} more",
+    "toolTableEmpty": "No rows to show.",
     "view": {
       "loading": "Loading the assistant…"
     },

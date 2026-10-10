@@ -710,6 +710,71 @@ describe("assistant-chat handlers", () => {
     expect(badPref.status).toBe(400);
   });
 
+  it("tool success push carries deterministic table payload for card render", async () => {
+    // Task 4 RED: no `deterministic` exists on tool events today — the
+    // executor result must flow onto the SSE `tool` event so ActionCards
+    // can render code/table/filename blocks.
+    const { ctx } = makeCtx();
+    ctx.modelCaller = async () => ({
+      reply: "Here is your report.",
+      citations: [],
+      toolCalls: [
+        { name: "run_validation", args: { idea: "dark-mode onboarding checklist" } },
+      ],
+      usage: [{ totalTokenCount: 10 }],
+      dispatched: true,
+    });
+    ctx.tools!.runValidation = async () => ({
+      startup_id: "33333333-3333-4333-8333-333333333333",
+      deterministic: {
+        kind: "table",
+        table: { columns: ["name", "stage"], rows: [["Acme", "idea"]] },
+        downloadUrl:
+          "/api/reports/33333333-3333-4333-8333-333333333333/export?format=csv",
+        filename: "report.csv",
+      },
+    });
+    const res = await handleAssistantPost(ctx, {
+      client_message_id: MSG_NEW,
+      message: "export my report",
+    });
+    const events = (await readSse(res)).map((e) => JSON.parse(e));
+    const tool = events.find((e) => e.type === "tool");
+    expect(tool.deterministic.table.rows).toEqual([["Acme", "idea"]]);
+  });
+
+  it("tool success push carries deterministic downloadUrl matching the reports export route", async () => {
+    // Task 4 RED: the export downloadUrl must ride the deterministic
+    // payload (filename travels with it; no `filename` tool-contract field).
+    const { ctx } = makeCtx();
+    ctx.modelCaller = async () => ({
+      reply: "Here is your report.",
+      citations: [],
+      toolCalls: [
+        { name: "run_validation", args: { idea: "dark-mode onboarding checklist" } },
+      ],
+      usage: [{ totalTokenCount: 10 }],
+      dispatched: true,
+    });
+    ctx.tools!.runValidation = async () => ({
+      startup_id: "33333333-3333-4333-8333-333333333333",
+      deterministic: {
+        kind: "table",
+        table: { columns: ["name", "stage"], rows: [["Acme", "idea"]] },
+        downloadUrl:
+          "/api/reports/33333333-3333-4333-8333-333333333333/export?format=csv",
+        filename: "report.csv",
+      },
+    });
+    const res = await handleAssistantPost(ctx, {
+      client_message_id: MSG_NEW,
+      message: "export my report",
+    });
+    const events = (await readSse(res)).map((e) => JSON.parse(e));
+    const tool = events.find((e) => e.type === "tool");
+    expect(tool.deterministic.downloadUrl).toMatch(/\/api\/reports\/.+\/export/);
+  });
+
   it("rate-limited → 429 with Retry-After; trial-consumed → 402", async () => {
     const { ctx } = makeCtx();
     ctx.rate = async () => ({ limited: true, retryAfter: 30 });

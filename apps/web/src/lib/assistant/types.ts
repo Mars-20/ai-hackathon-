@@ -3,6 +3,8 @@
 // POST { message, conversation_id?, client_message_id }; SSE token/tool/
 // done/error; list { conversations[], meta, quota }; prefs { float_enabled }.
 
+import type { DeterministicPayload } from "./cards";
+
 export interface AssistantThread {
   id: string;
   title: string | null;
@@ -40,6 +42,8 @@ export interface ToolCard {
   needsConfirm?: boolean;
   /** Additive action reverted via undo. */
   undone?: boolean;
+  /** Server-computed payload (code/table/filename) rendered by ActionCards. */
+  deterministic?: DeterministicPayload;
 }
 
 export interface AssistantQuota {
@@ -67,6 +71,8 @@ export interface SseToolEvent {
   message_id?: string;
   /** Destructive proposal: render Confirm, do not treat as executed. */
   needs_confirm?: boolean;
+  /** Server-computed payload (code/table/filename) rendered by ActionCards. */
+  deterministic?: DeterministicPayload;
 }
 
 export interface SseDoneEvent {
