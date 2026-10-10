@@ -85,11 +85,11 @@ export async function GET(request: NextRequest) {
   // top-level cols + legacy children. First success wins; all three failing
   // means a real DB error, not a missing migration.
   if (startupIdParam) {
-    const detailChildSelectFull = `decisions(id, verdict, confidence, rationale, next_experiment, evidence_ids, sample_size, created_at),
+    const detailChildSelectFull = `decisions(id, verdict, confidence, rationale, next_experiment, evidence_ids, sample_size, created_at, scorecard),
         experiments(id, type, status, design, created_at),
         assumptions(id, statement, category, risk_level, status, reasoning, created_at),
         evidence(id, assumption_id, evidence_type, source_type, source_url, claim, strength, sample_size, collected_at, grounding_status, quarantined_at)`;
-    const detailChildSelectLegacy = `decisions(id, verdict, confidence, rationale, next_experiment, evidence_ids, sample_size, created_at),
+    const detailChildSelectLegacy = `decisions(id, verdict, confidence, rationale, next_experiment, evidence_ids, sample_size, created_at, scorecard),
         experiments(id, type, status, design, created_at),
         assumptions(id, statement, category, risk_level, status, reasoning, created_at),
         evidence(id, assumption_id, evidence_type, source_type, source_url, claim, strength, sample_size, collected_at)`;
