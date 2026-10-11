@@ -2,9 +2,8 @@
 // Pure logic fns (db: GuardDb, userId: string, args) — NO @/ imports, NO
 // call sites here (http.ts branches that CALL these land in Task 6a).
 //
-// Task-7 red depends on ABSENCE here: NO empty-ids early return, NO
-// partitionRowsByStartup, NO clampDepth, NO ANALYSIS_CONTEXT_CAP — Task 7
-// owns all four and extends this module.
+// Task 7 owns: empty-ids early return, partitionRowsByStartup, clampDepth,
+// utcDayKey/bucketRowsByUtcDay, ANALYSIS_CONTEXT_CAP + truncateAnalysisContext.
 import type { GuardDb } from "./tool-guard.ts";
 
 /**
@@ -36,6 +35,94 @@ export interface EvidenceRow {
   id: string;
   claim: string;
   source_url?: string | null;
+}
+
+/** Max tool-result context chars (spec §4). Overflow keeps the wire shape —
+ * the caller suffixes result_summary with "[truncated]" and emits
+ * trace(verification:{context_truncated:true}). */
+export const ANALYSIS_CONTEXT_CAP = 60_000;
+
+/** Explicit deep-ask signal (spec §4): raw user message must match. */
+const DEEP_ASK_RE = /بعمق|deeply|مقارنة معمقة/i;
+
+export type CompareDepth = "quick" | "deep";
+
+/**
+ * Server-side depth clamp (spec §4): defaults quick; deep ONLY when
+ * args.depth==deep AND the raw user message carries an explicit deep ask
+ * AND ids.length<=10. Otherwise quick. NOTE: every clamp (requested deep,
+ * resolved quick) MUST emit trace(verification:{depth_clamped:true}) at the
+ * call site (Task 6a http.ts) — this pure helper returns the depth only.
+ */
+export function clampDepth(
+  args: { startup_ids: string[]; depth?: CompareDepth },
+  rawMessage: string
+): CompareDepth {
+  if (
+    args.depth === "deep" &&
+    DEEP_ASK_RE.test(rawMessage) &&
+    args.startup_ids.length <= 10
+  ) {
+    return "deep";
+  }
+  return "quick";
+}
+
+/**
+ * In-memory per-startup partition: keep rows whose startup is in ids,
+ * preserving input order. Foreign/missing rows are dropped (the caller
+ * reports them via excluded_count only — never foreign uuids outward).
+ */
+export function partitionRowsByStartup(rows: EvidenceRow[], ids: string[]): EvidenceRow[] {
+  const keep = new Set(ids);
+  return rows.filter((row) => keep.has(row.startup_id));
+}
+
+/**
+ * UTC calendar-day key (YYYY-MM-DD). Wall-clock-independent: toISOString is
+ * always UTC, so DST transitions and local timezones cannot shift buckets.
+ */
+export function utcDayKey(value: string | Date | number): string {
+  return new Date(value).toISOString().slice(0, 10);
+}
+
+/**
+ * Bucket rows by UTC day via a timestamp accessor. Seeds straddling midnight
+ * UTC land in different buckets; same-UTC-day seeds share one bucket even
+ * across DST transitions.
+ */
+export function bucketRowsByUtcDay<T>(
+  rows: T[],
+  getTimestamp: (row: T) => string | Date | number
+): Record<string, T[]> {
+  const buckets: Record<string, T[]> = {};
+  for (const row of rows) {
+    const day = utcDayKey(getTimestamp(row));
+    const list = buckets[day];
+    if (list) list.push(row);
+    else buckets[day] = [row];
+  }
+  return buckets;
+}
+
+export interface TruncatedSummary {
+  result_summary: string;
+  context_truncated: boolean;
+}
+
+/**
+ * 60k cap enforcement: overflow truncates to ANALYSIS_CONTEXT_CAP chars with
+ * a "[truncated]" suffix and flags context_truncated (caller traces
+ * verification:{context_truncated:true}); at-or-under-cap passes through.
+ */
+export function truncateAnalysisContext(summary: string): TruncatedSummary {
+  if (summary.length <= ANALYSIS_CONTEXT_CAP) {
+    return { result_summary: summary, context_truncated: false };
+  }
+  return {
+    result_summary: `${summary.slice(0, ANALYSIS_CONTEXT_CAP)}[truncated]`,
+    context_truncated: true,
+  };
 }
 
 export interface CollectedEvidence {
@@ -72,6 +159,7 @@ export async function collectReportEvidence(
   userId: string,
   args: { startup_ids: string[] }
 ): Promise<CollectedEvidence> {
+  if (args.startup_ids.length === 0) return { rows: [], excluded_count: 0 };
   const requested = args.startup_ids;
 
   const { data: memberships, error: memberError } = await db
