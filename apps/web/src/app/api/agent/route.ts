@@ -2692,7 +2692,7 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
                 unverified: gate.ungrounded.length,
               })
             );
-            await supabase.from("evidence").insert(
+            const { error: evidenceInsertError } = await supabase.from("evidence").insert(
               allEvidence.map((e) => ({
                 id: e.id, startup_id: startup.id, workspace_id: workspaceId || null,
                 assumption_id: e.assumption_id ?? null, evidence_type: e.evidence_type,
@@ -2701,6 +2701,9 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
                 claim: e.claim, strength: e.strength, sample_size: e.sample_size ?? null,
               }))
             );
+            if (evidenceInsertError) {
+              trace.push(makeTrace("executor", "error", { persist_warning: `evidence insert failed: ${evidenceInsertError.message}` }));
+            }
           }
           await supabase.from("decisions").insert(
             buildDecisionInsert(decision, investorScorecard, workspaceId || null)

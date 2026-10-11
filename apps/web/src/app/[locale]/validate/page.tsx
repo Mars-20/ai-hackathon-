@@ -36,6 +36,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { createSseParser } from "@/lib/sse-client";
+import { isGroundedSourceType } from "@/lib/research-label";
 import { StageProgressSection } from "@/components/StageProgressSection";
 import { ProductLinkChip } from "@/components/ProductLinkChip";
 import type {
@@ -1399,7 +1400,7 @@ function ValidateDashboard() {
                         ? tVal("assistant.errors.researchEmpty")
                         : (() => {
                             const grounded = secondaryEvidence.filter(
-                              (e) => e.source_type === "web_search" && !!e.source_url && e.grounding_status !== "unverified" && e.grounding_status !== "quarantined"
+                              (e) => isGroundedSourceType(e.source_type) && !!e.source_url && e.grounding_status !== "unverified" && e.grounding_status !== "quarantined"
                             ).length;
                             const count = secondaryEvidence.length;
                             if (grounded === count)

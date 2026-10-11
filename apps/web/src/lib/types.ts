@@ -74,7 +74,16 @@ export type Category = "desirability" | "viability" | "feasibility";
 export type RiskLevel = "critical" | "high" | "medium" | "low";
 export type AssumptionStatus = "untested" | "testing" | "validated" | "invalidated";
 export type EvidenceType = "secondary" | "primary";
-export type SourceType = "web_search" | "interview" | "survey" | "preorder" | "usage_data";
+export type SourceType =
+  | "web_search"
+  | "interview"
+  | "survey"
+  | "preorder"
+  | "usage_data"
+  | "world_bank"
+  | "fred"
+  | "google_trends"
+  | "wikipedia";
 export type EvidenceStrength = "opinion" | "intent" | "time_given" | "contact_shared" | "commitment";
 export type ExperimentType = "interview" | "survey" | "landing_page" | "presale";
 export type ExperimentStatus = "draft" | "approved" | "running" | "completed";
