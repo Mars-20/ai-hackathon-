@@ -78,10 +78,10 @@ export interface AgentFamilyBreach {
 }
 
 // Deterministic metered-breach card: breach consumes NOTHING (consumed:false)
-// and carries retryAfter 60. Callers trace it as `verification` with
-// `guard_blocked:true` (TraceEventType has no guard_blocked variant and the
-// trace CHECK gains it only via the Task-5 migration — NO migration here),
-// then rethrow with retryAfter so the SSE error propagates it.
+// and carries retryAfter 60. Callers trace it as `guard_blocked` with
+// `guard_blocked:true` (TraceEventType carries the guard variants post-m2,
+// migration 20261010000002_trace_guard_events.sql), then rethrow with
+// retryAfter so the SSE error propagates it.
 export function agentFamilyBreach(family: string, projected: number): AgentFamilyBreach {
   const cap = (AGENT_FAMILY_BUDGET_USD as Record<string, number>)[family];
   if (cap === undefined) {

@@ -40,6 +40,7 @@ import {
   runValidation as gatewayRunValidation,
 } from "../../../../../packages/tools/plans.ts";
 import { COST_TABLE } from "@/lib/cost";
+import type { TraceEvent } from "@/lib/types";
 
 const mockedClient = vi.mocked(createServerSupabaseClient);
 
@@ -311,6 +312,51 @@ describe("agent family budget (Task 8 RED-b)", () => {
     expect(breach.family).toBe("analysis");
     expect(breach.projected).toBe(projected);
     expect(breach.cap).toBe(AGENT_FAMILY_BUDGET_USD.analysis);
+  });
+
+  test("metered breach trace uses guard_blocked event_type with full payload (Task-5 guard events)", () => {
+    const src = fs.readFileSync(path.resolve(process.cwd(), "src/app/api/agent/route.ts"), "utf8");
+    // Exactly the four family-breach sites (intake/market/experiment/memo)
+    // emit guard_blocked now that m2 widened the trace CHECK.
+    const guardSites = src.match(/makeTrace\("executor", "guard_blocked", \{/g) ?? [];
+    expect(guardSites.length).toBe(4);
+    // No breach site still rides on verification: a verification call must
+    // never carry the guard_blocked payload flag.
+    expect(src).not.toMatch(/makeTrace\("executor", "verification", \{\s*guard_blocked/);
+    // Scope guard: the non-breach forced-draft trace stays verification
+    // (no blanket rename).
+    expect(src).toMatch(/makeTrace\("executor", "verification", \{\s*status_forced_draft/);
+    // Full breach payload shape, mirrored from the route call-sites: every
+    // specified field stays (payload unchanged, only event_type switched).
+    const ledger = createAgentFamilyLedger();
+    ledger.record("analysis", 0.006);
+    const projected = projectFamilyTotal(ledger, "analysis", 0.004);
+    const breach = agentFamilyBreach("analysis", projected);
+    const trace: TraceEvent = {
+      id: "test-breach",
+      actor: "executor",
+      event_type: "guard_blocked",
+      payload: {
+        guard_blocked: true,
+        code: "TOOL_FAMILY_BUDGET_EXCEEDED",
+        family: "analysis",
+        consumed: false,
+        projected,
+        cap: breach.cap,
+        retryAfter: breach.retryAfter,
+      },
+      created_at: new Date(0).toISOString(),
+    };
+    expect(trace.event_type).toBe("guard_blocked");
+    expect(trace.payload).toEqual({
+      guard_blocked: true,
+      code: breach.code,
+      family: breach.family,
+      consumed: breach.consumed,
+      projected: breach.projected,
+      cap: breach.cap,
+      retryAfter: breach.retryAfter,
+    });
   });
 
   test("within-cap call passes and records nothing by itself", () => {

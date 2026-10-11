@@ -2469,7 +2469,7 @@ export async function POST(req: NextRequest) {
         const intakeProjected = projectFamilyTotal(familyLedger, intakeFamily, intakeFallback);
         const intakeBreach = agentFamilyBreach(intakeFamily, intakeProjected);
         trace.push(
-          makeTrace("executor", "verification", {
+          makeTrace("executor", "guard_blocked", {
             guard_blocked: true,
             code: "TOOL_FAMILY_BUDGET_EXCEEDED",
             family: intakeFamily,
@@ -2537,7 +2537,7 @@ export async function POST(req: NextRequest) {
         const marketProjected = projectFamilyTotal(familyLedger, marketFamily, marketFallback);
         const marketBreach = agentFamilyBreach(marketFamily, marketProjected);
         trace.push(
-          makeTrace("executor", "verification", {
+          makeTrace("executor", "guard_blocked", {
             guard_blocked: true,
             code: "TOOL_FAMILY_BUDGET_EXCEEDED",
             family: marketFamily,
@@ -2596,7 +2596,7 @@ export async function POST(req: NextRequest) {
         const experimentProjected = projectFamilyTotal(familyLedger, experimentFamily, experimentFallback);
         const experimentBreach = agentFamilyBreach(experimentFamily, experimentProjected);
         trace.push(
-          makeTrace("executor", "verification", {
+          makeTrace("executor", "guard_blocked", {
             guard_blocked: true,
             code: "TOOL_FAMILY_BUDGET_EXCEEDED",
             family: experimentFamily,
@@ -2706,7 +2706,7 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
         const memoProjected = projectFamilyTotal(familyLedger, memoFamily, memoFallback);
         const memoBreach = agentFamilyBreach(memoFamily, memoProjected);
         trace.push(
-          makeTrace("executor", "verification", {
+          makeTrace("executor", "guard_blocked", {
             guard_blocked: true,
             code: "TOOL_FAMILY_BUDGET_EXCEEDED",
             family: memoFamily,
