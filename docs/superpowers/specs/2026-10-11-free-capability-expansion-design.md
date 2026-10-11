@@ -27,10 +27,11 @@ tools + playbook skills, no new tables).
 - Spec v2.3 §10 reserves P0/P1/P2 for hackathon scope freeze → this program uses
   **Wave 1 / 2 / 3**. No collision with §10 labels.
 - **In scope:** 2 new tools, stats-tool extension (+5 deterministic ops), type
-  union widening (types-only), 6 skill playbooks + stage integrations with
-  **named persistence carriers** (jsonb/SSE/text — no migrations), lead
-  waterfall hardening, seeded re-run affordance (client-side), doc amendment
-  (SKILL.md budget line), i18n, TDD tests.
+  union + DB CHECK widening (types + one CHECK-widening migration per §3.5),
+  6 skill playbooks + stage integrations with **named persistence carriers**
+  (jsonb/SSE/text — no new tables/columns), lead waterfall hardening, seeded
+  re-run affordance (client-side), doc amendment (SKILL.md budget line),
+  i18n, TDD tests.
 - **Out of scope:** paid APIs; cron/scheduled monitoring (post-hackathon P2 per
   §10); HERMAS loop; any change to Router/Planner/Verifier structure; WhatsApp;
   Exa-organization search (does not exist — generic Exa web-search only).
@@ -202,8 +203,10 @@ Output: { values: [{ country, year, value, unit, indicator,
   ops** — `multiply(a, b)`, `subtract(a, b)`, `divide(a, b)` (guard
   divide-by-zero → `{ insufficient: true }`, never Infinity/NaN),
   `growth_pct(from, to)` = `(to − from) / from × 100` (from=0 →
-  insufficient), `cagr(from_value, to_value, years)` — each returning exact
-  numbers, no rounding, no date logic.
+  insufficient), `cagr(from_value, to_value, years)` = `((to_value /
+  from_value) ^ (1 / years) − 1) × 100` (from_value=0 or years≤0 →
+  insufficient, never NaN/Infinity) — each returning exact numbers, no
+  rounding, no date logic.
 - Constraint (§3.2): financial-model and pricing skills MUST route every
   number that reaches the user through these ops (the LLM must not
   multiply/subtract in free text); existing 4 ops untouched (regression test
@@ -242,7 +245,7 @@ Output: { trend: [{ month, value_norm }], provider: 'google_trends'|'wikipedia',
 
 | Skill | Stage | Adds | Carrier (no migration) |
 |---|---|---|---|
-| pricing-strategy-coach | decision-memo | `pricing_note`: competitor price signals + positioning; `preliminary` label when ungrounded | **Memo `rationale` text** (decisions.rationale column persists for ALL verdicts — no scorecard dependency): playbook mandates a "Pricing:" paragraph in rationale when signals exist; pricing evidence rows (URLs) persist as citations. Live-run extra: SSE field on done event (same pattern as competitors). No jsonb key — scorecard is investor-only and gated (skills-helpers.ts:179), unusable for stop/test_more verdicts. |
+| pricing-strategy-coach | decision-memo | `pricing_note`: competitor price signals + positioning; `preliminary` label when ungrounded | **Memo `rationale` text** (decisions.rationale column persists for ALL verdicts — no scorecard dependency): playbook mandates a "Pricing:" paragraph in rationale when signals exist; pricing evidence rows (URLs) persist as citations. No jsonb key — scorecard is investor-only and gated (skills-helpers.ts:179), unusable for stop/test_more verdicts. (No SSE extra — rationale text + evidence citations fully cover the resume/live paths.) |
 | customer-interview-coach | experiment-designer | interview script (Mom-Test: past-behavior only, no hypotheticals — reuses deterministic leading-question filter route.ts:1513-1545) | `experiments.design.interview_script` (design is jsonb, packages/db/schema-unified.sql:122) |
 | landing-page-smoke-test | experiment-designer | 7-day smoke-test option + LP copy draft (headline/value prop/CTA, L1 draft) | Reuses existing `type: 'landing_page'` enum (types.ts:79) + `experiments.design.smoke_test` jsonb (headline, days, copy_draft). Ranking rule: playbook defines cost (setup hours) desc-tiebreak by evidence strength — no new enum values |
 
