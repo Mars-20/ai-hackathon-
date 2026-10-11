@@ -232,7 +232,10 @@ Output: { values: [{ country, year, value, unit, indicator,
   grounded_search loop that produced them (no separate append site needed —
   the evidence rows pre-exist; the competitors objects reference them).
   Resume/history: live-run card is SSE-only; reload shows the evidence
-  citations (documented, acceptable).
+  citations (documented, acceptable). **Accepted residual risk:** the card
+  can display an LLM-invented URL (guard is prompt-level only); verifier and
+  evidence rows are unaffected — a card-side "URL ∈ run's grounded_search
+  results" display filter is a possible later hardening, not in scope here.
 
 ### 5.3 Stats tool extension (deterministic arithmetic ops)
 
@@ -280,8 +283,9 @@ Output: { trend: [{ month, value_norm }], provider: 'google_trends'|'wikipedia',
 - Wired in market-research before synthesis: "demand sanity check" sentence in
   the prompt; result appended to `allResults` as a full Evidence row
   (`source_type: 'google_trends'|'wikipedia'` — union widened per §5.0,
-  `grounding_status: 'grounded'`), **prepended like §5.1** (same slice-cap
-  rule).
+  `evidence_type: 'secondary'`, `grounding_status: 'grounded'`,
+  **`strength: 'opinion'`** — same pinned tier as §5.1, same CHECK-violation
+  failure mode), **prepended like §5.1** (same slice-cap rule).
 - Cache: in-memory TTL Map created **inside the per-request skill call**
   (never module scope — Next.js warm-invocation leak). Metering: +1 call in
   route.ts:2507 counter (Wave 2 task; running total research calls 6).
