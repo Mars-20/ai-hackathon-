@@ -53,9 +53,11 @@ tools + playbook skills, no new tables).
    `budget-metering.test.ts:20` (`isBudgetExceeded(0,15)` flips); (d) amend
    source-of-truth SKILL.md §2 line "max 15 tool calls" → "max 20 tool calls"
    (doc-only, keeps skill from contradicting code). $ and 90s unchanged.
-5. RLS untouched; no new tables; no migrations. New blocks ride existing
-   jsonb columns, SSE fields, or existing text columns — carriers named per
-   feature below.
+5. RLS untouched; no new tables; no new columns. **One migration allowed
+   (narrowed exception):** a CHECK-constraint widening on
+   `evidence.source_type` (see §5.0) — constraint-list relaxation only, no
+   schema surface change. All other new blocks ride existing jsonb columns,
+   SSE fields, or existing text columns — carriers named per feature below.
 6. New UI strings: i18n en + ar, latin digits.
 7. UNTRUSTED wrap for any fetched/rendered external content.
 8. Prospect research-only: Apollo/Snov/Exa stay search+enrich; no outreach.
@@ -80,15 +82,28 @@ Free-tier sources only:
 
 ## 5. Wave 1 — Market Data + Competitor Teardown
 
-### 5.0 Type union widening (prerequisite task, types-only)
+### 5.0 Type union + DB CHECK widening (prerequisite task)
 
 - `Evidence.source_type` is a closed union (`"web_search"|"interview"|"survey"|
   "preorder"|"usage_data"` — types.ts:77). Widen it to add
-  `"world_bank"|"fred"|"google_trends"|"wikipedia"`. Types-only change; DB
-  column is text (insert at route.ts:2699 passes through) — no migration.
+  `"world_bank"|"fred"|"google_trends"|"wikipedia"`.
+- **DB CHECK constraint (load-bearing — evidence persistence silently drops
+  rows otherwise):** `evidence.source_type` carries
+  `check (source_type in ('web_search','interview','survey','preorder',
+  'usage_data'))` (schema-unified.sql:107 / migration
+  20240101000000:95 — no later migration relaxes it). Without a widening
+  migration, the multi-row insert at route.ts:2696-2704 violates the check,
+  the un-captured `{ error }` swallows the failure, and the **entire evidence
+  batch is dropped** (SSE still renders live; reload/resume evidence empty).
+  Same task MUST ship ONE migration: drop the old check constraint and
+  re-add it with the four new values (constraint-list relaxation only — no
+  new tables, no new columns, RLS policies untouched). Also harden the
+  insert site: capture `{ error }` and push a `trace` warning on failure
+  (fail-soft, never throw mid-pipeline).
 - Same task: fix grounded-count header filter `source_type === "web_search"`
-  (page.tsx:1402) to count all grounded `source_type`s (new rows must not be
-  mislabeled ungrounded).
+  (page.tsx:1402) **and** the dormant duplicate filter
+  (`research-label.ts:16` — export + tests only today) to count all grounded
+  `source_type`s (new rows must not be mislabeled ungrounded).
 
 ### 5.1 New tool: `market_data`
 
@@ -145,14 +160,20 @@ Output: { values: [{ country, year, value, unit, indicator,
 ### 5.1b Synthesis `market_sizing` carrier (acceptance path)
 
 - Synthesis `market_sizing` (incl. `calculation_method` citing World Bank
-  source_url) currently feeds only `marketCtx` prompt text (route.ts:2521-2523)
-  and trace (route.ts:1287) — never reaches the client. **Carrier:** new SSE
-  field `market_sizing` on the `done` event (same pattern as `leads`,
-  route.ts:2766-2785) → lightweight `MarketSizingNote` card in validate page
-  rendering `calculation_method` text with the source URL linkified (server-safe
-  component, ProductLinkChip precedent). i18n en+ar card chrome. This makes
-  acceptance criterion 1's second clause achievable on live runs; resume shows
-  the World Bank evidence citation (first clause) via EvidenceCard.
+  source_url) currently rides only inside the `trace` payload of the done
+  event (route.ts:1287, done event includes full trace route.ts:2767-2785)
+  and feeds `marketCtx` prompt text (route.ts:2521-2523) — not a first-class
+  field clients can render without parsing the trace blob. **Carrier:** new
+  top-level SSE field `market_sizing` on the `done` event (same pattern as
+  `leads`, route.ts:2766-2785) → lightweight `MarketSizingNote` card in
+  validate page (server-safe component, ProductLinkChip precedent). Card
+  rendering rule: display the **SOM** tier's `calculation_method` when
+  present, else SAM, else TAM (first defined wins — tiers come from
+  `sizedProps`, route.ts:1258-1260); linkify any https URL found in the
+  method text; if synthesis failed and the field is absent/empty, render
+  nothing (no placeholder). i18n en+ar card chrome. This makes acceptance
+  criterion 1's second clause achievable on live runs; resume shows the World
+  Bank evidence citation (first clause) via EvidenceCard.
 
 ### 5.2 Skill: competitor-teardown-coach
 
@@ -173,6 +194,23 @@ Output: { values: [{ country, year, value, unit, indicator,
   with URLs also flow as secondary evidence rows (existing EvidenceCard renders
   clickable source_url). Resume/history: live-run card is SSE-only; reload
   shows the evidence citations (documented, acceptable).
+
+### 5.3 Stats tool extension (deterministic arithmetic ops)
+
+- `packages/tools/stats.ts` currently exports exactly 4 ops (sampleStats,
+  seanEllisScore, responseRate, confidenceInterval). Wave 1 adds **5 pure
+  ops** — `multiply(a, b)`, `subtract(a, b)`, `divide(a, b)` (guard
+  divide-by-zero → `{ insufficient: true }`, never Infinity/NaN),
+  `growth_pct(from, to)` = `(to − from) / from × 100` (from=0 →
+  insufficient), `cagr(from_value, to_value, years)` — each returning exact
+  numbers, no rounding, no date logic.
+- Constraint (§3.2): financial-model and pricing skills MUST route every
+  number that reaches the user through these ops (the LLM must not
+  multiply/subtract in free text); existing 4 ops untouched (regression test
+  pins them).
+- Consumers: financial-model-coach P&L lines (rev − cost via subtract;
+  margin % via divide; growth via growth_pct/cagr) and pricing-strategy
+  positioning arithmetic.
 
 ## 6. Wave 2 — Demand Signal + Three Methodology Skills
 
@@ -251,7 +289,13 @@ Output: { trend: [{ month, value_norm }], provider: 'google_trends'|'wikipedia',
 - Source-assertion tests: prompt wiring sentences (data/demand/teardown),
   metering counter updated (route.ts source contains new counts),
   `BUDGET.MAX_TOOL_CALLS === 20` in utils.ts, SKILL.md budget line updated,
-  playbook files exist with hard-rule sections, SourceType union widened.
+  playbook files exist with hard-rule sections, SourceType union widened
+  (types.ts + DB check constraint widened in migration — assert constraint
+  list contains new values).
+- **Done-event carrier tests (load-bearing for AC1/AC2):** source-assert
+  that the `done` SSE payload includes `market_sizing` and `competitors`
+  fields alongside `leads` (route.ts:2766-2785 region), and that synthesis
+  `competitors` is the object shape (§5.2), not `string[]`.
 - Waterfall test: Apollo-empty→Snov fallthrough + hygiene filters + regional
   reuse; pricing (rationale path)/interview/smoke/mvp/financial carriers
   persist via jsonb/text keys.
