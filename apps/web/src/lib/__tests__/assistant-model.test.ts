@@ -95,6 +95,24 @@ describe("assistant-model", () => {
     });
   });
 
+  it("update_experiment patch carries assumption_id end-to-end (Task 6b chain link 1)", () => {
+    // Assumption-scoped updates must parse AND survive into args (the
+    // defaultTools branch forwards them; the DAL spread persists them).
+    const experiment_id = "123e4567-e89b-12d3-a456-426614174000";
+    const assumption_id = "223e4567-e89b-12d3-a456-426614174000";
+    const call = parseAssistantToolCall("update_experiment", {
+      experiment_id,
+      patch: { status: "running", assumption_id },
+    });
+    expect(call).toEqual({
+      name: "update_experiment",
+      args: {
+        experiment_id,
+        patch: { status: "running", assumption_id },
+      },
+    });
+  });
+
   it("parseAssistantToolCall dispatches on all 11 gateway tools", () => {
     const startup_id = "123e4567-e89b-12d3-a456-426614174000";
     expect(

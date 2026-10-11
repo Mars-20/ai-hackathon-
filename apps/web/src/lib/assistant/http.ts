@@ -35,6 +35,7 @@ import {
 import {
   createExperiment,
   deleteExperiment,
+  ExperimentError,
   updateExperiment,
 } from "@/lib/experiments";
 import {
@@ -224,6 +225,20 @@ export class UnadvertisedToolError extends Error {
   }
 }
 
+/** Per-row retry mutex (Task 6b, split-brain serialization): concurrent
+ * retries of the SAME failed row share one execution — the leader runs
+ * retryToolRow while waiters await its Response and return a clone (Response
+ * bodies are single-use, so sharing without clone would break the second
+ * reader). Keyed by tool-row message_id (globally unique UUIDs). Retries
+ * persist a NEW row and never mutate the source, so waiters always observe
+ * the same failed row the leader executed. Single-instance safe ONLY: two
+ * server processes hold separate Maps and can still double-execute — the
+ * window is small (one RPC round-trip) and the consequence is bounded (one
+ * extra success row, zero extra consume, executor-side idempotency still
+ * applies where the tool has it). A distributed lock is explicitly deferred
+ * (no new infra for a card-click endpoint). */
+const retryInflight = new Map<string, Promise<Response>>();
+
 /** Per-tool-call limiter bucket (Task 6a): 10 tool calls/min/user across the
  * chat loop + tools endpoint. checkRateLimit defaults (RATE_MAX 10, 60s
  * window) apply — the NEW limiter is this key namespace, created here. */
@@ -236,6 +251,17 @@ async function checkToolRate(
 ): Promise<{ limited: boolean; retryAfter: number }> {
   const rate = ctx.rate ?? (async (key: string) => checkRateLimit({ key }));
   return rate(toolRateKey(ctx.userId));
+}
+
+/** Ownership errors from the experiments DAL (ExperimentError carries
+ * .code; duck-typed check covers throws reconstructed across layers). */
+function isExperimentOwnershipError(err: unknown): boolean {
+  if (err instanceof ExperimentError) return err.code === "NOT_OWNED";
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    (err as { code?: unknown }).code === "NOT_OWNED"
+  );
 }
 
 /** Pinned denial JSON (Task 6a): reuses the existing assistant_quota banner
@@ -649,7 +675,10 @@ export function defaultTools(db: SupabaseClient, admin: SupabaseClient): Assista
     updateExperiment: (userId, args) =>
       updateExperiment(db, userId, {
         experiment_id: args.experiment_id as string,
-        patch: args.patch as { status?: string; design?: unknown },
+        // Task 6b chain link 3: forward assumption_id (the old narrowing
+        // cast silently dropped it at the type level; the DAL spread +
+        // ExperimentPatch already persist it).
+        patch: args.patch as { status?: string; design?: unknown; assumption_id?: string | null },
       }),
     runValidation: async (userId, args) => {
       const workspaceId = await resolveEffectiveWorkspaceId(db, userId, "");
@@ -1512,7 +1541,24 @@ export async function handleToolAction(
     return json({ error: "Not a tool row", code: "NOT_TOOL_ROW" }, 422);
   }
   const tools = ctx.tools ?? defaultTools(ctx.db, ctx.admin);
-  if (action === "retry") return retryToolRow(ctx, tools, row);
+  if (action === "retry") {
+    // Split-brain serialization (Task 6b): a concurrent retry of the same
+    // row awaits the leader's execution and returns a clone of its card.
+    // The get+set below is synchronous (no await between), so exactly one
+    // leader can win per message_id per process.
+    const inFlight = retryInflight.get(message_id);
+    if (inFlight) {
+      const shared = await inFlight;
+      return shared.clone();
+    }
+    const task = retryToolRow(ctx, tools, row);
+    retryInflight.set(message_id, task);
+    try {
+      return await task;
+    } finally {
+      if (retryInflight.get(message_id) === task) retryInflight.delete(message_id);
+    }
+  }
   if (action === "confirm") return confirmToolRow(ctx, tools, row);
   return undoToolRow(ctx, row);
 }
@@ -1608,6 +1654,22 @@ async function retryToolRow(
   row: ToolMessageRow
 ): Promise<Response> {
   const toolName = row.tool_name as string;
+  // Task 6b L2 closure (spec §5): destructive tools execute ONLY via the
+  // confirm path (confirmToolRow REQUIRES destructive, 422 NOT_DESTRUCTIVE
+  // otherwise) — the retry path refusing them is the symmetric half. Direct
+  // re-execution of a destructive tool via retry would bypass confirmation,
+  // so this refusal sits FIRST, before the FAILED_PREFIX check: even a
+  // proposal row retried by id names the destructive reason (NOT_DESTRUCTIVE),
+  // not NOT_FAILED. Final check order: destructive-refusal → FAILED_PREFIX
+  // (NOT_FAILED 409) → executability (UNADVERTISED 422) → secrets (422) →
+  // rate (429) → strict re-parse (INVALID_ARGS 422) → family advisory (429)
+  // → execute (zero consume).
+  if (isDestructiveAssistantTool(toolName)) {
+    return json(
+      { error: "Destructive tools run only after confirmation — retry is not available", code: "NOT_DESTRUCTIVE" },
+      422
+    );
+  }
   if (!row.content.startsWith(FAILED_PREFIX)) {
     return json({ error: "Only failed actions can be retried", code: "NOT_FAILED" }, 409);
   }
@@ -1818,6 +1880,15 @@ async function confirmToolRow(
       ...(deterministic ? { deterministic } : {}),
     });
   } catch (err) {
+    // Task 6b scoping: a cross-user experiment_id throws NOT_OWNED from the
+    // DAL (assertOwnsStartup). That is an ownership denial, not a failed
+    // execution — surface 403 FORBIDDEN (same code as the undo path's
+    // NOT_OWNED mapping) instead of a retryable failed card. The family unit
+    // is already consumed (consume-on-attempt, 6a semantics — exactly 1, no
+    // double-charge); the row is untouched so no failed card is persisted.
+    if (isExperimentOwnershipError(err)) {
+      return json({ error: "Forbidden", code: "FORBIDDEN" }, 403);
+    }
     const msg = err instanceof Error ? err.message : String(err);
     await traceTool(
       ctx.admin,

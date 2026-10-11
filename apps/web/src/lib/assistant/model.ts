@@ -216,7 +216,7 @@ function toolCatalog(): string {
       navigate: { startup_id: "uuid" },
       update_experiment: entry("update_experiment", {
         experiment_id: "uuid",
-        patch: "{status?, design?}",
+        patch: "{status?, design?, assumption_id?}",
       }),
       get_report_link: { startup_id: "uuid" },
       export_startup_csv: { startup_id: "uuid" },

@@ -253,7 +253,12 @@ describe("retry failed tool rows", () => {
     expect(res.status).toBe(404);
   });
 
-  it("retry re-executes a confirmed-but-failed update_experiment without a second confirm", async () => {
+  it("retry refuses a failed update_experiment with 422 NOT_DESTRUCTIVE (executor never runs)", async () => {
+    // Task 6b: destructive tools execute ONLY via the confirm path — the
+    // retry path refusing them is the symmetric half (spec §5 L2 closure).
+    // Replaces the pre-6b test that asserted direct re-execution.
+    resetRateLimitForTests();
+    let calls = 0;
     const { ctx } = makeCtx(
       {
         conversations: [ownedConv()],
@@ -269,13 +274,50 @@ describe("retry failed tool rows", () => {
         ],
       },
       {
-        updateExperiment: async () => ({ id: EXP_ID }),
+        updateExperiment: async () => {
+          calls++;
+          return { id: EXP_ID };
+        },
       } as unknown as NonNullable<AssistantHttpContext["tools"]>
     );
     const res = await handleToolAction(ctx, { action: "retry", message_id: M_FAIL_2 });
     const { status, json } = await body(res);
-    expect(status).toBe(200);
-    expect((json.card as Row).result_summary).toBe(`Experiment updated (${EXP_ID})`);
+    expect(status).toBe(422);
+    expect(json.code).toBe("NOT_DESTRUCTIVE");
+    expect(calls).toBe(0);
+  });
+
+  it("retry refuses a PROPOSED (non-failed) update_experiment with 422 NOT_DESTRUCTIVE", async () => {
+    // Refusal sits BEFORE the FAILED_PREFIX check, so even a proposal row
+    // names the destructive reason (NOT_DESTRUCTIVE), not NOT_FAILED.
+    resetRateLimitForTests();
+    let calls = 0;
+    const { ctx } = makeCtx(
+      {
+        conversations: [ownedConv()],
+        messages: [
+          {
+            id: M_PROP_1,
+            conversation_id: CONV,
+            role: "tool",
+            content: "PROPOSED_ACTION: Update experiment to running",
+            tool_name: "update_experiment",
+            tool_args: { experiment_id: EXP_ID, patch: { status: "running" } },
+          },
+        ],
+      },
+      {
+        updateExperiment: async () => {
+          calls++;
+          return { id: EXP_ID };
+        },
+      } as unknown as NonNullable<AssistantHttpContext["tools"]>
+    );
+    const res = await handleToolAction(ctx, { action: "retry", message_id: M_PROP_1 });
+    const { status, json } = await body(res);
+    expect(status).toBe(422);
+    expect(json.code).toBe("NOT_DESTRUCTIVE");
+    expect(calls).toBe(0);
   });
 });
 
@@ -461,6 +503,28 @@ describe("undo additive tools", () => {
     });
     const res = await handleToolAction(ctx, { action: "undo", message_id: M_FAIL_3 });
     expect(res.status).toBe(409);
+  });
+
+  it("undo of a PROPOSED update_experiment row stays 422 NOT_UNDOABLE (no contract change)", async () => {
+    // Task 6b lock-in: proposal rows never produce NOTHING_TO_REVERT —
+    // undo on update_experiment (incl. proposals) is always NOT_UNDOABLE.
+    const { ctx } = makeCtx({
+      conversations: [ownedConv()],
+      messages: [
+        {
+          id: M_PROP_1,
+          conversation_id: CONV,
+          role: "tool",
+          content: "PROPOSED_ACTION: Update experiment to running",
+          tool_name: "update_experiment",
+          tool_args: { experiment_id: EXP_ID, patch: { status: "running" } },
+        },
+      ],
+    });
+    const res = await handleToolAction(ctx, { action: "undo", message_id: M_PROP_1 });
+    const { status, json } = await body(res);
+    expect(status).toBe(422);
+    expect(json.code).toBe("NOT_UNDOABLE");
   });
 });
 
@@ -918,5 +982,55 @@ describe("I1 failure carrier + reload reader (Task 6a)", () => {
       { experiment_id: EXP_ID }
     );
     expect(proposal.needsConfirm).toBe(true);
+  });
+});
+
+describe("split-brain retry serialization (Task 6b)", () => {
+  // Two concurrent retries on the SAME failed row share one execution:
+  // the per-row mutex (Map<message_id, Promise>) makes the executor run
+  // exactly once and both callers receive the same card. No timing
+  // assertions — only the call count — so this stays deterministic across
+  // runs (the reviewer runs it 10×). The 20ms executor delay widens the
+  // overlap window so a missing mutex fails loudly every time.
+  const SPLIT_MID = "aaaaaaaa-bbbb-4ccc-8ddd-6b6b6b6b6b6b";
+
+  it("concurrent retries of the same failed row execute exactly once", async () => {
+    resetRateLimitForTests();
+    let calls = 0;
+    const { ctx, full } = makeCtx(
+      {
+        conversations: [ownedConv()],
+        messages: [
+          {
+            id: SPLIT_MID,
+            conversation_id: CONV,
+            role: "tool",
+            content: "Action failed: boom — you can retry this action.",
+            tool_name: "save_memory",
+            tool_args: { kind: "fact", value: "HQ in Riyadh" },
+          },
+        ],
+      },
+      {
+        saveMemory: async () => {
+          calls++;
+          await new Promise((r) => setTimeout(r, 20));
+          return { id: MEMO_ID };
+        },
+      } as unknown as NonNullable<AssistantHttpContext["tools"]>
+    );
+    const [r1, r2] = await Promise.all([
+      handleToolAction(ctx, { action: "retry", message_id: SPLIT_MID }),
+      handleToolAction(ctx, { action: "retry", message_id: SPLIT_MID }),
+    ]);
+    expect(r1.status).toBe(200);
+    expect(r2.status).toBe(200);
+    expect(calls).toBe(1);
+    // One fresh success row appended; the failed row stays as audit history.
+    expect(full.messages).toHaveLength(2);
+    const b1 = (await r1.json()) as { card: Row };
+    const b2 = (await r2.json()) as { card: Row };
+    expect((b1.card as Row).result_summary).toBe(`Saved to memory (${MEMO_ID})`);
+    expect((b2.card as Row).result_summary).toBe(`Saved to memory (${MEMO_ID})`);
   });
 });
