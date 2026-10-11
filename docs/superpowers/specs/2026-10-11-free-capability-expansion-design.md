@@ -1,7 +1,7 @@
 # Free-Only Capability Expansion — Design Spec
 
 **Date:** 2026-10-11
-**Status:** Review-loop hardened v3 (2 adversarial rounds + scoped re-review applied)
+**Status:** Review-loop hardened v5 (4 review rounds + 2 parallel engineering reviews — adversarial + implementation-feasibility — applied; verdict FEASIBLE, zero Critical findings remaining)
 **Precedent spec:** `2026-10-11-taalam-polish-design.md` (golden-path polish, merged as `7ba6a9a`)
 **Source-of-truth skill:** `.agents/skills/validation-copilot-spec/SKILL.md` (spec v2.3 — §2 budget line amended by §3.4 below)
 
@@ -53,7 +53,11 @@ tools + playbook skills, no new tables).
    at route.ts:2507-2508 to count the new calls; (c) update the guard test
    `budget-metering.test.ts:20` (`isBudgetExceeded(0,15)` flips); (d) amend
    source-of-truth SKILL.md §2 line "max 15 tool calls" → "max 20 tool calls"
-   (doc-only, keeps skill from contradicting code). $ and 90s unchanged.
+   (doc-only, keeps skill from contradicting code); (e) update the client
+   display constant `max: 15` in the callsUsed header
+   (validate/page.tsx:1066) → 20 (otherwise UI shows X/15 after the bump);
+   (f) README.md:80 also says 15 calls — same doc-line fix as (d). $ and 90s
+   unchanged.
 5. RLS untouched; no new tables; no new columns. **One migration allowed
    (narrowed exception):** a CHECK-constraint widening on
    `evidence.source_type` (see §5.0) — constraint-list relaxation only, no
@@ -96,17 +100,31 @@ Free-tier sources only:
   migration, the multi-row insert at route.ts:2696-2704 violates the check,
   the un-captured `{ error }` swallows the failure, and the **entire evidence
   batch is dropped** (SSE still renders live; reload/resume evidence empty).
-  Same task MUST ship ONE migration: drop the old check constraint and
+  Same task MUST ship ONE migration: drop the old check constraint
+  (`evidence_source_type_check` — Postgres auto-name for inline check) and
   re-add it with the four new values (constraint-list relaxation only — no
-  new tables, no new columns, RLS policies untouched). Also harden the
+  new tables, no new columns, RLS policies untouched). **In-repo schema
+  copies MUST be updated in the same task** (two sources of truth otherwise):
+  `packages/db/schema-unified.sql:107` (README:192 names it source of truth;
+  CI prints its hash) and the superseded `packages/db/schema.sql:46-47`
+  (still in repo — keep consistent or annotate superseded). Also harden the
   insert site: capture `{ error }` and push a `trace` warning on failure
-  (fail-soft, never throw mid-pipeline).
+  (fail-soft, never throw mid-pipeline — Supabase client does not throw).
 - Same task: fix grounded-count header filter `source_type === "web_search"`
   (page.tsx:1402) **and** the dormant duplicate filter
   (`research-label.ts:16` — export + tests only today) to count all grounded
   `source_type`s (new rows must not be mislabeled ungrounded).
 
 ### 5.1 New tool: `market_data`
+
+- **File placement:** new module `packages/tools/market-data.ts`, added to the
+  `packages/tools/index.ts` barrel (no tool registry exists — the pipeline
+  calls tools as direct function imports; `packages/tools` has no zod, typed
+  direct calls only). Wired by a new inline call inside
+  `runMarketResearchSkill` (route.ts:1143+) between the grounded-search loop
+  end (route.ts:1240) and synthesis start (route.ts:1242), with manual
+  metering bump (see below) — this is how every "tool" in this system is
+  wired (no registry/dispatch exists).
 
 ```
 Input:  { indicators: string[],         // World Bank codes: ['SP.POP.TOTL',
@@ -140,10 +158,15 @@ Output: { values: [{ country, year, value, unit, indicator,
   `allEvidence` → `splitEvidenceByGrounding` (route.ts:2598) — as **full
   `Evidence` rows**, never bare `{claim, url}`: `{ evidence_type: 'secondary',
   claim: '<value+unit+year+country+indicator>', source_type: 'world_bank'|
-  'fred', source_url, grounding_status: 'grounded', strength: <tier> }`.
-  Bare shapes fail `isGroundedEvidence` (skills-helpers.ts:204-211) and are
-  silently withheld from verifier/memo/persistence. Field set mirrors
-  grounded_search's evidence-construction pattern (route.ts:1204-1215).
+  'fred', source_url, grounding_status: 'grounded', strength: 'opinion' }`.
+  **`strength` pinned to `'opinion'`** — the secondary-evidence ceiling per
+  route.ts:1213 comment, and `evidence.strength` carries its own DB CHECK
+  (schema-unified.sql:110: opinion|intent|time_given|contact_shared|
+  commitment) — any other tier re-introduces the silent batch-drop failure
+  mode §5.0 fixes. Bare shapes fail `isGroundedEvidence`
+  (skills-helpers.ts:204-211) and are silently withheld from
+  verifier/memo/persistence. Field set mirrors grounded_search's
+  evidence-construction pattern (route.ts:1204-1215).
 - **Append position (critical — slice caps):** synthesis consumes
   `allResults.slice(0, 12)` (route.ts:1268) and the UI renders
   `secondaryEvidence.slice(0, 8)` (page.tsx:1418). Grounded-search rows
@@ -169,12 +192,15 @@ Output: { values: [{ country, year, value, unit, indicator,
   `leads`, route.ts:2766-2785) → lightweight `MarketSizingNote` card in
   validate page (server-safe component, ProductLinkChip precedent). Card
   rendering rule: display the **SOM** tier's `calculation_method` when
-  present, else SAM, else TAM (first defined wins — tiers come from
-  `sizedProps`, route.ts:1258-1260); linkify any https URL found in the
+  present, else SAM, else TAM (first defined wins — tiers come from the
+  synthesis `sizedProps` block, route.ts:1248; tam/sam/som literals at
+  1258-1260); linkify any https URL found in the
   method text; if synthesis failed and the field is absent/empty, render
   nothing (no placeholder). i18n en+ar card chrome. This makes acceptance
   criterion 1's second clause achievable on live runs; resume shows the World
-  Bank evidence citation (first clause) via EvidenceCard.
+  Bank evidence citation (first clause) via EvidenceCard (note: the first-8
+  guarantee holds for live SSE runs; post-reload evidence order is
+  DB-dependent — acceptable, documented).
 
 ### 5.2 Skill: competitor-teardown-coach
 
@@ -186,15 +212,27 @@ Output: { values: [{ country, year, value, unit, indicator,
   `competitors` moves from `string[]` (route.ts:1261-1263) to objects
   `{ name, positioning?, pricing_signal?, funding_signal?, feature_gap?,
      regional_fit? }` where each populated field carries its citation URL inline
-  or is the string `insufficient evidence`.
+  or is the string `insufficient evidence`. **URL-provenance rule:** only
+  URLs that came from this run's grounded_search results (already in
+  `allResults` with `source_type: 'web_search'`) may be cited — the synthesis
+  prompt states this; LLM-invented URLs are not evidence rows and stay inside
+  the competitors object (trace + SSE only), never enter `allResults`
+  (no fabricated source_type: web_search rows).
 - **Persistence carrier (named):** synthesis `competitors` (currently
   trace-only, route.ts:1287) surfaced as a new SSE field on the `done` event
-  alongside `leads` (same pattern route.ts:2766-2785) → new lightweight
-  `CompetitorTeardown` card in validate page (server-safe, follows
-  ProductLinkChip precedent); i18n en+ar for card chrome. Competitor claims
-  with URLs also flow as secondary evidence rows (existing EvidenceCard renders
-  clickable source_url). Resume/history: live-run card is SSE-only; reload
-  shows the evidence citations (documented, acceptable).
+  alongside `leads` (same pattern route.ts:2766-2785). **Plumbing mechanism
+  (named):** the executor already reverse-traces `market_sizing` out of the
+  skill trace at route.ts:2514-2516 — reuse the exact same pattern to extract
+  `competitors` at the done-event construction site (no return-signature
+  widening needed; trace payload already carries it via the existing
+  route.ts:1287 push). New lightweight `CompetitorTeardown` card in validate
+  page (server-safe component, ProductLinkChip precedent; client SSE cast at
+  page.tsx:871-891 extended + new state/cards); i18n en+ar for card chrome.
+  Competitor claims with URLs already flow as secondary evidence rows via the
+  grounded_search loop that produced them (no separate append site needed —
+  the evidence rows pre-exist; the competitors objects reference them).
+  Resume/history: live-run card is SSE-only; reload shows the evidence
+  citations (documented, acceptable).
 
 ### 5.3 Stats tool extension (deterministic arithmetic ops)
 
@@ -210,7 +248,10 @@ Output: { values: [{ country, year, value, unit, indicator,
 - Constraint (§3.2): financial-model and pricing skills MUST route every
   number that reaches the user through these ops (the LLM must not
   multiply/subtract in free text); existing 4 ops untouched (regression test
-  pins them).
+  pins them). **Same task also extends:** the explicit re-export list at
+  `utils.ts:11-16` (route.ts imports stats through this bridge) and the
+  pin-list in `stats-single-source.test.ts:9-14` (asserts the 4 names by
+  reference — adding ops breaks nothing, but the pin list must grow to 9).
 - Consumers: financial-model-coach P&L lines (rev − cost via subtract;
   margin % via divide; growth via growth_pct/cagr) and pricing-strategy
   positioning arithmetic.
@@ -218,6 +259,10 @@ Output: { values: [{ country, year, value, unit, indicator,
 ## 6. Wave 2 — Demand Signal + Three Methodology Skills
 
 ### 6.1 New tool: `demand_signal`
+
+- **File placement:** new module `packages/tools/demand-signal.ts`, added to
+  the `packages/tools/index.ts` barrel; wired as an inline call inside
+  `runMarketResearchSkill` (same no-registry pattern as §5.1).
 
 ```
 Input:  { query: string, geo?: string }        // topic; ISO2 via §5.1a map
@@ -243,11 +288,21 @@ Output: { trend: [{ month, value_norm }], provider: 'google_trends'|'wikipedia',
 
 ### 6.2 Skills (playbook + stage integration + named carriers)
 
-| Skill | Stage | Adds | Carrier (no migration) |
+**Wiring mechanism (load-bearing — playbooks are doc-only):** there is NO
+runtime playbook loading (zero imports of playbook.md in code); prompts are
+hardcoded in `run*Skill` functions. Every skill below therefore requires a
+**prompt edit inside its named stage function** plus, for new design keys, a
+**responseSchema extension** (Gemini strips undeclared props — schema at
+route.ts:1432-1460) and a **construction-site extension** (route.ts:1552-1560)
+and a **TS interface extension** (`ExperimentDesign`, types.ts:150-159 —
+excess-property checks fail typecheck otherwise). The playbook.md is the
+human-facing methodology doc; the prompt edit is the machine wiring.
+
+| Skill | Stage function (prompt-edit site) | Adds | Carrier (no migration) |
 |---|---|---|---|
-| pricing-strategy-coach | decision-memo | `pricing_note`: competitor price signals + positioning; `preliminary` label when ungrounded | **Memo `rationale` text** (decisions.rationale column persists for ALL verdicts — no scorecard dependency): playbook mandates a "Pricing:" paragraph in rationale when signals exist; pricing evidence rows (URLs) persist as citations. No jsonb key — scorecard is investor-only and gated (skills-helpers.ts:179), unusable for stop/test_more verdicts. (No SSE extra — rationale text + evidence citations fully cover the resume/live paths.) |
-| customer-interview-coach | experiment-designer | interview script (Mom-Test: past-behavior only, no hypotheticals — reuses deterministic leading-question filter route.ts:1513-1545) | `experiments.design.interview_script` (design is jsonb, packages/db/schema-unified.sql:122) |
-| landing-page-smoke-test | experiment-designer | 7-day smoke-test option + LP copy draft (headline/value prop/CTA, L1 draft) | Reuses existing `type: 'landing_page'` enum (types.ts:79) + `experiments.design.smoke_test` jsonb (headline, days, copy_draft). Ranking rule: playbook defines cost (setup hours) desc-tiebreak by evidence strength — no new enum values |
+| pricing-strategy-coach | `runDecisionMemoSkill` (route.ts:1693+) prompt | `pricing_note`: competitor price signals + positioning; `preliminary` label when ungrounded | **Memo `rationale` text** (decisions.rationale column persists for ALL verdicts — no scorecard dependency): prompt mandates a "Pricing:" paragraph in rationale when signals exist; pricing evidence rows (URLs) persist as citations. No jsonb key — scorecard is investor-only and gated by `shouldRunInvestorReadiness` (skills-helpers.ts:15-18), unusable for stop/test_more verdicts. (No SSE extra — rationale text + evidence citations fully cover the resume/live paths.) |
+| customer-interview-coach | `runExperimentDesignerSkill` (route.ts:1419+) prompt + responseSchema (1432-1460) + construction (1552-1560) + `ExperimentDesign` type (types.ts:150-159) | interview script (Mom-Test: past-behavior only, no hypotheticals — reuses deterministic leading-question filter route.ts:1513-1545) | `experiments.design.interview_script` (design is jsonb, packages/db/schema-unified.sql:122) |
+| landing-page-smoke-test | `runExperimentDesignerSkill` (route.ts:1419+) — same schema/type edits as above | 7-day smoke-test option + LP copy draft (headline/value prop/CTA, L1 draft) | Reuses existing `type: 'landing_page'` enum (types.ts:79) + `experiments.design.smoke_test` jsonb (headline, days, copy_draft). Ranking rule: playbook defines cost (setup hours) desc-tiebreak by evidence strength — no new enum values |
 
 ## 7. Wave 3 — Waterfall Hygiene + Financial Model + MVP Scope + Re-run
 
@@ -265,21 +320,41 @@ Output: { trend: [{ month, value_norm }], provider: 'google_trends'|'wikipedia',
 
 ### 7.2 Skills
 
-| Skill | Stage | Adds | Carrier |
+**Wiring mechanism:** same as §6.2 — prompt edit inside the named stage
+function + responseSchema + construction + TS interface extension for new
+jsonb keys.
+
+| Skill | Stage function (prompt-edit site) | Adds | Carrier |
 |---|---|---|---|
-| financial-model-coach | investor-readiness | P&L sketch from TAM/ACV inputs; all math via stats §5.3 ops; assumptions labeled | `financial_sketch` key kept by parseInvestorScorecard (parser change to retain; scorecard jsonb persists; investor stage only runs on go/iterate verdicts — document that stop/test_more runs have no persisted sketch, matching existing investor gating) |
-| mvp-scoper-coach | experiment-designer | smallest-testable-MVP definition; never full build first (echoes source-of-truth playbook §4 experiment-designer rule "Never recommends a full build as the first test") | `experiments.design.mvp_scope` jsonb |
+| financial-model-coach | `runInvestorReadinessSkill` (route.ts:1884+) prompt + responseSchema (route.ts:1896-1920) + `parseInvestorScorecard` (skills-helpers.ts:136-159 — builds a FRESH object, extra keys are DROPPED today — parser must retain `financial_sketch`) + `InvestorScorecard` TS interface | P&L sketch from TAM/ACV inputs; all math via stats §5.3 ops; assumptions labeled | `financial_sketch` key on `decisions.scorecard` jsonb via `buildDecisionInsert` (skills-helpers.ts:179). Investor stage only runs on go/iterate verdicts (`shouldRunInvestorReadiness` skills-helpers.ts:15-18) — stop/test_more runs have no persisted sketch (matches existing investor gating, documented). |
+| mvp-scoper-coach | `runExperimentDesignerSkill` (route.ts:1419+) — same schema/type edits as §6.2 experiment skills | smallest-testable-MVP definition; never full build first (echoes source-of-truth playbook §4 experiment-designer rule "Never recommends a full build as the first test") | `experiments.design.mvp_scope` jsonb |
 
 ### 7.3 Seeded re-run (monitoring — minimal form; corrected)
 
 - No cron (§10 P2). Runs are create-only (intake mints fresh id; persistence
   INSERT-only route.ts:2665-2675) — **no update/re-run server path exists and
   none is built.** The affordance is client-side: a "Re-run validation" button
-  on the history card prefills the original idea text into the validate form
-  (navigate with query param) and the founder submits a fresh run. Zero server
-  change; competitor/funding data re-fetched naturally by the new run.
+  on the history card navigates to the validate form with the startup's
+  **`one_liner`** as the `?idea=` query param (history API returns
+  `one_liner` at history/route.ts:225; the raw original idea text is NOT
+  persisted anywhere client-reachable — `one_liner` is the only faithful
+  approximation available). The validate page already reads `?idea=` and
+  prefills (page.tsx:661-664) — **the link MUST use `?idea=` only, never
+  `?startup_id=`** (that param triggers resume mode, page.tsx:700+, which is
+  a different flow). Zero server change; competitor/funding data re-fetched
+  naturally by the fresh run.
 
 ## 8. Testing (TDD, RED→GREEN per task)
+
+**Test locations & commands:** vitest include globs are
+`src/lib/__tests__/**/*.test.ts` + `src/app/api/**/*.test.ts`
+(apps/web/vitest.config.ts:7) — new tests MUST land inside them (packages/tools
+tests are imported via relative path from apps/web tests, e.g.
+stats-properties.test.ts:7). Per-task gates, run from `apps/web`:
+`npm run lint`, `npm run typecheck`, `npm run test:ci`. Source-assertion
+pattern precedent: budget-metering.test.ts:24-65 (readFileSync route.ts +
+toMatch). i18n: add keys to BOTH messages/en.json and ar.json (parity enforced
+by i18n-keys.test.ts).
 
 - `market-data.test.ts`: contract shape (multi-indicator), full-Evidence-row
   construction (source_type + grounding_status + https source_url + strength
@@ -330,5 +405,7 @@ Output: { trend: [{ month, value_norm }], provider: 'google_trends'|'wikipedia',
 ## 10. Delivery
 
 SDD per wave (fresh implementer + spec/quality review each task), ledgers under
-`.superpowers/sdd/2026-10-11-free-capability/`. Wave 1 ships first; Waves 2-3
-follow after wave reviews pass. Final whole-branch review before merge.
+`.superpowers/sdd/2026-10-11-free-capability/`. **Waves ship strictly
+sequentially** — all three edit the same ~2824-line `route.ts`, so parallel
+wave work would conflict; Wave 1 fully reviewed+merged before Wave 2 starts,
+etc. Final whole-branch review before merge.
