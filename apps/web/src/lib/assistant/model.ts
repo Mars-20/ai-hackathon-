@@ -203,8 +203,9 @@ function toolCatalog(): string {
   // refusal (422 NOT_DESTRUCTIVE), NOT its advertisement: hiding it from the
   // catalog while the endpoint still confirms it would BE the wrong-card
   // window, and catalog omission is not a scoping fix. compare_projects
-  // parses but has NO executor (Task-7/8-owned analysis), so it stays
-  // UNADVERTISED and direct proposals hit the trailing-else guard
+  // parses and has a delegate-wired branch (6a follow-up) but stays
+  // UNADVERTISED (Task-7/8-owned analysis): chat proposals hit the
+  // ownership denial before any consume, never the trailing-else guard.
   // (advertised ⊆ executed — reviewer asserts this; http.ts TOOL_OWNERS
   // matches this list exactly).
   const entry = (name: AssistantToolName, shape: object) => ({

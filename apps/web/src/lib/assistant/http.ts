@@ -1187,7 +1187,8 @@ export async function handleAssistantPost(
         : "";
     const rawArgs: unknown = (rawCall as unknown as { args?: unknown })?.args;
     // (a) ownership: advertised/wired only. Unadvertised (compare_projects
-    // until Task 7/8 — the sole executor-less tool) → deterministic
+    // until Task 7/8 — delegate-wired but gated-denied, the sole
+    // unadvertised tool) → deterministic
     // denial card, zero consume.
     if (!isAdvertisedTool(rawName)) {
       const summary =
@@ -1755,7 +1756,7 @@ async function retryToolRow(
   if (!row.content.startsWith(FAILED_PREFIX)) {
     return json({ error: "Only failed actions can be retried", code: "NOT_FAILED" }, 409);
   }
-  // [t0] ownership/executability: parseable but executor-less tools
+  // [t0] ownership/executability: delegate-wired but gated-denied tools
   // (compare_projects until Task 7/8) never run from the endpoint either —
   // deterministic denial, zero consume. Unknown names land here too, never
   // in an executor fallthrough (trailing-else guard is the second net).
@@ -1882,8 +1883,8 @@ async function confirmToolRow(
   if (!isDestructiveAssistantTool(row.tool_name as string)) {
     return json({ error: "Only destructive tools need confirmation", code: "NOT_DESTRUCTIVE" }, 422);
   }
-  // [t0] ownership/executability (defense in depth: a stored row naming an
-  // executor-less tool never runs). Every advertised tool has an executor
+  // [t0] ownership/executability (defense in depth: a stored row naming a
+  // gated-denied tool never runs). Every advertised tool has an executor
   // (advertised === wired), so this gate agrees with the chat ownership
   // gate — no advertised-but-denied window.
   if (!hasToolExecutor(row.tool_name as string)) {
