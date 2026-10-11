@@ -7,14 +7,29 @@
 // changes. Fail-soft: absent URL → helpers return [] / unchanged input, and
 // the UI renders no chip (never an empty link).
 export function extractProductUrls(idea: string): string[] {
+  const text = idea ?? "";
   const urls = new Set<string>();
-  for (const m of (idea ?? "").match(/https?:\/\/[^\s)"]+/gi) ?? []) urls.add(m.replace(/[.,;]+$/, ""));
-  for (const m of (idea ?? "").match(/\b[a-z0-9-]+\.taalam\.ai\b/gi) ?? []) urls.add(m);
+  for (const m of text.match(/https?:\/\/[^\s)"]+/gi) ?? []) urls.add(m.replace(/[.,;]+$/, ""));
+  // Strip full URLs before bare-domain match so `https://teams.taalam.ai`
+  // does not also yield a duplicate bare `teams.taalam.ai` token.
+  const stripped = text.replace(/https?:\/\/[^\s)"]+/gi, " ");
+  for (const m of stripped.match(/\b[a-z0-9-]+\.taalam\.ai\b/gi) ?? []) urls.add(m);
   return [...urls].slice(0, 3);
 }
 export function appendUrlsToOneLiner(oneLiner: string, urls: string[]): string {
   if (urls.length === 0) return oneLiner;
   const suffix = ` 🔗 ${urls.join(" ")}`;
+  if (suffix.length >= 500) {
+    // Suffix alone overflows: keep whole-URL prefix when possible, else hard-truncate.
+    let acc = " 🔗";
+    for (const u of urls) {
+      const candidate = `${acc} ${u}`;
+      if (candidate.length > 500) break;
+      acc = candidate;
+    }
+    if (acc.length > " 🔗".length) return acc;
+    return suffix.slice(0, 500);
+  }
   const base = String(oneLiner ?? "").trim();
   if ((base + suffix).length <= 500) return base + suffix;
   return base.slice(0, 500 - suffix.length - 1) + "…" + suffix;

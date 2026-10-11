@@ -22,4 +22,21 @@ describe("product urls", () => {
     expect(toProductHref("https://teams.taalam.ai/app")).toBe("https://teams.taalam.ai/app");
     expect(toProductHref("nota url with spaces")).toBeNull();
   });
+  test("no duplicate tokens on full https://*.taalam.ai input", () => {
+    expect(extractProductUrls("live at https://teams.taalam.ai/app today")).toEqual(["https://teams.taalam.ai/app"]);
+  });
+  test("suffix-alone overflow never exceeds 500 chars", () => {
+    const longUrl = `https://example.com/${"a".repeat(600)}`;
+    const out = appendUrlsToOneLiner("base one liner", [longUrl]);
+    expect(out.length).toBeLessThanOrEqual(500);
+    // Unavoidable split of a single over-long URL still caps at 500.
+    expect(out).toContain("🔗");
+  });
+  test("suffix-alone overflow keeps whole URLs when possible", () => {
+    const shortUrl = "https://teams.taalam.ai/app";
+    const longUrl = `https://example.com/${"b".repeat(600)}`;
+    const out = appendUrlsToOneLiner("base", [shortUrl, longUrl]);
+    expect(out.length).toBeLessThanOrEqual(500);
+    expect(out).toContain(shortUrl);
+  });
 });
