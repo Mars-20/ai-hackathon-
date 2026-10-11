@@ -89,6 +89,10 @@ function titlesFromTargetCustomer(tc: string): string[] {
 // ── Map domain string to a Snov industry name ─────────────────────────────────
 // Only values verified against the live API are returned; anything else omits
 // the industry filter (titles-only search) rather than risk a 422.
+// NOTE (taalam-polish Task 1): the broad titles-only fallback is NOT rendered
+// globally — the caller (runLeadFinderSkill in route.ts) post-filters every
+// result with isRegionalLead() and returns disabled instead of unrelated
+// leads when industry==null (e.g. EdTech) yields zero regional match.
 function industryFromDomain(domain: string): string | null {
   if (/saas|software|tech/i.test(domain)) return "Computer Software";
   return null;

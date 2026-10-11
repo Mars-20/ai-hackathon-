@@ -61,6 +61,7 @@ import type { CostKind } from "@/lib/cost";
 import { searchLeads } from "@/lib/apollo";
 import { searchSnovLeads } from "@/lib/snov";
 import type { ApolloLead } from "@/lib/apollo";
+import { isRegionalLead, extractGeoHint } from "@/lib/regional";
 import { resolveEffectiveWorkspaceId } from "@/lib/agent-workspace";
 import { withTimeout, resolveTimeoutMs } from "@/lib/timeout";
 import { getGeminiKeys, getGroqKeys, isQuotaError } from "@/lib/provider-keys";
@@ -1296,7 +1297,7 @@ async function runLeadFinderSkill(
   startup: Startup,
   trace: TraceEvent[],
   icpSummary: string = ""
-): Promise<{ leads: ApolloLead[]; error?: string; provider: string; total: number }> {
+): Promise<{ leads: ApolloLead[]; error?: string; provider: string; total: number; disabled?: boolean; disabledReason?: string }> {
   const t0 = Date.now();
   trace.push(
     makeTrace("skill:lead-finder", "tool_call", {
@@ -1332,13 +1333,29 @@ async function runLeadFinderSkill(
       limit: 10,
     });
     if (!snov.error && snov.leads.length > 0) {
+      const regional = snov.leads.filter((l) => isRegionalLead(l, icpSummary));
       const latency = Date.now() - t0;
+      if (regional.length === 0) {
+        trace.push(
+          makeTrace(
+            "skill:lead-finder",
+            "tool_result",
+            {
+              leads_disabled: true,
+              reason: "no_regional_match",
+              provider: snov.provider,
+            },
+            { latency_ms: latency }
+          )
+        );
+        return { leads: [], provider: snov.provider, total: snov.total, disabled: true, disabledReason: "no_regional_match" };
+      }
       trace.push(
         makeTrace(
           "skill:lead-finder",
           "tool_result",
           {
-            leads_found: snov.leads.length,
+            leads_found: regional.length,
             total_available: snov.total,
             provider: snov.provider,
             fallback_from: result.provider,
@@ -1346,7 +1363,7 @@ async function runLeadFinderSkill(
           { latency_ms: latency }
         )
       );
-      return { leads: snov.leads, provider: snov.provider, total: snov.total };
+      return { leads: regional, provider: snov.provider, total: snov.total };
     }
     trace.push(
       makeTrace("skill:lead-finder", "error", {
@@ -1354,19 +1371,15 @@ async function runLeadFinderSkill(
         provider: snov.provider,
       })
     );
-    return { leads: [], error: snov.error ?? result.error, provider: snov.provider, total: snov.total };
+    return { leads: [], error: snov.error ?? result.error, provider: snov.provider, total: snov.total, disabled: true, disabledReason: snov.error ?? result.error };
   }
 
   const latency = Date.now() - t0;
 
-  if (result.error) {
-    trace.push(
-      makeTrace("skill:lead-finder", "error", {
-        error: result.error,
-        provider: result.provider,
-      })
-    );
-    return { leads: [], error: result.error, provider: result.provider, total: result.total };
+  const regional = (result.leads ?? []).filter((l) => isRegionalLead(l, icpSummary));
+  if (regional.length === 0) {
+    trace.push(makeTrace("skill:lead-finder", "tool_result", { leads_disabled: true, reason: result.error ?? "no_regional_match", provider: result.provider }));
+    return { leads: [], error: result.error, provider: result.provider, total: result.total, disabled: true, disabledReason: result.error ?? "no_regional_match" };
   }
 
   trace.push(
@@ -1374,7 +1387,7 @@ async function runLeadFinderSkill(
       "skill:lead-finder",
       "tool_result",
       {
-        leads_found: result.leads.length,
+        leads_found: regional.length,
         total_available: result.total,
         provider: result.provider,
       },
@@ -1382,7 +1395,7 @@ async function runLeadFinderSkill(
     )
   );
 
-  return { leads: result.leads, provider: result.provider, total: result.total };
+  return { leads: regional, provider: result.provider, total: result.total };
 }
 
 // ── Experiment Designer (skill: experiment-designer + survey-designer) ─────────
@@ -2521,6 +2534,7 @@ export async function POST(req: NextRequest) {
       await send({
         type: "leads",
         leads,
+        disabled: leadResult.disabled ?? false,
         message: leads.length > 0
           ? `Found ${leads.length} potential interviewees matching "${startup.target_customer || startup.domain}" — reach out to validate your assumptions with real people.`
           : (leadResult.error ?? "No matching interviewees found for this target customer."),

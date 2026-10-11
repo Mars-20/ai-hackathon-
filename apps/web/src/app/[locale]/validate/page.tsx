@@ -920,7 +920,8 @@ function ValidateDashboard() {
                 break;
               case "leads":
                 if (Array.isArray(data.leads)) setLeads(data.leads);
-                if (typeof data.message === "string") setLeadsMessage(data.message);
+                if ((data as { disabled?: boolean }).disabled) setLeadsMessage(tVal("leads.disabledBody"));
+                else if (typeof data.message === "string") setLeadsMessage(data.message);
                 if (data.trace) setTrace([...data.trace]);
                 break;
               case "icp_profile":

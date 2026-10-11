@@ -461,6 +461,8 @@
       "topGaps": "Top gaps"
     },
     "leads": {
+      "disabledBody": "No regional match for this run — disabled honestly. See trace.",
+      "disabledTitle": "Lead finder disabled",
       "notice": "Research-only shortlist for your own manual outreach — Apollo data is third-party and never auto-contacted."
     },
     "paywall": {
