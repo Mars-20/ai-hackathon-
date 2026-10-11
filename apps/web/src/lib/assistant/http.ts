@@ -12,7 +12,7 @@ import { resolveAgentGate, type EntitlementStatus } from "@/lib/entitlements";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { extractUsageCost, recordSpendAsync } from "@/lib/cost";
 import { createManualMemory, getCompiledContext } from "@/lib/companion/dal";
-import { containsBlockedSecret } from "@/lib/companion/scans";
+import { containsBlockedSecret, containsBlockedSecretInArgs } from "@/lib/companion/scans";
 import { resolveEffectiveWorkspaceId } from "@/lib/agent-workspace";
 import { resolveOrder, stagePosition } from "@/lib/progress/tracks";
 import {
@@ -26,6 +26,8 @@ import {
 } from "./model";
 import {
   consumeOne,
+  checkFamilyAdvisory,
+  consumeFamily,
   getDailyQuota,
   refundOne,
   secondsToUtcMidnight,
@@ -38,7 +40,9 @@ import {
 import {
   PROPOSED_ACTION_PREFIX,
   UNDONE_SUFFIX,
+  packToolArgsForPersist,
   shapeToolCard,
+  unpackPersistedToolArgs,
   type DeterministicPayload,
 } from "@/lib/assistant/cards";
 import {
@@ -46,6 +50,23 @@ import {
   systemPromptFor,
   type AiLocale,
 } from "@/lib/ai-locale";
+// Gateway-owned contracts (single source, spec §2): families + executor fns
+// live in packages/tools (repo convention — relative form, no @tools alias,
+// same as model.ts). http.ts owns ONLY the call-site adapter (toGuardDb) and
+// the gateway order (ownership → rate → parse → family-consume → execute).
+import {
+  FAMILY_OF,
+  type ToolFamily,
+  type ToolName,
+} from "../../../../../packages/tools/schemas.ts";
+import {
+  exportPortfolioCsv,
+  exportStartupCsv,
+  getPortfolioSummary,
+  getReportLink,
+} from "../../../../../packages/tools/reporting.ts";
+import { getPortfolioStatus } from "../../../../../packages/tools/analysis.ts";
+import type { GuardDb, GuardQuery } from "../../../../../packages/tools/tool-guard.ts";
 
 const UUID = z.string().uuid();
 const MESSAGE_MAX = 4000;
@@ -95,11 +116,149 @@ export interface AssistantTools {
     userId: string,
     args: { idea: string; uploaded_data?: unknown }
   ): Promise<{ startup_id: string; deterministic?: DeterministicPayload }>;
+  getReportLink(
+    userId: string,
+    args: { startup_id: string }
+  ): Promise<{ url: string }>;
+  exportStartupCsv(
+    userId: string,
+    args: { startup_id: string }
+  ): Promise<{ url: string; deterministic?: DeterministicPayload }>;
+  getPortfolioSummary(
+    userId: string
+  ): Promise<{ summary: string; deterministic?: DeterministicPayload }>;
+  exportPortfolioCsv(
+    userId: string
+  ): Promise<{ url: string; deterministic?: DeterministicPayload }>;
+  getPortfolioStatus(userId: string): Promise<{ summary: string }>;
 }
 
 export interface AssistantGrounding {
   compiled(userId: string, message: string): Promise<string>;
   startups(userId: string): Promise<StartupBrief[]>;
+}
+
+// ---- Gateway systems-map (Task 6a, single-flight) ----
+// Families are NEVER redefined here: FAMILY_OF (packages/tools/schemas.ts)
+// is the single source. Owners name the task that wires the executor.
+// advertised === wired MINUS staged rollouts: only advertised tools run from
+// CHAT (the model is shown toolCatalog in model.ts and a direct proposal for
+// anything else hits the ownership denial, consuming nothing).
+// compare_projects parses (Task 5 schemas) but has NO executor
+// (analysis extensions are Task-7/8-owned), so it stays UNADVERTISED: the
+// model is never shown it (toolCatalog in model.ts) and a direct proposal
+// hits the trailing-else guard below (consumes nothing).
+// update_experiment HAS an executor (proposal → confirm flow) but stays
+// UNADVERTISED in chat (owner: Task 6b scoping — catalog omission is not a
+// scoping fix; 6b's ownership check is). It STAYS runnable from the tools
+// endpoint: retry/confirm act on persisted USER rows (card clicks), not model
+// output, so the endpoint gates on EXECUTABILITY (hasToolExecutor), not
+// advertisement — pre-existing proposals remain confirmable and no
+// advertised-but-denied window exists (the model is never shown it).
+// Wired-vs-advertised (6a-A): 9 advertised (executors + catalog),
+// update_experiment wired-but-unadvertised (owner 6b), compare_projects
+// parsed-but-unwired (owner 7/8) as the sole executor-less tool.
+type ToolOwner = "tools-gateway" | "task-6b" | "task-7/8";
+
+const TOOL_OWNERS: Record<ToolName, { owner: ToolOwner; advertised: boolean }> = {
+  save_memory: { owner: "tools-gateway", advertised: true },
+  create_experiment: { owner: "tools-gateway", advertised: true },
+  update_experiment: { owner: "task-6b", advertised: false },
+  run_validation: { owner: "tools-gateway", advertised: true },
+  navigate: { owner: "tools-gateway", advertised: true },
+  get_report_link: { owner: "tools-gateway", advertised: true },
+  export_startup_csv: { owner: "tools-gateway", advertised: true },
+  get_portfolio_summary: { owner: "tools-gateway", advertised: true },
+  export_portfolio_csv: { owner: "tools-gateway", advertised: true },
+  get_portfolio_status: { owner: "tools-gateway", advertised: true },
+  compare_projects: { owner: "task-7/8", advertised: false },
+};
+
+function familyOfTool(name: string): ToolFamily {
+  return FAMILY_OF[name as ToolName];
+}
+
+function isAdvertisedTool(name: string): boolean {
+  return (TOOL_OWNERS as Record<string, { advertised: boolean }>)[name]?.advertised === true;
+}
+
+function ownerOfTool(name: string): string {
+  return (
+    (TOOL_OWNERS as Record<string, { owner: string }>)[name]?.owner ?? "unassigned"
+  );
+}
+
+/** Endpoint executability (NOT advertisement): retry/confirm act on persisted
+ * USER rows (card clicks), not model output — any tool WITH an
+ * executeAssistantToolCall branch stays runnable here while unadvertised to
+ * the model (update_experiment until Task 6b re-advertises it). Only
+ * executor-less tools (compare_projects until Task 7/8) and unknown names
+ * are denied. The trailing-else guard in executeAssistantToolCall is the
+ * second net if this list drifts. */
+function hasToolExecutor(name: string): boolean {
+  return (
+    (FAMILY_OF as Record<string, unknown>)[name] !== undefined &&
+    name !== "compare_projects"
+  );
+}
+
+/** Thrown by the trailing-else guard for parseable but executor-less tools
+ * (compare_projects until Task 7/8). Callers render a deterministic
+ * unadvertised card — never a wrong-card fallback, never a quota consume. */
+export class UnadvertisedToolError extends Error {
+  readonly tool: string;
+  readonly owner: string;
+  constructor(tool: string, owner: string) {
+    super(`Tool '${tool}' is not advertised (owner: ${owner})`);
+    this.name = "UnadvertisedToolError";
+    this.tool = tool;
+    this.owner = owner;
+  }
+}
+
+/** Per-tool-call limiter bucket (Task 6a): 10 tool calls/min/user across the
+ * chat loop + tools endpoint. checkRateLimit defaults (RATE_MAX 10, 60s
+ * window) apply — the NEW limiter is this key namespace, created here. */
+function toolRateKey(userId: string): string {
+  return `assistant-tools:${userId}`;
+}
+
+async function checkToolRate(
+  ctx: AssistantHttpContext
+): Promise<{ limited: boolean; retryAfter: number }> {
+  const rate = ctx.rate ?? (async (key: string) => checkRateLimit({ key }));
+  return rate(toolRateKey(ctx.userId));
+}
+
+/** Pinned denial JSON (Task 6a): reuses the existing assistant_quota banner
+ * (plans/page.tsx:35 shows on reason=assistant_quota); no page change. */
+const PLANS_QUOTA_URL = "/plans?reason=assistant_quota";
+
+const DENIAL_ERRORS = {
+  RATE_LIMITED: "Too many tool calls — slow down and retry shortly",
+  FAMILY_QUOTA: "Tool family quota exhausted — renews tomorrow",
+  SECRET_IN_ARGS: "Tool arguments contain a blocked secret",
+  UNAVAILABLE: "This tool is not available yet",
+} as const;
+
+type DenialCode = keyof typeof DENIAL_ERRORS;
+
+function denialJson(code: DenialCode, retryAfter: number, status: number): Response {
+  return json(
+    { error: DENIAL_ERRORS[code], code, retryAfter, plans_url: PLANS_QUOTA_URL },
+    status,
+    retryAfter > 0 ? retryAfter : undefined
+  );
+}
+
+/** Best-effort stringify for the pre-parse secrets sweep (model output is
+ * untrusted; circular/BigInt args sweep as "" and fail at parse instead). */
+function argsTextForSweep(args: unknown): string {
+  try {
+    return JSON.stringify(args ?? null);
+  } catch {
+    return "";
+  }
 }
 
 export interface AssistantHttpContext {
@@ -351,9 +510,45 @@ export async function executeAssistantToolCall(
       url: `/validate?startup_id=${r.startup_id}`,
       ...(r.deterministic ? { deterministic: r.deterministic } : {}),
     };
-  } else {
+  } else if (tc.name === "navigate") {
     const sid = tc.args.startup_id as string;
     return { summary: `Opening project`, url: `/validate?startup_id=${sid}` };
+  } else if (tc.name === "get_report_link") {
+    const r = await tools.getReportLink(userId, {
+      startup_id: tc.args.startup_id as string,
+    });
+    return { summary: `Report ready`, url: r.url };
+  } else if (tc.name === "export_startup_csv") {
+    const r = await tools.exportStartupCsv(userId, {
+      startup_id: tc.args.startup_id as string,
+    });
+    return {
+      summary: `Report export ready`,
+      url: r.url,
+      ...(r.deterministic ? { deterministic: r.deterministic } : {}),
+    };
+  } else if (tc.name === "get_portfolio_summary") {
+    const r = await tools.getPortfolioSummary(userId);
+    return {
+      summary: r.summary,
+      ...(r.deterministic ? { deterministic: r.deterministic } : {}),
+    };
+  } else if (tc.name === "export_portfolio_csv") {
+    const r = await tools.exportPortfolioCsv(userId);
+    return {
+      summary: `Portfolio export ready`,
+      url: r.url,
+      ...(r.deterministic ? { deterministic: r.deterministic } : {}),
+    };
+  } else if (tc.name === "get_portfolio_status") {
+    const r = await tools.getPortfolioStatus(userId);
+    return { summary: r.summary };
+  } else {
+    // Trailing-else guard (Task 6a): parseable but executor-less tools
+    // (compare_projects until Task 7/8) NEVER fall through to a wrong card.
+    // Callers check advertised-ness BEFORE any quota consume and render a
+    // deterministic unadvertised denial instead of reaching here.
+    throw new UnadvertisedToolError(tc.name, ownerOfTool(tc.name));
   }
 }
 
@@ -370,7 +565,64 @@ function thrownDeterministic(err: unknown): DeterministicPayload | undefined {
   return undefined;
 }
 
-function defaultTools(db: SupabaseClient): AssistantTools {
+// ---- GuardDb call-site adapter (Task 6a) ----
+// packages/tools executors take GuardDb (tool-guard.ts:30-35 documents this
+// shape): rpc passthrough + a postgrest chain with an .all() multi-row
+// terminator. Supabase builders are thenable, so .all() awaits the built
+// chain; select/eq/in/order/limit/maybeSingle/single/insert ride the native
+// builder. The adapter wraps the SERVICE-ROLE client once: gateway executors
+// enforce workspace-gated ownership in logic (assertReadableStartup, ...),
+// never via RLS.
+interface GuardChain {
+  select(columns?: string): GuardChain;
+  eq(column: string, value: unknown): GuardChain;
+  in(column: string, values: unknown[]): GuardChain;
+  order(column: string, options?: { ascending?: boolean }): GuardChain;
+  limit(count: number): GuardChain;
+  maybeSingle(): Promise<{ data: unknown; error: unknown }>;
+  single(): Promise<{ data: unknown; error: unknown }>;
+  insert(values: unknown): GuardChain;
+  then(
+    onFulfilled: (value: { data: unknown; error: unknown }) => unknown,
+    onRejected?: (reason: unknown) => unknown
+  ): unknown;
+}
+
+function toGuardDb(admin: SupabaseClient): GuardDb {
+  const wrap = (chain: GuardChain): GuardQuery => ({
+    select: (columns?) => wrap(chain.select(columns)),
+    eq: (column, value) => wrap(chain.eq(column, value)),
+    in: (column, values) => wrap(chain.in(column, values)),
+    order: (column, options) => wrap(chain.order(column, options)),
+    limit: (count) => wrap(chain.limit(count)),
+    maybeSingle: () => chain.maybeSingle(),
+    single: () => chain.single(),
+    all: () =>
+      new Promise<{ data: unknown; error: unknown }>((resolve, reject) => {
+        void chain.then(
+          (v) => resolve(v),
+          (e) => reject(e)
+        );
+      }),
+    insert: (values) => wrap(chain.insert(values)),
+  });
+  return {
+    rpc: async (name, params) => {
+      const { data, error } = await admin.rpc(name, params);
+      return { data: data as unknown, error: error as unknown };
+    },
+    from: (table: string) => wrap(admin.from(table) as unknown as GuardChain),
+  };
+}
+
+/** Exported for the delegate-parity tests (gateway branches must stay thin
+ * over the packages/tools fns); production callers reach it via
+ * `ctx.tools ?? defaultTools(ctx.db, ctx.admin)`. */
+export function defaultTools(db: SupabaseClient, admin: SupabaseClient): AssistantTools {
+  // Gateway delegates (Task 6a): thin branches over the Task-3 pure fns.
+  // Ownership stays inside the executors (workspace-gated reads on the
+  // service-role adapter) — defaultTools adds no second gate to drift.
+  const guard = toGuardDb(admin);
   return {
     saveMemory: (userId, args) =>
       createManualMemory(userId, {
@@ -409,6 +661,29 @@ function defaultTools(db: SupabaseClient): AssistantTools {
       });
       if (error) throw error;
       return { startup_id: id };
+    },
+    getReportLink: (userId, args) => getReportLink(guard, userId, args),
+    exportStartupCsv: async (userId, args) => {
+      const r = await exportStartupCsv(guard, userId, args);
+      return { url: r.url, deterministic: { downloadUrl: r.url } };
+    },
+    getPortfolioSummary: async (userId) => {
+      const r = await getPortfolioSummary(guard, userId);
+      return {
+        summary: r.summary_text,
+        deterministic: {
+          kind: "table",
+          table: { columns: r.table.columns, rows: r.table.rows },
+        },
+      };
+    },
+    exportPortfolioCsv: async (userId) => {
+      const r = await exportPortfolioCsv(guard, userId);
+      return { url: r.url, deterministic: { downloadUrl: r.url } };
+    },
+    getPortfolioStatus: async (userId) => {
+      const r = await getPortfolioStatus(guard, userId);
+      return { summary: r.summary_text };
     },
   };
 }
@@ -449,18 +724,52 @@ async function persistAssistantTurn(
   });
 }
 
+/** Widened trace detail (Task 6a): every family-gate evaluation records the
+ * decision inputs alongside the tool event. Merged into the trace payload
+ * (NOT new event types — the m2 CHECK widening is Task-1-owned schema; the
+ * `tool_call`/`tool_result` types below write on every schema generation). */
+export interface TraceWidenDetail {
+  guard_decision?: boolean;
+  guard_blocked?: boolean;
+  family?: string;
+  consumed?: number;
+}
+
+// ---- Service-role trace assertion (Task 6a) ----
+// trace_events has zero public RLS policies: a user-scoped write is silently
+// dropped, so every trace MUST go through the service-role client. Routes
+// register their admin client via markServiceRoleClient; traceTool throws on
+// any unregistered client (fail-loud, never RLS-silenced). Tests register
+// their fake admin the same way.
+const serviceRoleClients = new WeakSet<object>();
+
+export function markServiceRoleClient<T extends object>(client: T): T {
+  serviceRoleClients.add(client);
+  return client;
+}
+
+function assertServiceRoleClient(db: SupabaseClient): void {
+  if (!serviceRoleClients.has(db)) {
+    throw new Error(
+      "traceTool requires the service-role client (unregistered client — RLS would silently drop the write)"
+    );
+  }
+}
+
 async function traceTool(
   db: SupabaseClient,
   eventType: "tool_call" | "tool_result",
-  payload: Record<string, unknown>
+  payload: Record<string, unknown>,
+  detail?: TraceWidenDetail
 ): Promise<void> {
+  assertServiceRoleClient(db);
   try {
     await db.from("trace_events").insert({
       startup_id: null,
       workspace_id: null,
       actor: "executor",
       event_type: eventType,
-      payload,
+      payload: { ...payload, ...(detail ?? {}) },
     });
   } catch {
     // best-effort only — trace failure must not break the stream
@@ -691,7 +1000,7 @@ export async function handleAssistantPost(
 
   // 6. grounding: compiled memory context + owned startups + last turns.
   const grounding = ctx.grounding ?? (await defaultGrounding(ctx.userId, ctx.db));
-  const tools = ctx.tools ?? defaultTools(ctx.db);
+  const tools = ctx.tools ?? defaultTools(ctx.db, ctx.admin);
   const compiled = await grounding.compiled(ctx.userId, message).catch(() => "");
   const startups = await grounding.startups(ctx.userId).catch(() => []);
   const { data: historyRows } = (await ctx.db
@@ -751,16 +1060,113 @@ export async function handleAssistantPost(
     throw err;
   }
 
-  // 8. execute tool calls sequentially (failures → inline cards, no extra quota).
+  // 8. execute tool calls sequentially — gateway order per call (Task 6a):
+  // (a) ownership/advertised → secrets sweep → (b) tool rate → (c) strict
+  // re-parse → (d) family-consume(1, the direct run IS the first execution)
+  // → (e) execute. Every pre-execution denial persists a failed card, traces
+  // guard_blocked, and consumes NOTHING (failures → inline cards, no extra
+  // quota — same partial-success contract as before).
   const toolEvents: unknown[] = [];
-  for (const tc of turn.toolCalls as AssistantToolCall[]) {
+  for (const rawCall of turn.toolCalls as AssistantToolCall[]) {
+    const rawName =
+      typeof (rawCall as unknown as { name?: unknown })?.name === "string"
+        ? ((rawCall as unknown as { name: string }).name)
+        : "";
+    const rawArgs: unknown = (rawCall as unknown as { args?: unknown })?.args;
+    // (a) ownership: advertised/wired only. Unadvertised (compare_projects
+    // until Task 7/8, update_experiment until Task 6b) → deterministic
+    // denial card, zero consume.
+    if (!isAdvertisedTool(rawName)) {
+      const summary =
+        `Action failed: '${rawName || "unknown"}' is not available yet` +
+        ` (owner: ${ownerOfTool(rawName)}) — you can retry this action.`;
+      await traceTool(
+        ctx.admin,
+        "tool_result",
+        { tool: rawName, ok: false, error: "unadvertised" },
+        { guard_decision: false, guard_blocked: true }
+      );
+      const denied = await persistDeniedToolCall(
+        ctx.db,
+        conversation.id,
+        rawName,
+        summary,
+        rawArgs ?? null
+      );
+      toolEvents.push(denied.event);
+      continue;
+    }
+    // Secrets sweep on the raw args (pre-parse, pre-consume): model-proposed
+    // args carrying a key/PEM marker never reach an executor.
+    if (containsBlockedSecretInArgs(argsTextForSweep(rawArgs))) {
+      const summary = `Action failed: tool arguments contain a blocked secret — edit and resend.`;
+      await traceTool(
+        ctx.admin,
+        "tool_result",
+        { tool: rawName, ok: false, error: "secret_in_args" },
+        { guard_decision: false, guard_blocked: true }
+      );
+      // Tainted args are DROPPED from the persisted row (never store secrets).
+      const denied = await persistDeniedToolCall(ctx.db, conversation.id, rawName, summary, {});
+      toolEvents.push(denied.event);
+      continue;
+    }
+    // (b) per-tool-call rate (assistant-tools:<user> 10/min).
+    const toolRate = await checkToolRate(ctx);
+    if (toolRate.limited) {
+      const summary = `Action failed: too many tool calls — retry in ${toolRate.retryAfter}s.`;
+      await traceTool(
+        ctx.admin,
+        "tool_result",
+        { tool: rawName, ok: false, error: "rate_limited" },
+        { guard_decision: false, guard_blocked: true }
+      );
+      const denied = await persistDeniedToolCall(
+        ctx.db,
+        conversation.id,
+        rawName,
+        summary,
+        rawArgs ?? null
+      );
+      toolEvents.push(denied.event);
+      continue;
+    }
+    // (c) strict re-parse: model output is untrusted — the loop never
+    // executes on the unchecked cast.
+    let tc: AssistantToolCall;
+    try {
+      tc = parseAssistantToolCall(rawName, rawArgs);
+    } catch {
+      const summary = `Action failed: invalid tool arguments — you can retry this action.`;
+      await traceTool(
+        ctx.admin,
+        "tool_result",
+        { tool: rawName, ok: false, error: "invalid_args" },
+        { guard_decision: false, guard_blocked: true }
+      );
+      const denied = await persistDeniedToolCall(
+        ctx.db,
+        conversation.id,
+        rawName,
+        summary,
+        rawArgs ?? null
+      );
+      toolEvents.push(denied.event);
+      continue;
+    }
     // Redacted once, reused for the trace payload, the persisted row, and
     // the SSE event (spec §5 requires `args` on tool events).
     const safeArgs = JSON.parse(redactPii(JSON.stringify(tc.args)));
-    await traceTool(ctx.admin, "tool_call", { tool: tc.name, args: safeArgs });
+    const family = familyOfTool(tc.name);
+    await traceTool(
+      ctx.admin,
+      "tool_call",
+      { tool: tc.name, args: safeArgs },
+      { family }
+    );
     // Destructive tools (Project C): never execute from chat — persist a
     // proposal row and emit a needs-confirm card. The user confirms via the
-    // tools endpoint, which executes through executeAssistantToolCall above.
+    // tools endpoint, which consumes the first family unit at confirm time.
     if (isDestructiveAssistantTool(tc.name)) {
       const proposalId = crypto.randomUUID();
       const proposal = `${PROPOSED_ACTION_PREFIX}${proposalSummary(tc)}`;
@@ -783,12 +1189,63 @@ export async function handleAssistantPost(
       });
       continue;
     }
+    // (d) family-consume(1): the direct run IS the first execution.
+    // Fail-closed on RPC error (deny the tool, never bypass).
+    let familyAllowed = false;
+    let familyRetryAfterMs = 0;
+    try {
+      const decision = await consumeFamily(ctx.admin, ctx.userId, family, 1);
+      familyAllowed = decision.allowed;
+      familyRetryAfterMs = decision.retryAfterMs;
+    } catch {
+      const summary = `Action failed: quota check unavailable — you can retry this action.`;
+      await traceTool(
+        ctx.admin,
+        "tool_result",
+        { tool: tc.name, ok: false, error: "quota_unavailable" },
+        { family, consumed: 0, guard_decision: false, guard_blocked: true }
+      );
+      const denied = await persistDeniedToolCall(
+        ctx.db,
+        conversation.id,
+        tc.name,
+        summary,
+        safeArgs
+      );
+      toolEvents.push(denied.event);
+      continue;
+    }
+    if (!familyAllowed) {
+      const summary =
+        `Action failed: tool family quota exhausted (${family}) — renews tomorrow, ` +
+        `or see /plans?reason=assistant_quota.`;
+      await traceTool(
+        ctx.admin,
+        "tool_result",
+        { tool: tc.name, ok: false, error: "family_quota", retryAfterMs: familyRetryAfterMs },
+        { family, consumed: 0, guard_decision: false, guard_blocked: true }
+      );
+      const denied = await persistDeniedToolCall(
+        ctx.db,
+        conversation.id,
+        tc.name,
+        summary,
+        safeArgs
+      );
+      toolEvents.push(denied.event);
+      continue;
+    }
     try {
       const { summary, url, deterministic } = await executeAssistantToolCall(tools, ctx.userId, {
         name: tc.name,
         args: tc.args,
       });
-      await traceTool(ctx.admin, "tool_result", { tool: tc.name, ok: true });
+      await traceTool(
+        ctx.admin,
+        "tool_result",
+        { tool: tc.name, ok: true },
+        { family, consumed: 1, guard_decision: true }
+      );
       const safeSummary = redactPii(summary).slice(0, 2000);
       const rowId = crypto.randomUUID();
       await ctx.db.from("assistant_messages").insert({
@@ -798,7 +1255,9 @@ export async function handleAssistantPost(
         role: "tool",
         content: safeSummary,
         tool_name: tc.name,
-        tool_args: safeArgs,
+        // I1 carrier: the deterministic payload rides the existing tool_args
+        // JSONB (no migration); retry/confirm unpack before re-parse.
+        tool_args: packToolArgsForPersist(safeArgs, deterministic),
       });
       toolEvents.push({
         type: "tool",
@@ -812,7 +1271,12 @@ export async function handleAssistantPost(
     } catch (toolErr) {
       const msg = toolErr instanceof Error ? toolErr.message : String(toolErr);
       const errDet = thrownDeterministic(toolErr);
-      await traceTool(ctx.admin, "tool_result", { tool: tc.name, ok: false, error: msg });
+      await traceTool(
+        ctx.admin,
+        "tool_result",
+        { tool: tc.name, ok: false, error: msg },
+        { family, consumed: 1, guard_decision: true }
+      );
       const summary = `Action failed: ${msg.slice(0, 500)} — you can retry this action.`;
       const rowId = crypto.randomUUID();
       await ctx.db.from("assistant_messages").insert({
@@ -822,7 +1286,7 @@ export async function handleAssistantPost(
         role: "tool",
         content: summary,
         tool_name: tc.name,
-        tool_args: JSON.parse(JSON.stringify(redactPii(JSON.stringify(tc.args)))),
+        tool_args: packToolArgsForPersist(safeArgs, errDet),
       });
       toolEvents.push({ type: "tool", tool: tc.name, result_summary: summary, error: true, message_id: rowId, ...(errDet ? { deterministic: errDet } : {}) });
     }
@@ -1016,8 +1480,10 @@ const CREATED_RE = /^Experiment created \(([0-9a-fA-F-]{36})\)$/;
 /** Interactive action cards (Project C): retry failed tools, confirm
  * destructive proposals, undo additive tools. Operates on persisted tool
  * rows only; every branch re-validates ownership + args server-side (the
- * client never authorizes an execution). No quota consumed: these continue
- * an already-spent turn, and failures never consume by design. */
+ * client never authorizes an execution). Gateway order (Task 6a) on retry
+ * and confirm: ownership → secrets sweep → tool rate → strict re-parse →
+ * advisory (retry, 0 units) or consume(1) (confirm, the first execution).
+ * Retries NEVER consume; the direct-run consume(1) already charged the turn. */
 export async function handleToolAction(
   ctx: AssistantHttpContext,
   rawBody: unknown
@@ -1037,7 +1503,7 @@ export async function handleToolAction(
   if (row.role !== "tool" || typeof row.tool_name !== "string") {
     return json({ error: "Not a tool row", code: "NOT_TOOL_ROW" }, 422);
   }
-  const tools = ctx.tools ?? defaultTools(ctx.db);
+  const tools = ctx.tools ?? defaultTools(ctx.db, ctx.admin);
   if (action === "retry") return retryToolRow(ctx, tools, row);
   if (action === "confirm") return confirmToolRow(ctx, tools, row);
   return undoToolRow(ctx, row);
@@ -1062,6 +1528,38 @@ async function persistToolResult(
     tool_args: args,
   });
   return rowId;
+}
+
+/** Persist a pre-execution denial (chat loop) as a failed card row and build
+ * its SSE event. Denials consume NOTHING — the row exists so the user sees
+ * (and can retry) the card, not so the turn can charge for it. */
+async function persistDeniedToolCall(
+  db: SupabaseClient,
+  conversationId: string,
+  tool: string,
+  summary: string,
+  toolArgs: unknown
+): Promise<{ rowId: string; event: unknown }> {
+  const rowId = crypto.randomUUID();
+  await db.from("assistant_messages").insert({
+    id: rowId,
+    conversation_id: conversationId,
+    client_message_id: crypto.randomUUID(),
+    role: "tool",
+    content: summary,
+    tool_name: tool,
+    tool_args: toolArgs,
+  });
+  return {
+    rowId,
+    event: {
+      type: "tool",
+      tool,
+      result_summary: summary,
+      error: true,
+      message_id: rowId,
+    },
+  };
 }
 
 function cardBody(
@@ -1101,29 +1599,112 @@ async function retryToolRow(
   tools: AssistantTools,
   row: ToolMessageRow
 ): Promise<Response> {
+  const toolName = row.tool_name as string;
   if (!row.content.startsWith(FAILED_PREFIX)) {
     return json({ error: "Only failed actions can be retried", code: "NOT_FAILED" }, 409);
   }
+  // [t0] ownership/executability: parseable but executor-less tools
+  // (compare_projects until Task 7/8) never run from the endpoint either —
+  // deterministic denial, zero consume. Unknown names land here too, never
+  // in an executor fallthrough (trailing-else guard is the second net).
+  // NOTE: executability, not advertisement — update_experiment is
+  // unadvertised to the model (owner 6b) but stays runnable here so
+  // persisted proposals remain confirmable.
+  if (!hasToolExecutor(toolName)) {
+    await traceTool(
+      ctx.admin,
+      "tool_result",
+      { tool: toolName, ok: false, error: "unadvertised", retry: true },
+      { family: familyOfTool(toolName), guard_decision: false, guard_blocked: true }
+    );
+    return json(
+      {
+        error: `Tool '${toolName}' is not available yet (owner: ${ownerOfTool(toolName)})`,
+        code: "UNADVERTISED",
+        owner: ownerOfTool(toolName),
+      },
+      422
+    );
+  }
+  // Gateway limbs (Task 6a — retries NEVER consume): secrets sweep on the
+  // stored args, then the shared tool-call rate bucket, then strict re-parse,
+  // then a read-only family advisory. Order mirrors the chat loop; every
+  // pre-execution denial returns the pinned denial JSON and runs nothing.
+  if (containsBlockedSecretInArgs(argsTextForSweep(row.tool_args))) {
+    return denialJson("SECRET_IN_ARGS", 0, 422);
+  }
+  const toolRate = await checkToolRate(ctx);
+  if (toolRate.limited) {
+    return denialJson("RATE_LIMITED", toolRate.retryAfter, 429);
+  }
+  // [t2] unpack the I1 carrier, then strict re-parse (stored args are
+  // untrusted; zod strips the reserved key anyway, but the documented
+  // contract is unpack-first so future non-stripping schemas stay safe).
+  const { args: storedArgs } = unpackPersistedToolArgs(row.tool_args);
   let tc: AssistantToolCall;
   try {
-    tc = parseAssistantToolCall(row.tool_name as string, row.tool_args);
+    tc = parseAssistantToolCall(row.tool_name as string, storedArgs);
   } catch {
     return json({ error: "Stored args no longer valid", code: "INVALID_ARGS" }, 422);
   }
+  // Advisory only: a retry re-runs an already-spent turn, so it must never
+  // consume a second family unit. Deny when exhausted NOW, else execute.
+  // Fail-closed on RPC error (deny, never bypass — mirrors the chat quota
+  // QUOTA_UNAVAILABLE precedent above).
+  try {
+    const advisory = await checkFamilyAdvisory(ctx.admin, ctx.userId, familyOfTool(tc.name));
+    if (!advisory.allowed) {
+      return denialJson(
+        "FAMILY_QUOTA",
+        Math.max(1, Math.ceil(advisory.retryAfterMs / 1000)),
+        429
+      );
+    }
+  } catch {
+    return json(
+      { error: "Quota check unavailable. Try again shortly.", code: "QUOTA_UNAVAILABLE", retryAfter: 60 },
+      429,
+      60
+    );
+  }
   const safeArgs = JSON.parse(redactPii(JSON.stringify(tc.args)));
-  await traceTool(ctx.admin, "tool_call", { tool: tc.name, args: safeArgs, retry: true });
+  await traceTool(
+    ctx.admin,
+    "tool_call",
+    { tool: tc.name, args: safeArgs, retry: true },
+    { family: familyOfTool(tc.name) }
+  );
   try {
     const { summary, url, deterministic } = await executeAssistantToolCall(tools, ctx.userId, tc);
-    await traceTool(ctx.admin, "tool_result", { tool: tc.name, ok: true, retry: true });
+    await traceTool(
+      ctx.admin,
+      "tool_result",
+      { tool: tc.name, ok: true, retry: true },
+      { family: familyOfTool(tc.name), consumed: 0, guard_decision: true }
+    );
     const safeSummary = redactPii(summary).slice(0, 2000);
-    const rowId = await persistToolResult(ctx, row.conversation_id, tc.name, safeSummary, safeArgs, url);
+    // I1 carrier: fresh deterministic payload rides the new row's tool_args
+    // (no migration); stale carrier content dies with the old row.
+    const rowId = await persistToolResult(
+      ctx,
+      row.conversation_id,
+      tc.name,
+      safeSummary,
+      packToolArgsForPersist(safeArgs, deterministic),
+      url
+    );
     return cardBody(tc.name, safeSummary, rowId, {
       ...(url ? { url } : {}),
       ...(deterministic ? { deterministic } : {}),
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    await traceTool(ctx.admin, "tool_result", { tool: tc.name, ok: false, retry: true, error: msg });
+    await traceTool(
+      ctx.admin,
+      "tool_result",
+      { tool: tc.name, ok: false, retry: true, error: msg },
+      { family: familyOfTool(tc.name), consumed: 0, guard_decision: true }
+    );
     const summary = `Action failed: ${msg.slice(0, 500)} — you can retry this action.`;
     const rowId = await persistToolResult(ctx, row.conversation_id, tc.name, summary, safeArgs);
     const errDet = thrownDeterministic(err);
@@ -1142,17 +1723,78 @@ async function confirmToolRow(
   if (!isDestructiveAssistantTool(row.tool_name as string)) {
     return json({ error: "Only destructive tools need confirmation", code: "NOT_DESTRUCTIVE" }, 422);
   }
+  // [t0] ownership/executability (defense in depth: a stored row naming an
+  // executor-less tool never runs). NOTE: executability, not advertisement —
+  // update_experiment is unadvertised to the model (owner 6b) but stays
+  // confirmable here so persisted proposals keep working.
+  if (!hasToolExecutor(row.tool_name as string)) {
+    await traceTool(
+      ctx.admin,
+      "tool_result",
+      { tool: row.tool_name, ok: false, error: "unadvertised", confirmed: true },
+      { family: familyOfTool(row.tool_name as string), guard_decision: false, guard_blocked: true }
+    );
+    return json(
+      {
+        error: `Tool '${row.tool_name}' is not available yet (owner: ${ownerOfTool(row.tool_name as string)})`,
+        code: "UNADVERTISED",
+        owner: ownerOfTool(row.tool_name as string),
+      },
+      422
+    );
+  }
+  // Gateway limbs (Task 6a — confirm IS the first execution: consumes 1
+  // family unit; retries never do). Secrets sweep, then rate, then strict
+  // re-parse, then family-consume(1), then execute.
+  if (containsBlockedSecretInArgs(argsTextForSweep(row.tool_args))) {
+    return denialJson("SECRET_IN_ARGS", 0, 422);
+  }
+  const toolRate = await checkToolRate(ctx);
+  if (toolRate.limited) {
+    return denialJson("RATE_LIMITED", toolRate.retryAfter, 429);
+  }
+  // [t2] unpack the I1 carrier, then strict re-parse (proposal rows persist
+  // clean args today, but the contract is unpack-first for packed rows).
+  const { args: storedArgs } = unpackPersistedToolArgs(row.tool_args);
   let tc: AssistantToolCall;
   try {
-    tc = parseAssistantToolCall(row.tool_name as string, row.tool_args);
+    tc = parseAssistantToolCall(row.tool_name as string, storedArgs);
   } catch {
     return json({ error: "Stored args no longer valid", code: "INVALID_ARGS" }, 422);
   }
+  // First-execution consume (quota semantics: the direct run and the confirm
+  // each consume exactly 1). Fail-closed on RPC error (deny, never bypass).
+  try {
+    const decision = await consumeFamily(ctx.admin, ctx.userId, familyOfTool(tc.name), 1);
+    if (!decision.allowed) {
+      return denialJson(
+        "FAMILY_QUOTA",
+        Math.max(1, Math.ceil(decision.retryAfterMs / 1000)),
+        429
+      );
+    }
+  } catch {
+    return json(
+      { error: "Quota check unavailable. Try again shortly.", code: "QUOTA_UNAVAILABLE", retryAfter: 60 },
+      429,
+      60
+    );
+  }
   const safeArgs = JSON.parse(redactPii(JSON.stringify(tc.args)));
-  await traceTool(ctx.admin, "tool_call", { tool: tc.name, args: safeArgs, confirmed: true });
+  await traceTool(
+    ctx.admin,
+    "tool_call",
+    { tool: tc.name, args: safeArgs, confirmed: true },
+    { family: familyOfTool(tc.name) }
+  );
   try {
     const { summary, deterministic } = await executeAssistantToolCall(tools, ctx.userId, tc);
-    await traceTool(ctx.admin, "tool_result", { tool: tc.name, ok: true, confirmed: true });
+    await traceTool(
+      ctx.admin,
+      "tool_result",
+      { tool: tc.name, ok: true, confirmed: true },
+      { family: familyOfTool(tc.name), consumed: 1, guard_decision: true }
+    );
     const safeSummary = redactPii(summary).slice(0, 2000);
     // Resolve in place: the proposal row becomes the result row, so a
     // double-click confirm finds no proposal marker (409, no re-execution).
@@ -1162,7 +1804,12 @@ async function confirmToolRow(
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    await traceTool(ctx.admin, "tool_result", { tool: tc.name, ok: false, confirmed: true, error: msg });
+    await traceTool(
+      ctx.admin,
+      "tool_result",
+      { tool: tc.name, ok: false, confirmed: true, error: msg },
+      { family: familyOfTool(tc.name), consumed: 1, guard_decision: true }
+    );
     const summary = `Action failed: ${msg.slice(0, 500)} — you can retry this action.`;
     await ctx.db.from("assistant_messages").update({ content: summary }).eq("id", row.id);
     const errDet = thrownDeterministic(err);

@@ -180,12 +180,12 @@ const ASSISTANT_GROQ_MODEL =
 const ASSISTANT_CALL_TIMEOUT_MS = 45_000;
 
 function toolCatalog(): string {
-  const entry = (name: AssistantToolName, shape: object) => ({
-    ...(shape as Record<string, unknown>),
-    ...(isDestructiveAssistantTool(name)
-      ? { destructive: true, note: "PROPOSAL ONLY — never executes directly; the user confirms first" }
-      : {}),
-  });
+  // 6a-A advertised set (exactly the wired set minus Task-6b/7/8-owned):
+  // update_experiment HAS an executor (proposal → confirm flow) but stays
+  // UNADVERTISED (owner: Task 6b scoping) and compare_projects parses but
+  // has NO executor (owner: Task 7/8 analysis) — the model is never shown
+  // either (advertised ⊆ executed). The chat ownership gate (http.ts
+  // TOOL_OWNERS) matches this list exactly.
   return JSON.stringify(
     {
       run_validation: { idea: "string(1..2000)", uploaded_data: "optional" },
@@ -201,11 +201,12 @@ function toolCatalog(): string {
         design: "object",
         status: "optional draft|approved|running|completed",
       },
-      update_experiment: entry("update_experiment", {
-        experiment_id: "uuid",
-        patch: "{status?, design?}",
-      }),
       navigate: { startup_id: "uuid" },
+      get_report_link: { startup_id: "uuid" },
+      export_startup_csv: { startup_id: "uuid" },
+      get_portfolio_summary: {},
+      export_portfolio_csv: {},
+      get_portfolio_status: {},
     },
     null,
     2
