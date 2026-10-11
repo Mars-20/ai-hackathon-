@@ -2556,7 +2556,12 @@ export async function POST(req: NextRequest) {
       const secondaryEvidence = await runMarketResearchSkill(startup, assumptions, trace, researchUsage, icpSummary);
       toolCalls += 4; // 3 search queries + 1 market-sizing synthesis
       totalCost += costFromUsage(researchUsage, "gemini_call") + 3 * extractUsageCost(undefined, "search");
-      familyLedger.record(marketFamily, costFromUsage(researchUsage, "gemini_call") + 3 * extractUsageCost(undefined, "search"));
+      // Task-8 clamp fix: the analysis-family ledger carries the stage LLM
+      // spend ONLY. The 3 web-search fees stay in the global totalCost above
+      // (and workspace spend) — attributing them to analysis loaded the ledger
+      // with a flat 0.006, so the memo BEFORE-call assert (ledger + 0.004
+      // fallback vs the 0.007 cap) fired on EVERY run even at zero LLM cost.
+      familyLedger.record(marketFamily, costFromUsage(researchUsage, "gemini_call"));
       checkTimeout();
       assertPhaseBudget(totalCost, toolCalls);
       // Single-producer rule: marketCtx comes ONLY from the research
