@@ -28,7 +28,7 @@ import {
   findLastValidationHash,
   hashValidationInput,
   shouldRevalidateIntake,
-} from "@/app/api/agent/route";
+} from "@/lib/agent/family-ledger";
 import {
   AGENT_FAMILY_BUDGET_USD,
   agentFamilyBudgetMessage,

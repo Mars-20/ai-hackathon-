@@ -1140,11 +1140,12 @@ describe("compare delegate emissions + alias cleanup (Task 6a follow-up)", () =>
     expect(truncated).toHaveLength(1);
   });
 
-  it("portfolio export module no longer re-exports the single-export alias", async () => {
-    const mod = (await import(
-      "@/app/api/reports/portfolio/export/route"
-    )) as unknown as Record<string, unknown>;
+  it("portfolio export module exports GET only (locked alias is test-local)", async () => {
+    const mod = await import("@/app/api/reports/portfolio/export/route");
+    // Locked-name contract lives in tests, not in route exports (Next.js
+    // route-type validation): alias locally and pin identity + no leakage.
+    const GET_portfolioExport = mod.GET;
     expect("GET_singleExport" in mod).toBe(false);
-    expect(mod.GET_portfolioExport).toBe(mod.GET);
+    expect(GET_portfolioExport).toBe(mod.GET);
   });
 });

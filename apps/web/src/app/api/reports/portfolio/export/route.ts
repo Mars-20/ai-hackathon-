@@ -44,7 +44,7 @@ import type {
   StartupExperimentRow,
 } from "../../../../../../../../packages/tools/schemas.ts";
 
-export const PORTFOLIO_FILENAME = "portfolio-all.csv";
+const PORTFOLIO_FILENAME = "portfolio-all.csv";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -310,10 +310,11 @@ export async function GET(request: NextRequest) {
   });
 }
 
-// Locked handler name (plan Task 8 §2): Next.js serves `GET` above. The
-// portfolio handler is also addressable as `GET_portfolioExport`. The
-// single-startup handler's canonical implementation lives in
+// Locked handler name (plan Task 8 §2): Next.js serves `GET` above, and this
+// module exports GET only (route-type validation). The `GET_portfolioExport`
+// locked name is a test-local alias at import sites (`import { GET as
+// GET_portfolioExport }`), never a route export. The single-startup
+// handler's canonical implementation lives in
 // `app/api/reports/[startupId]/export/route.ts` (untouched) and is consumed
 // under the `GET_singleExport` alias at import sites — this module no longer
 // re-exports that name (6a-followup alias cleanup).
-export const GET_portfolioExport = GET;
