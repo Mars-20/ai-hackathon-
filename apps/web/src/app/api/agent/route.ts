@@ -1146,10 +1146,12 @@ async function runMarketResearchSkill(
 
   const criticalAssumption = assumptions.find((a) => a.risk_level === "critical") ?? assumptions[0];
   const icpHint = icpSummary ? ` ${truncateField(icpSummary, 120)}` : "";
+  const geoHint = extractGeoHint(`${startup.domain} ${startup.one_liner} ${startup.target_customer ?? ""} ${icpSummary}`);
+  const geoSuffix = geoHint ? ` ${geoHint}` : "";
   const queries = [
-    `${truncateField(sanitizeStartupField(startup.domain), 100)} market size and growth rate 2024 2025${icpHint} TAM SAM SOM`,
-    `${truncateField(sanitizeStartupField(startup.one_liner), 100)} competitors pricing${icpHint}`,
-    `${truncateField(criticalAssumption?.statement ?? "", 100)} evidence data`,
+    `${truncateField(sanitizeStartupField(startup.domain), 100)} market size and growth rate 2024 2025${icpHint}${geoSuffix} TAM SAM SOM`,
+    `${truncateField(sanitizeStartupField(startup.one_liner), 100)} competitors pricing${icpHint}${geoSuffix}`,
+    `${truncateField(criticalAssumption?.statement ?? "", 100)} evidence data${geoSuffix}`,
   ].filter(Boolean);
 
   const allResults: Evidence[] = [];
@@ -1249,7 +1251,7 @@ async function runMarketResearchSkill(
 ICP: ${toUntrusted(icpSummary || "not specified")}
 RESULTS:
 ${toUntrusted(allResults.slice(0, 12).map((r) => `- [${r.source_type}] ${r.claim}${r.source_url ? ` (${r.source_url})` : ""}`).join("\n"))}
-Rules: anchor on SOM, never present TAM as the relevant market; drop any number without a cited URL.`;
+Rules: anchor on SOM, never present TAM as the relevant market; prefer MENA/segment URLs; drop any number without a cited URL; label remainder insufficient evidence.`;
     const synthText = await callAIWithFallback({
       prompt: composePrompt(synthPrompt, ""),
       systemPrompt: "You are the market-sizing synthesizer for a Validation Copilot. Respond ONLY with valid JSON.",
