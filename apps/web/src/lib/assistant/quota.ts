@@ -128,6 +128,43 @@ interface FamilyConsumeRow {
   used: number;
 }
 
+/**
+ * Read-only advisory family check (Task 6a: retries NEVER consume).
+ * Reads today's `used_count` via the service-role client WITHOUT calling
+ * consume_tool_family: the SQL clamps `p_units` to >= 1
+ * (`greatest(coalesce(p_units, 1), 1)` at
+ * 20261010000001_assistant_tool_quota.sql:34), so a units=0 RPC would still
+ * consume 1 unit. Deny yields a deterministic card (caller-side); RPC/row
+ * failure throws fail-closed (caller denies, never executes).
+ */
+export async function checkFamilyAdvisory(
+  admin: SupabaseClient,
+  userId: string,
+  family: string
+): Promise<FamilyQuotaDecision> {
+  const max = familyMaxOrThrow(family);
+  const today = new Date().toISOString().slice(0, 10);
+  const { data, error } = await admin
+    .from("assistant_tool_quota")
+    .select("used_count")
+    .eq("user_id", userId)
+    .eq("family", family)
+    .eq("day", today)
+    .maybeSingle();
+  if (error) throw error;
+  const row = data as unknown as { used_count?: unknown } | null;
+  const used =
+    row !== null && typeof row.used_count === "number" ? row.used_count : 0;
+  const allowed = used < max;
+  return {
+    allowed,
+    used,
+    max,
+    remaining: allowed ? Math.max(0, max - used) : 0,
+    retryAfterMs: allowed ? 0 : secondsToUtcMidnight() * 1000,
+  };
+}
+
 function isFamilyConsumeRow(value: unknown): value is FamilyConsumeRow {
   if (typeof value !== "object" || value === null) return false;
   const row = value as Record<string, unknown>;

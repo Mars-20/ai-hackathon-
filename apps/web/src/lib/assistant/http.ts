@@ -141,29 +141,30 @@ export interface AssistantGrounding {
 // ---- Gateway systems-map (Task 6a, single-flight) ----
 // Families are NEVER redefined here: FAMILY_OF (packages/tools/schemas.ts)
 // is the single source. Owners name the task that wires the executor.
-// advertised === wired MINUS staged rollouts: only advertised tools run from
-// CHAT (the model is shown toolCatalog in model.ts and a direct proposal for
-// anything else hits the ownership denial, consuming nothing).
+// advertised === wired: every tool WITH an executeAssistantToolCall branch
+// runs from CHAT (the model is shown toolCatalog in model.ts and a direct
+// proposal for anything else hits the ownership denial, consuming nothing).
 // compare_projects parses (Task 5 schemas) but has NO executor
-// (analysis extensions are Task-7/8-owned), so it stays UNADVERTISED: the
-// model is never shown it (toolCatalog in model.ts) and a direct proposal
-// hits the trailing-else guard below (consumes nothing).
-// update_experiment HAS an executor (proposal → confirm flow) but stays
-// UNADVERTISED in chat (owner: Task 6b scoping — catalog omission is not a
-// scoping fix; 6b's ownership check is). It STAYS runnable from the tools
-// endpoint: retry/confirm act on persisted USER rows (card clicks), not model
-// output, so the endpoint gates on EXECUTABILITY (hasToolExecutor), not
-// advertisement — pre-existing proposals remain confirmable and no
-// advertised-but-denied window exists (the model is never shown it).
-// Wired-vs-advertised (6a-A): 9 advertised (executors + catalog),
-// update_experiment wired-but-unadvertised (owner 6b), compare_projects
-// parsed-but-unwired (owner 7/8) as the sole executor-less tool.
-type ToolOwner = "tools-gateway" | "task-6b" | "task-7/8";
+// (analysis extensions are Task-7/8-owned), so it is the SOLE unadvertised
+// tool: the model is never shown it (toolCatalog in model.ts) and a direct
+// proposal hits the trailing-else guard below (consumes nothing).
+// update_experiment HAS an executor (proposal → confirm flow) and stays
+// ADVERTISED with a destructive PROPOSAL-ONLY catalog note: hiding it while
+// the endpoint still confirms it would be the wrong-card window the brief
+// forbids (advertised === wired, reviewer asserts advertised ⊆ executed).
+// Cross-user safety does NOT depend on hiding: the executor
+// (@/lib/experiments updateExperiment) calls assertOwnsStartup(userId, …)
+// and throws on foreign experiment_ids. Task 6b owns scoping polish
+// (cross-user experiment_id → 403 card) + retry refusal (NOT_DESTRUCTIVE).
+// Wired-vs-advertised (6a): 10 advertised (executors + catalog),
+// compare_projects parsed-but-unwired (owner 7/8) as the sole
+// executor-less tool.
+type ToolOwner = "tools-gateway" | "task-7/8";
 
 const TOOL_OWNERS: Record<ToolName, { owner: ToolOwner; advertised: boolean }> = {
   save_memory: { owner: "tools-gateway", advertised: true },
   create_experiment: { owner: "tools-gateway", advertised: true },
-  update_experiment: { owner: "task-6b", advertised: false },
+  update_experiment: { owner: "tools-gateway", advertised: true },
   run_validation: { owner: "tools-gateway", advertised: true },
   navigate: { owner: "tools-gateway", advertised: true },
   get_report_link: { owner: "tools-gateway", advertised: true },
@@ -188,12 +189,19 @@ function ownerOfTool(name: string): string {
   );
 }
 
-/** Endpoint executability (NOT advertisement): retry/confirm act on persisted
- * USER rows (card clicks), not model output — any tool WITH an
- * executeAssistantToolCall branch stays runnable here while unadvertised to
- * the model (update_experiment until Task 6b re-advertises it). Only
- * executor-less tools (compare_projects until Task 7/8) and unknown names
- * are denied. The trailing-else guard in executeAssistantToolCall is the
+/** Advertised tool names (Task 6a parity lock): the reviewer asserts
+ * advertised ⊆ executed — catalog entries must equal this list exactly, so
+ * a catalog/ownership drift fails loudly instead of opening a wrong-card
+ * window (model shown a tool the chat gate denies). */
+export function advertisedToolNames(): ToolName[] {
+  return (Object.keys(TOOL_OWNERS) as ToolName[]).filter(isAdvertisedTool);
+}
+
+/** Endpoint executability (matches advertisement: all 10 advertised tools
+ * have an executeAssistantToolCall branch). Retry/confirm act on persisted
+ * USER rows (card clicks), not model output: parseable but executor-less
+ * tools (compare_projects until Task 7/8) and unknown names are denied with
+ * zero consume. The trailing-else guard in executeAssistantToolCall is the
  * second net if this list drifts. */
 function hasToolExecutor(name: string): boolean {
   return (
@@ -1074,7 +1082,7 @@ export async function handleAssistantPost(
         : "";
     const rawArgs: unknown = (rawCall as unknown as { args?: unknown })?.args;
     // (a) ownership: advertised/wired only. Unadvertised (compare_projects
-    // until Task 7/8, update_experiment until Task 6b) → deterministic
+    // until Task 7/8 — the sole executor-less tool) → deterministic
     // denial card, zero consume.
     if (!isAdvertisedTool(rawName)) {
       const summary =
@@ -1607,9 +1615,8 @@ async function retryToolRow(
   // (compare_projects until Task 7/8) never run from the endpoint either —
   // deterministic denial, zero consume. Unknown names land here too, never
   // in an executor fallthrough (trailing-else guard is the second net).
-  // NOTE: executability, not advertisement — update_experiment is
-  // unadvertised to the model (owner 6b) but stays runnable here so
-  // persisted proposals remain confirmable.
+  // Every advertised tool has an executor (advertised === wired), so the
+  // executability gate and the advertisement gate agree here.
   if (!hasToolExecutor(toolName)) {
     await traceTool(
       ctx.admin,
@@ -1706,8 +1713,16 @@ async function retryToolRow(
       { family: familyOfTool(tc.name), consumed: 0, guard_decision: true }
     );
     const summary = `Action failed: ${msg.slice(0, 500)} — you can retry this action.`;
-    const rowId = await persistToolResult(ctx, row.conversation_id, tc.name, summary, safeArgs);
     const errDet = thrownDeterministic(err);
+    // I1 carrier: a thrown deterministic payload is packed with the failed
+    // row (no migration) so reload + the card response carry it alike.
+    const rowId = await persistToolResult(
+      ctx,
+      row.conversation_id,
+      tc.name,
+      summary,
+      packToolArgsForPersist(safeArgs, errDet)
+    );
     return cardBody(tc.name, summary, rowId, { error: true, ...(errDet ? { deterministic: errDet } : {}) });
   }
 }
@@ -1724,9 +1739,9 @@ async function confirmToolRow(
     return json({ error: "Only destructive tools need confirmation", code: "NOT_DESTRUCTIVE" }, 422);
   }
   // [t0] ownership/executability (defense in depth: a stored row naming an
-  // executor-less tool never runs). NOTE: executability, not advertisement —
-  // update_experiment is unadvertised to the model (owner 6b) but stays
-  // confirmable here so persisted proposals keep working.
+  // executor-less tool never runs). Every advertised tool has an executor
+  // (advertised === wired), so this gate agrees with the chat ownership
+  // gate — no advertised-but-denied window.
   if (!hasToolExecutor(row.tool_name as string)) {
     await traceTool(
       ctx.admin,

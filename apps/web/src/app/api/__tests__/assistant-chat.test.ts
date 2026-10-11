@@ -10,6 +10,7 @@ import {
   handleListConversations,
   handlePutPrefs,
   handleRenameConversation,
+  markServiceRoleClient,
   type AssistantHttpContext,
 } from "@/lib/assistant/http";
 import { AssistantOutageError } from "@/lib/assistant/model";
@@ -33,6 +34,8 @@ interface FakeDb {
   rpcImpl: (name: string, params: Row) => unknown;
   spent: Array<{ key: string; usd: number }>;
   quota: { used: number; max: number };
+  /** Per-family daily usage (consume_tool_family ledger). */
+  familyQuota: Record<string, number>;
   rateLimited: boolean;
 }
 
@@ -109,6 +112,10 @@ class FQ {
   async maybeSingle(): Promise<{ data: Row | null; error: null }> {
     const rows = this.rows();
     return { data: rows[0] ?? null, error: null };
+  }
+  /** Multi-row terminator for the GuardDb adapter (gateway executors). */
+  async all(): Promise<{ data: Row[] | null; error: null }> {
+    return { data: this.rows(), error: null };
   }
   async single(): Promise<{ data: Row | null; error: { message: string } | null }> {
     const rows = this.rows();
@@ -213,7 +220,7 @@ function makeCtx(over: Partial<FakeDb & { entitlement: unknown }> = {}): {
     startups: [],
     evidence: [],
     memories: [],
-    rpcImpl: (name: string) => {
+    rpcImpl: (name: string, params: Row) => {
       if (name === "consume_assistant_message") {
         if (db.quota.used >= db.quota.max) {
           return [{ allowed: false, used: db.quota.used, remaining: 0 }];
@@ -225,27 +232,41 @@ function makeCtx(over: Partial<FakeDb & { entitlement: unknown }> = {}): {
         db.quota.used = Math.max(0, db.quota.used - 1);
         return null;
       }
+      if (name === "consume_tool_family") {
+        const family = String(params.p_family);
+        const max = Number(params.p_max);
+        const used = db.familyQuota[family] ?? 0;
+        if (used >= max) return [{ allowed: false, used }];
+        db.familyQuota[family] = used + 1;
+        return [{ allowed: true, used: used + 1 }];
+      }
       throw new Error(`unknown rpc ${name}`);
     },
     spent: [],
     quota: { used: 0, max: 50 },
+    familyQuota: {},
     rateLimited: false,
     ...over,
   };
-  const client = {
-    from: (table: string) => new FQ(db, table),
-    rpc: async (name: string, params: Row) => {
-      try {
-        return { data: db.rpcImpl(name, params), error: null };
-      } catch (e) {
-        return { data: null, error: e };
-      }
-    },
-  } as unknown as SupabaseClient;
+  const makeClient = () =>
+    ({
+      from: (table: string) => new FQ(db, table),
+      rpc: async (name: string, params: Row) => {
+        try {
+          return { data: db.rpcImpl(name, params), error: null };
+        } catch (e) {
+          return { data: null, error: e };
+        }
+      },
+    }) as unknown as SupabaseClient;
+  const client = makeClient();
+  // DISTINCT admin object over the same FakeDb: only admin is registered, so
+  // any traceTool(ctx.db) misuse throws at runtime (never RLS-silenced).
+  const admin = markServiceRoleClient(makeClient());
   const ctx: AssistantHttpContext = {
     userId: UID,
     db: client,
-    admin: client,
+    admin,
     entitlement: (over.entitlement as AssistantHttpContext["entitlement"]) ?? "subscribed",
     quotaMax: 50,
     nowMs: () => Date.parse("2026-10-07T12:00:00.000Z"),
@@ -267,6 +288,11 @@ function makeCtx(over: Partial<FakeDb & { entitlement: unknown }> = {}): {
       createExperiment: async () => ({ id: "exp-1" }),
       updateExperiment: async () => ({ id: "exp-1" }),
       runValidation: async () => ({ startup_id: "s-1" }),
+      getReportLink: async () => { throw new Error("unused in tests"); },
+      exportStartupCsv: async () => { throw new Error("unused in tests"); },
+      getPortfolioSummary: async () => { throw new Error("unused in tests"); },
+      exportPortfolioCsv: async () => { throw new Error("unused in tests"); },
+      getPortfolioStatus: async () => { throw new Error("unused in tests"); },
     },
     spend: async (key: string, usd: number) => {
       db.spent.push({ key, usd });

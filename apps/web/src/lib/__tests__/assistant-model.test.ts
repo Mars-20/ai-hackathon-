@@ -1,4 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+// server-only resolves to empty.js under the react-server export condition;
+// unit tests run under plain node, so stub it (same convention as the
+// assistant api tests) — the parity-lock test imports http.ts, which pulls
+// @/lib/companion/dal → server-only.
+vi.mock("server-only", () => ({}));
 import {
   adaptCitedRows,
   buildAssistantSystemInstruction,
@@ -189,6 +194,54 @@ describe("assistant-model", () => {
     expect(s).toContain("save_memory");
     expect(s).toMatch(/remember|store/i);
     expect(s).toMatch(/proactive|without being asked/i);
+  });
+
+  it("catalog advertises exactly the wired set (Task 6a: advertised === wired)", () => {
+    // Every tool WITH an executeAssistantToolCall branch is shown (destructive
+    // update_experiment included — the server holds it for confirmation).
+    // compare_projects parses but has NO executor, so it stays out: the
+    // model is never shown it and direct proposals hit the trailing-else.
+    const s = buildAssistantSystemInstruction("base prompt", "");
+    for (const name of [
+      "run_validation",
+      "save_memory",
+      "create_experiment",
+      "update_experiment",
+      "navigate",
+      "get_report_link",
+      "export_startup_csv",
+      "get_portfolio_summary",
+      "export_portfolio_csv",
+      "get_portfolio_status",
+    ]) {
+      expect(s).toContain(name);
+    }
+    expect(s).not.toContain("compare_projects");
+  });
+
+  it("catalog matches the ownership gate exactly (Task 6a parity lock)", async () => {
+    // Reviewer assert advertised ⊆ executed, both directions: a drift in
+    // EITHER file fails here instead of opening a wrong-card window (model
+    // shown a tool the chat gate denies, or vice versa).
+    const { advertisedToolNames } = await import("@/lib/assistant/http");
+    const s = buildAssistantSystemInstruction("base prompt", "");
+    const advertised = advertisedToolNames();
+    expect([...advertised].sort()).toEqual([
+      "create_experiment",
+      "export_portfolio_csv",
+      "export_startup_csv",
+      "get_portfolio_status",
+      "get_portfolio_summary",
+      "get_report_link",
+      "navigate",
+      "run_validation",
+      "save_memory",
+      "update_experiment",
+    ]);
+    for (const name of advertised) {
+      expect(s).toContain(`"${name}"`);
+    }
+    expect(s).not.toContain("compare_projects");
   });
 
   it("adaptCitedRows maps startup+evidence rows", () => {

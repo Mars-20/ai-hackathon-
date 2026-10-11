@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient, createServiceRoleClient } from "@/lib/supabase/server";
 import {
   handleToolAction,
+  markServiceRoleClient,
   resolveEntitlementFor,
   type AssistantHttpContext,
 } from "@/lib/assistant/http";
@@ -22,7 +23,7 @@ export async function POST(req: NextRequest) {
   }
   // Closed rollout (spec §10/§11): auth first (401 above), gate second.
   if (!isAssistantOpen()) return assistantClosedResponse();
-  const admin = createServiceRoleClient();
+  const admin = markServiceRoleClient(createServiceRoleClient());
   let entitlement: AssistantHttpContext["entitlement"];
   try {
     entitlement = await resolveEntitlementFor(admin, user.id);

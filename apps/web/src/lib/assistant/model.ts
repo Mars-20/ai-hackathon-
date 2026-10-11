@@ -180,12 +180,24 @@ const ASSISTANT_GROQ_MODEL =
 const ASSISTANT_CALL_TIMEOUT_MS = 45_000;
 
 function toolCatalog(): string {
-  // 6a-A advertised set (exactly the wired set minus Task-6b/7/8-owned):
-  // update_experiment HAS an executor (proposal → confirm flow) but stays
-  // UNADVERTISED (owner: Task 6b scoping) and compare_projects parses but
-  // has NO executor (owner: Task 7/8 analysis) — the model is never shown
-  // either (advertised ⊆ executed). The chat ownership gate (http.ts
-  // TOOL_OWNERS) matches this list exactly.
+  // Task 6a advertised set (advertised === wired): every tool WITH an
+  // executeAssistantToolCall branch is shown. update_experiment HAS a wired
+  // executor (proposal → confirm flow); it stays advertised with a
+  // destructive PROPOSAL-ONLY note — the server never executes it from chat.
+  // Task 6b owns its scoping (cross-user experiment_id → 403) + retry
+  // refusal (422 NOT_DESTRUCTIVE), NOT its advertisement: hiding it from the
+  // catalog while the endpoint still confirms it would BE the wrong-card
+  // window, and catalog omission is not a scoping fix. compare_projects
+  // parses but has NO executor (Task-7/8-owned analysis), so it stays
+  // UNADVERTISED and direct proposals hit the trailing-else guard
+  // (advertised ⊆ executed — reviewer asserts this; http.ts TOOL_OWNERS
+  // matches this list exactly).
+  const entry = (name: AssistantToolName, shape: object) => ({
+    ...(shape as Record<string, unknown>),
+    ...(isDestructiveAssistantTool(name)
+      ? { destructive: true, note: "PROPOSAL ONLY — never executes directly; the user confirms first" }
+      : {}),
+  });
   return JSON.stringify(
     {
       run_validation: { idea: "string(1..2000)", uploaded_data: "optional" },
@@ -202,6 +214,10 @@ function toolCatalog(): string {
         status: "optional draft|approved|running|completed",
       },
       navigate: { startup_id: "uuid" },
+      update_experiment: entry("update_experiment", {
+        experiment_id: "uuid",
+        patch: "{status?, design?}",
+      }),
       get_report_link: { startup_id: "uuid" },
       export_startup_csv: { startup_id: "uuid" },
       get_portfolio_summary: {},

@@ -4,12 +4,13 @@
 // arrive as params at the executor layer (tool-guard/reporting/analysis/plans).
 //
 // Documented duplications (never cross-import — repo layering is app→package):
-// - `UUID`: model.ts:16 owns an identical module-private line.
+// - `UUID`: model.ts:25 owns an identical module-private line.
 // - save_memory `kind` enum mirrors memoryKindSchema's catalog shape
-//   (model.ts toolCatalog: "fact|preference|style|episode").
+//   (model.ts toolCatalog at :182-213: "fact|preference|style|episode").
 // - create/update experiment + navigate + run_validation shapes mirror
-//   model.ts:18-47 so gateway parse and chat parse cannot drift (Task 5
-//   re-exports these for TOOL_SCHEMAS).
+//   model.ts:36-39 (TOOL_SCHEMAS re-export; update_experiment's patch
+//   override lives at :31-34) so gateway parse and chat parse cannot
+//   drift (Task 5 re-exports these for TOOL_SCHEMAS).
 import { z } from "zod";
 
 const UUID = z.string().uuid();
