@@ -647,10 +647,12 @@ function ValidateDashboard() {
   const [scorecard, setScorecard] = useState<InvestorScorecard | null>(null);
   const [trace, setTrace] = useState<TraceEvent[]>([]);
   const [error, setError] = useState<string | null>(null);
-  // Snapshot persistence notice: set when the server save fails and the
-  // snapshot is kept in this browser only, so the user is never left
-  // believing server history has it.
+  // Single persistence truth: the agent persists server-side before SSE
+  // `done`; the client only CONFIRMS via GET /api/history?startup_id=.
+  // persistNotice = null (confirmed) | "historyRetry" (confirm slow) |
+  // "honestLocalOnly" (anon, no server save). savedId drives the History link.
   const [persistNotice, setPersistNotice] = useState<string | null>(null);
+  const [savedId, setSavedId] = useState<string | null>(null);
   // Trial paywall (Task 7): locks the run composer when the loaded startup
   // is frozen or the account is consumed/paused. Reads stay untouched.
   const [paywallFrozen, setPaywallFrozen] = useState(false);
@@ -750,42 +752,12 @@ function ValidateDashboard() {
     };
   }, [startup?.id, startupIdParam]);
 
-  const persistStartupSnapshot = useCallback(
-    async (snapshot: {
-      startup: Startup;
-      assumptions: Assumption[];
-      evidence: Evidence[];
-      experiment: Experiment | null;
-      decision: Decision | null;
-    }) => {
-      // Prefer server persistence; fall back to localStorage when the
-      // endpoint does not exist (e.g. 404) or the request fails — and say
-      // so, so a device-local snapshot is never mistaken for server history.
-      try {
-        const saveRes = await fetch("/api/startups/save", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ startup: snapshot.startup }),
-        });
-        if (!saveRes.ok) throw new Error(`save ${saveRes.status}`);
-        setPersistNotice(null);
-      } catch {
-        try {
-          localStorage.setItem(`startup:${snapshot.startup.id}`, JSON.stringify(snapshot));
-          setPersistNotice("offlineSnapshot");
-        } catch {
-          setPersistNotice("saveFailed");
-        }
-      }
-    },
-    []
-  );
-
   const runAgent = useCallback(async () => {
     if (!idea.trim() || isLoading) return;
     setIsLoading(true);
     setError(null);
     setPersistNotice(null);
+    setSavedId(null);
     setStartup(null);
     setQuestions([]);
     setAssumptions([]);
@@ -947,15 +919,24 @@ function ValidateDashboard() {
                 if (data.trace) setTrace(data.trace);
                 setStats(data.stats || {});
                 setPhase("done");
-                if (data.startup) {
-                  const snapshotStartup = data.startup;
-                  void persistStartupSnapshot({
-                    startup: snapshotStartup,
-                    assumptions: data.assumptions ?? [],
-                    evidence: data.evidence ?? [],
-                    experiment: data.experiment ?? null,
-                    decision: data.decision ?? null,
-                  });
+                if (data.startup?.id) {
+                  const sid = data.startup.id;
+                  if (!user_id) {
+                    // Anon: server persist is skipped — never show a fake
+                    // History link; stay honest about browser-only.
+                    setPersistNotice("honestLocalOnly");
+                  } else {
+                    (async () => {
+                      for (let attempt = 0; attempt < 2; attempt++) {
+                        try {
+                          const h = await fetch(`/api/history?startup_id=${encodeURIComponent(sid)}`);
+                          if (h.ok) { setPersistNotice(null); setSavedId(sid); return; }
+                        } catch {}
+                        await new Promise((r) => setTimeout(r, 800));
+                      }
+                      setPersistNotice("historyRetry");
+                    })();
+                  }
                 }
                 break;
               case "error":
@@ -981,7 +962,7 @@ function ValidateDashboard() {
     } finally {
       setIsLoading(false);
     }
-  }, [idea, uploadedData, isLoading, persistStartupSnapshot, tVal, tShared]);
+  }, [idea, uploadedData, isLoading, tVal, tShared]);
 
   const handleStop = () => {
     abortRef.current?.abort();
@@ -1242,13 +1223,28 @@ function ValidateDashboard() {
                 </div>
               )}
 
-              {/* Local-only snapshot notice (server save failed) */}
+              {/* Saved banner (history-confirmed) + honest retry/local-only notices */}
+              {savedId && !persistNotice && (
+                <div className="glass rounded-xl p-4 border border-green-500/30 flex items-start gap-3">
+                  <CheckCircle2 className="w-5 h-5 text-green-400 shrink-0 mt-0.5" />
+                  <div className="text-sm text-slate-200">
+                    <Link
+                      href={withLocale(`/history?startup_id=${savedId}`, locale)}
+                      className="text-brand-400 hover:underline"
+                    >
+                      {tVal("results.savedOk")}
+                    </Link>
+                  </div>
+                </div>
+              )}
               {persistNotice && (
                 <div className="glass rounded-xl p-4 border border-amber-500/30 flex items-start gap-3">
                   <XCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
                   <div>
-                    <div className="text-sm font-semibold text-amber-400 mb-1">{tVal("results.browserOnly")}</div>
-                    <div className="text-sm text-slate-300">{persistNotice ? tVal(`serverErrors.${persistNotice}`) : null}</div>
+                    <div className="text-sm font-semibold text-amber-400 mb-1">{persistNotice === "honestLocalOnly" ? tVal("results.browserOnly") : tVal("serverErrors.historyRetry")}</div>
+                    {persistNotice === "honestLocalOnly" && (
+                      <div className="text-sm text-slate-300">{tVal("serverErrors.honestLocalOnly")}</div>
+                    )}
                   </div>
                 </div>
               )}

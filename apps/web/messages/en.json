@@ -497,12 +497,15 @@
       "moreItems": "+{count} more evidence items",
       "primarySub": "From real respondents",
       "primaryTitle": "Primary Evidence — {count} items",
+      "savedOk": "Saved to History ✓",
       "scoreTitle": "Investor Readiness",
       "secondaryOnly": "Secondary only — not sufficient for Go verdict",
       "toolsUsed": "{count} tool calls used",
       "verifierApproved": "✓ Approved"
     },
     "serverErrors": {
+      "historyRetry": "Run finished but History confirm is slow — retry in a few seconds.",
+      "honestLocalOnly": "You're not signed in — this result is kept in this browser only and won't appear in History.",
       "offlineSnapshot": "Couldn't reach the server — this snapshot is kept in this browser only and won't appear in History on other devices.",
       "requestFailed": "Request failed ({status})",
       "retryIn": "Retry in {seconds}s.",
