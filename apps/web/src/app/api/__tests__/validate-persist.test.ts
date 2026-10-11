@@ -11,3 +11,17 @@ describe("persistence single truth", () => {
     expect(src).toContain("/api/history?startup_id=");
   });
 });
+describe("persistence fix round 1", () => {
+  test("history fetch bypasses cache (no stale 404 on retry)", () => {
+    expect(src).toContain('cache: "no-store"');
+  });
+  test("confirm loop warns instead of bare catch", () => {
+    expect(src).toContain("[validate] history confirm failed");
+  });
+  test("no sleep after the final retry attempt", () => {
+    expect(src).toContain("if (attempt < 1)");
+  });
+  test("anon path makes no browser-kept storage claim", () => {
+    expect(src).not.toContain("kept in this browser only");
+  });
+});

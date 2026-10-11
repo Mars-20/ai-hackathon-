@@ -673,7 +673,7 @@ function ValidateDashboard() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(`/api/history?startup_id=${encodeURIComponent(startupIdParam)}`);
+        const res = await fetch(`/api/history?startup_id=${encodeURIComponent(startupIdParam)}`, { cache: "no-store" });
         if (!res.ok) throw new Error(`history ${res.status}`);
         const json = await res.json();
         const s = json.data;
@@ -929,10 +929,12 @@ function ValidateDashboard() {
                     (async () => {
                       for (let attempt = 0; attempt < 2; attempt++) {
                         try {
-                          const h = await fetch(`/api/history?startup_id=${encodeURIComponent(sid)}`);
+                          const h = await fetch(`/api/history?startup_id=${encodeURIComponent(sid)}`, { cache: "no-store" });
                           if (h.ok) { setPersistNotice(null); setSavedId(sid); return; }
-                        } catch {}
-                        await new Promise((r) => setTimeout(r, 800));
+                        } catch (err) {
+                          console.warn("[validate] history confirm failed (attempt %d):", attempt + 1, err);
+                        }
+                        if (attempt < 1) await new Promise((r) => setTimeout(r, 800));
                       }
                       setPersistNotice("historyRetry");
                     })();
@@ -962,6 +964,10 @@ function ValidateDashboard() {
     } finally {
       setIsLoading(false);
     }
+  // NOTE (fix round 1): user_id is resolved fresh via getSession() on every
+  // run INSIDE this callback, so anon classification (!user_id) can never go
+  // stale from a closed-over value — it is intentionally NOT a dep. All
+  // closed-over inputs (idea, uploadedData, isLoading, tVal, tShared) are deps.
   }, [idea, uploadedData, isLoading, tVal, tShared]);
 
   const handleStop = () => {
@@ -1238,6 +1244,9 @@ function ValidateDashboard() {
                 </div>
               )}
               {persistNotice && (
+                // Generic fallback: any non-anon notice (incl. dead keys
+                // offlineSnapshot/saveFailed, kept only for i18n parity) shows
+                // the retry title and no body — the raw notice value is never rendered.
                 <div className="glass rounded-xl p-4 border border-amber-500/30 flex items-start gap-3">
                   <XCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
                   <div>
