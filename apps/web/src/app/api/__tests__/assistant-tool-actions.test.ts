@@ -1034,3 +1034,117 @@ describe("split-brain retry serialization (Task 6b)", () => {
     expect((b2.card as Row).result_summary).toBe(`Saved to memory (${MEMO_ID})`);
   });
 });
+
+describe("compare delegate emissions + alias cleanup (Task 6a follow-up)", () => {
+  // GuardDb-shaped fake with trace capture. Canned workspace + two startups;
+  // decisions optionally carry a 70k claim to force the 60k truncation path.
+  const compareAdmin = (trace: Row[], hugeClaim: boolean) => {
+    const chainFor = (table: string, rows: Row[]) => {
+      const self = {
+        select: () => self,
+        eq: () => self,
+        in: () => self,
+        order: () => self,
+        limit: () => self,
+        maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
+        single: async () => ({ data: rows[0] ?? null, error: null }),
+        all: async () => ({ data: rows, error: null }),
+        insert: (vals: unknown) => {
+          if (table === "trace_events") {
+            const arr = Array.isArray(vals) ? vals : [vals];
+            for (const v of arr) trace.push(v as Row);
+          }
+          return self;
+        },
+        then: (resolve: (v: { data: Row[]; error: null }) => unknown): unknown =>
+          resolve({ data: rows, error: null }),
+      };
+      return self;
+    };
+    const admin = {
+      rpc: async () => ({ data: null, error: null }),
+      from: (table: string) => {
+        if (table === "workspace_members") return chainFor(table, [{ workspace_id: "ws-1" }]);
+        if (table === "startups")
+          return chainFor(table, [
+            {
+              id: STARTUP_ID,
+              workspace_id: "ws-1",
+              name: "Acme",
+              stage: "idea",
+              updated_at: "2026-10-10T00:00:00.000Z",
+            },
+            {
+              id: MEMO_ID,
+              workspace_id: "ws-1",
+              name: "Beta",
+              stage: "idea",
+              updated_at: "2026-10-10T00:00:00.000Z",
+            },
+          ]);
+        if (table === "decisions") {
+          if (hugeClaim)
+            return chainFor(table, [
+              {
+                id: "d-huge-1",
+                startup_id: STARTUP_ID,
+                rationale: "y".repeat(70000),
+                created_at: "2026-10-10T00:00:00.000Z",
+              },
+            ]);
+          return chainFor(table, []);
+        }
+        if (table === "trace_events") return chainFor(table, []);
+        return chainFor(table, []);
+      },
+    } as unknown as SupabaseClient;
+    return markServiceRoleClient(admin);
+  };
+
+  type CompareTools = {
+    compareProjects: (
+      userId: string,
+      args: { startup_ids: string[]; depth?: "quick" | "deep" },
+      rawMessage?: string
+    ) => Promise<{ summary: string }>;
+  };
+
+  it("requested-deep without an explicit deep ask emits trace verification depth_clamped", async () => {
+    const trace: Row[] = [];
+    const admin = compareAdmin(trace, false);
+    const tools = defaultTools(admin, admin) as unknown as CompareTools;
+    const out = await tools.compareProjects(
+      UID,
+      { startup_ids: [STARTUP_ID, MEMO_ID], depth: "deep" },
+      "compare them"
+    );
+    expect(typeof out.summary).toBe("string");
+    const verifications = trace.filter((t) => t.event_type === "verification");
+    const clamped = verifications.filter(
+      (t) => ((t.payload ?? {}) as Row).depth_clamped === true
+    );
+    expect(clamped).toHaveLength(1);
+  });
+
+  it("over-60k compare summary emits trace verification context_truncated", async () => {
+    const trace: Row[] = [];
+    const admin = compareAdmin(trace, true);
+    const tools = defaultTools(admin, admin) as unknown as CompareTools;
+    const out = await tools.compareProjects(UID, { startup_ids: [STARTUP_ID, MEMO_ID] }, "");
+    expect(typeof out.summary).toBe("string");
+    expect(out.summary.endsWith("[truncated]")).toBe(true);
+    const verifications = trace.filter((t) => t.event_type === "verification");
+    const truncated = verifications.filter(
+      (t) => ((t.payload ?? {}) as Row).context_truncated === true
+    );
+    expect(truncated).toHaveLength(1);
+  });
+
+  it("portfolio export module no longer re-exports the single-export alias", async () => {
+    const mod = (await import(
+      "@/app/api/reports/portfolio/export/route"
+    )) as unknown as Record<string, unknown>;
+    expect("GET_singleExport" in mod).toBe(false);
+    expect(mod.GET_portfolioExport).toBe(mod.GET);
+  });
+});

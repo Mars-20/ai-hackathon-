@@ -310,12 +310,10 @@ export async function GET(request: NextRequest) {
   });
 }
 
-// Locked handler names (plan Task 8 §2): Next.js serves `GET` above. The
-// portfolio handler is also addressable as `GET_portfolioExport`; the
+// Locked handler name (plan Task 8 §2): Next.js serves `GET` above. The
+// portfolio handler is also addressable as `GET_portfolioExport`. The
 // single-startup handler's canonical implementation lives in
-// `app/api/reports/[startupId]/export/route.ts` (untouched — out of Task-8
-// files) and is consumed under the `GET_singleExport` alias at import sites.
-// Both aliases below point at this module's `GET` solely to satisfy the
-// locked-name import contract; no behavior change.
+// `app/api/reports/[startupId]/export/route.ts` (untouched) and is consumed
+// under the `GET_singleExport` alias at import sites — this module no longer
+// re-exports that name (6a-followup alias cleanup).
 export const GET_portfolioExport = GET;
-export const GET_singleExport = GET;

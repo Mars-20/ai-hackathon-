@@ -293,6 +293,7 @@ function makeCtx(over: Partial<FakeDb & { entitlement: unknown }> = {}): {
       getPortfolioSummary: async () => { throw new Error("unused in tests"); },
       exportPortfolioCsv: async () => { throw new Error("unused in tests"); },
       getPortfolioStatus: async () => { throw new Error("unused in tests"); },
+      compareProjects: async () => { throw new Error("unused in tests"); },
     },
     spend: async (key: string, usd: number) => {
       db.spent.push({ key, usd });

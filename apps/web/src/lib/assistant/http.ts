@@ -66,7 +66,12 @@ import {
   getPortfolioSummary,
   getReportLink,
 } from "../../../../../packages/tools/reporting.ts";
-import { getPortfolioStatus } from "../../../../../packages/tools/analysis.ts";
+import {
+  clampDepth,
+  collectReportEvidence,
+  getPortfolioStatus,
+  truncateAnalysisContext,
+} from "../../../../../packages/tools/analysis.ts";
 import type { GuardDb, GuardQuery } from "../../../../../packages/tools/tool-guard.ts";
 // Task 6c Step-3: single composition point for user-content→prompt
 // insertions (sanitize → 500-char cap → <untrusted> boundary).
@@ -137,6 +142,11 @@ export interface AssistantTools {
     userId: string
   ): Promise<{ url: string; deterministic?: DeterministicPayload }>;
   getPortfolioStatus(userId: string): Promise<{ summary: string }>;
+  compareProjects(
+    userId: string,
+    args: { startup_ids: string[]; depth?: "quick" | "deep" },
+    rawMessage?: string
+  ): Promise<{ summary: string }>;
 }
 
 export interface AssistantGrounding {
@@ -150,10 +160,12 @@ export interface AssistantGrounding {
 // advertised === wired: every tool WITH an executeAssistantToolCall branch
 // runs from CHAT (the model is shown toolCatalog in model.ts and a direct
 // proposal for anything else hits the ownership denial, consuming nothing).
-// compare_projects parses (Task 5 schemas) but has NO executor
-// (analysis extensions are Task-7/8-owned), so it is the SOLE unadvertised
-// tool: the model is never shown it (toolCatalog in model.ts) and a direct
-// proposal hits the trailing-else guard below (consumes nothing).
+// compare_projects parses (Task 5 schemas) and has a thin defaultTools
+// delegate (6a follow-up; analysis extensions stay Task-7/8-owned), but it
+// is the SOLE unadvertised tool: the model is never shown it (toolCatalog
+// in model.ts), chat proposals hit the ownership denial below, and retry
+// still denies via hasToolExecutor (consumes nothing). Only direct
+// executeAssistantToolCall callers reach the delegate branch.
 // update_experiment HAS an executor (proposal → confirm flow) and stays
 // ADVERTISED with a destructive PROPOSAL-ONLY catalog note: hiding it while
 // the endpoint still confirms it would be the wrong-card window the brief
@@ -162,9 +174,9 @@ export interface AssistantGrounding {
 // (@/lib/experiments updateExperiment) calls assertOwnsStartup(userId, …)
 // and throws on foreign experiment_ids. Task 6b owns scoping polish
 // (cross-user experiment_id → 403 card) + retry refusal (NOT_DESTRUCTIVE).
-// Wired-vs-advertised (6a): 10 advertised (executors + catalog),
-// compare_projects parsed-but-unwired (owner 7/8) as the sole
-// executor-less tool.
+// Wired-vs-advertised (6a + 6a-followup): 10 advertised (executors +
+// catalog), compare_projects delegate-wired but gated-denied (owner 7/8)
+// as the sole unadvertised tool.
 type ToolOwner = "tools-gateway" | "task-7/8";
 
 const TOOL_OWNERS: Record<ToolName, { owner: ToolOwner; advertised: boolean }> = {
@@ -205,10 +217,10 @@ export function advertisedToolNames(): ToolName[] {
 
 /** Endpoint executability (matches advertisement: all 10 advertised tools
  * have an executeAssistantToolCall branch). Retry/confirm act on persisted
- * USER rows (card clicks), not model output: parseable but executor-less
- * tools (compare_projects until Task 7/8) and unknown names are denied with
- * zero consume. The trailing-else guard in executeAssistantToolCall is the
- * second net if this list drifts. */
+ * USER rows (card clicks), not model output: the gated-denied
+ * compare_projects delegate (until Task 7/8) and unknown names are denied
+ * with zero consume. The trailing-else guard in executeAssistantToolCall
+ * is the second net if this list drifts. */
 function hasToolExecutor(name: string): boolean {
   return (
     (FAMILY_OF as Record<string, unknown>)[name] !== undefined &&
@@ -216,9 +228,9 @@ function hasToolExecutor(name: string): boolean {
   );
 }
 
-/** Thrown by the trailing-else guard for parseable but executor-less tools
- * (compare_projects until Task 7/8). Callers render a deterministic
- * unadvertised card — never a wrong-card fallback, never a quota consume. */
+/** Thrown by the trailing-else guard for unknown / still-unwired tools.
+ * Callers render a deterministic unadvertised card — never a wrong-card
+ * fallback, never a quota consume. */
 export class UnadvertisedToolError extends Error {
   readonly tool: string;
   readonly owner: string;
@@ -585,11 +597,22 @@ export async function executeAssistantToolCall(
   } else if (tc.name === "get_portfolio_status") {
     const r = await tools.getPortfolioStatus(userId);
     return { summary: r.summary };
+  } else if (tc.name === "compare_projects") {
+    // Task 6a follow-up: delegate exists (emissions wired) but the tool stays
+    // UNADVERTISED per R14 — chat/retry gates still deny before reaching here,
+    // so this branch serves direct executeAssistantToolCall callers only.
+    // Raw-message threading stays at the delegate default ("") here; direct
+    // delegate callers pass the user message explicitly for the deep-ask arm.
+    const r = await tools.compareProjects(userId, {
+      startup_ids: tc.args.startup_ids as string[],
+      depth: tc.args.depth as "quick" | "deep" | undefined,
+    });
+    return { summary: r.summary };
   } else {
-    // Trailing-else guard (Task 6a): parseable but executor-less tools
-    // (compare_projects until Task 7/8) NEVER fall through to a wrong card.
-    // Callers check advertised-ness BEFORE any quota consume and render a
-    // deterministic unadvertised denial instead of reaching here.
+    // Trailing-else guard (Task 6a): unknown / still-unwired tools NEVER
+    // fall through to a wrong card. Callers check advertised-ness BEFORE
+    // any quota consume and render a deterministic unadvertised denial
+    // instead of reaching here.
     throw new UnadvertisedToolError(tc.name, ownerOfTool(tc.name));
   }
 }
@@ -730,6 +753,34 @@ export function defaultTools(db: SupabaseClient, admin: SupabaseClient): Assista
       const r = await getPortfolioStatus(guard, userId);
       return { summary: r.summary_text };
     },
+    // Task 6a follow-up: thin compare_projects delegate (same shape as the
+    // 6a delegates — ownership inside collectReportEvidence's workspace gate,
+    // quota at the gateway order, never here; Ruling 7 inherited so retries
+    // add no new charge logic). Both Task-7 flags emit via the widened
+    // traceTool as verification payloads (reuse, not a second trace path).
+    compareProjects: async (userId, args, rawMessage = "") => {
+      const resolved = clampDepth(args, rawMessage);
+      if (args.depth === "deep" && resolved === "quick") {
+        await traceTool(admin, "verification", {
+          depth_clamped: true,
+          requested: args.depth,
+          resolved,
+        });
+      }
+      const collected = await collectReportEvidence(guard, userId, {
+        startup_ids: args.startup_ids,
+      });
+      const header =
+        `Compare (${resolved}): ${args.startup_ids.length} requested, ` +
+        `${collected.excluded_count} excluded, ${collected.rows.length} rows`;
+      const body = collected.rows.map((r) => r.claim).join("; ");
+      const base = body.length > 0 ? `${header} — ${body}` : header;
+      const truncated = truncateAnalysisContext(base);
+      if (truncated.context_truncated) {
+        await traceTool(admin, "verification", { context_truncated: true });
+      }
+      return { summary: truncated.result_summary };
+    },
   };
 }
 
@@ -803,7 +854,7 @@ function assertServiceRoleClient(db: SupabaseClient): void {
 
 async function traceTool(
   db: SupabaseClient,
-  eventType: "tool_call" | "tool_result",
+  eventType: "tool_call" | "tool_result" | "verification",
   payload: Record<string, unknown>,
   detail?: TraceWidenDetail
 ): Promise<void> {
