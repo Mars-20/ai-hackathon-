@@ -62,6 +62,7 @@ import { searchLeads } from "@/lib/apollo";
 import { searchSnovLeads } from "@/lib/snov";
 import type { ApolloLead } from "@/lib/apollo";
 import { isRegionalLead, extractGeoHint } from "@/lib/regional";
+import { extractProductUrls, appendUrlsToOneLiner } from "@/lib/product-urls";
 import { resolveEffectiveWorkspaceId } from "@/lib/agent-workspace";
 import { withTimeout, resolveTimeoutMs } from "@/lib/timeout";
 import { getGeminiKeys, getGroqKeys, isQuotaError } from "@/lib/provider-keys";
@@ -924,7 +925,12 @@ instead of inventing. If nothing is ambiguous, return an empty list.`;
     workspace_id: opts?.workspace_id ?? "",
     owner_id: opts?.owner_id ?? "",
     name: (parsed.name as string) || "Untitled Startup",
-    one_liner: (parsed.one_liner as string) || idea.slice(0, 80),
+    // Task 5 DELTA-4: preserve product URLs end-to-end with no migration —
+    // the raw idea's URLs ride inside the existing one_liner as a ` 🔗 url`
+    // suffix (≤500 chars, URL never split). Downstream prompts already carry
+    // one_liner via sanitizeStartupField (URL-preserving), so no prompt
+    // changes are needed here.
+    one_liner: appendUrlsToOneLiner((parsed.one_liner as string) || idea.slice(0, 80), extractProductUrls(idea)),
     domain: (parsed.domain as string) || "general",
     target_customer: parsed.target_customer as string | undefined,
     // Intake projects start track-less (general template): anything the model
@@ -943,7 +949,7 @@ instead of inventing. If nothing is ambiguous, return an empty list.`;
     .map((q) => q.trim().slice(0, 300))
     .slice(0, MAX_INTAKE_QUESTIONS);
 
-  trace.push(makeTrace("skill:startup-intake", "skill_end", { startup, questions }, { latency_ms: latency }));
+  trace.push(makeTrace("skill:startup-intake", "skill_end", { startup, questions, product_urls: extractProductUrls(idea) }, { latency_ms: latency }));
   return { startup, questions };
 }
 

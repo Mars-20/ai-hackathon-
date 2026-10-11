@@ -37,6 +37,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { createSseParser } from "@/lib/sse-client";
 import { StageProgressSection } from "@/components/StageProgressSection";
+import { ProductLinkChip } from "@/components/ProductLinkChip";
 import type {
   Startup,
   Assumption,
@@ -1311,6 +1312,7 @@ function ValidateDashboard() {
                       <div className="flex-1 min-w-0">
                         <h2 className="text-xl font-bold text-slate-100 mb-1">{startup.name}</h2>
                         <p className="text-slate-300 text-sm mb-3">{startup.one_liner}</p>
+                        <ProductLinkChip text={startup.one_liner} className="inline-flex items-center gap-1 text-xs text-brand-400 hover:underline mb-3" />
                         <div className="flex flex-wrap gap-2">
                           <span className="text-xs glass px-2.5 py-1 rounded-full text-slate-300">
                             📍 {startup.domain}
