@@ -438,6 +438,7 @@
     "icp": {
       "authority": "سلطة الشراء",
       "context": "السياق",
+      "insufficientEvidence": "أدلة غير كافية — تقدير مبدئي (قبل البحث).",
       "pain": "المشكلة",
       "preliminary": "مبدئي — قبل البحث",
       "role": "الدور",

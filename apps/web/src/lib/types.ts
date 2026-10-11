@@ -189,15 +189,28 @@ export interface Decision {
 }
 
 // ── ICP & market sizing (skill:icp-sizing) ──────────────────────────────
+// Sized market value (Task 4 DELTA-3: read-only bottom-up formula).
+// All formula fields OPTIONAL + fail-soft: missing → "" / preliminary
+// badge / insufficient evidence. Read-only display only — never claims
+// stats-tool computation (no new stats op).
+export interface Sized {
+  value: string;
+  source_url?: string;
+  source_note?: string;
+  basis?: string;
+  acv_estimate?: string;
+  reachable_units?: string;
+  calculation_method?: string;
+}
 export interface IcpProfile {
   role_title: string;
   context: string;
   pain: string;
   workaround: string;
   buying_authority: string;
-  tam: { value: string; source_url?: string };
-  sam: { value: string; source_note?: string };
-  som: { value: string; basis?: string };
+  tam: Sized;
+  sam: Sized;
+  som: Sized;
   preliminary: boolean; // true until research synthesis confirms numbers
 }
 

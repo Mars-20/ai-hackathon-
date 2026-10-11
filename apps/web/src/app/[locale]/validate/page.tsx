@@ -453,11 +453,13 @@ function IcpProfileCard({ profile }: { profile: IcpProfile }) {
     { id: "workaround", value: profile.workaround },
     { id: "authority", value: profile.buying_authority },
   ];
-  const markets: { id: "tam" | "sam" | "som"; value: string; note?: string }[] = [
-    { id: "tam", value: profile.tam.value, note: profile.tam.source_url },
-    { id: "sam", value: profile.sam.value, note: profile.sam.source_note },
-    { id: "som", value: profile.som.value, note: profile.som.basis },
+  const markets: { id: "tam" | "sam" | "som"; value: string; note?: string; method?: string }[] = [
+    { id: "tam", value: profile.tam.value, note: profile.tam.source_url, method: profile.tam.calculation_method },
+    { id: "sam", value: profile.sam.value, note: profile.sam.source_note, method: profile.sam.calculation_method },
+    { id: "som", value: profile.som.value, note: profile.som.basis, method: profile.som.calculation_method },
   ];
+  // Fail-soft: no source and no formula anywhere → insufficient evidence.
+  const hasMarketGrounding = markets.some((m) => m.note || m.method);
   return (
     <div className="glass rounded-xl p-4 border border-white/5 animate-slide-up">
       <div className="flex items-center gap-2 mb-3 flex-wrap">
@@ -481,10 +483,14 @@ function IcpProfileCard({ profile }: { profile: IcpProfile }) {
           <div key={m.id} className="glass rounded-lg p-3">
             <div className="text-xs text-slate-500 mb-1">{tVal(`icp.${m.id}`)}</div>
             <div className="text-sm font-bold text-slate-100">{m.value}</div>
+            {m.method && <div className="text-xs text-slate-400 mt-1">{m.method}</div>}
             {m.note && <div className="text-xs text-slate-500 mt-1 truncate">{m.note}</div>}
           </div>
         ))}
       </div>
+      {!hasMarketGrounding && (
+        <p className="text-xs text-slate-500 mt-2">{tVal("icp.insufficientEvidence")}</p>
+      )}
     </div>
   );
 }
@@ -541,7 +547,7 @@ function InvestorScorecardCard({ scorecard }: { scorecard: InvestorScorecard }) 
   );
 }
 
-function DecisionMemoPanel({ decision }: { decision: Decision }) {
+function DecisionMemoPanel({ decision, market }: { decision: Decision; market?: IcpProfile | null }) {
   const tVal = useTranslations("validate");
   const tShared = useTranslations("shared");
   const verdictColor = getVerdictColor(decision.verdict);
@@ -551,6 +557,14 @@ function DecisionMemoPanel({ decision }: { decision: Decision }) {
     stop: "🛑",
     test_more: "🔬",
   };
+  // Fail-soft market footnote: preliminary badge + insufficient evidence
+  // when the profile carries no source URL and no bottom-up formula.
+  const marketSources = market
+    ? [market.tam.source_url, market.sam.source_note, market.som.basis,
+       market.tam.calculation_method, market.sam.calculation_method, market.som.calculation_method,
+       market.tam.acv_estimate, market.tam.reachable_units]
+    : [];
+  const hasMarketSource = marketSources.some((s) => typeof s === "string" && s.trim().length > 0);
 
   return (
     <div className="glass rounded-2xl p-6 border animate-slide-up" style={{ borderColor: `${verdictColor}40` }}>
@@ -603,6 +617,21 @@ function DecisionMemoPanel({ decision }: { decision: Decision }) {
               {tVal("decision.nextExperiment")}
             </div>
             <p className="text-sm text-slate-200">{decision.next_experiment}</p>
+          </div>
+        )}
+
+        {market && (
+          <div className="p-3 glass rounded-xl">
+            <div className="flex items-center gap-2 flex-wrap">
+              {market.preliminary && (
+                <span className="badge text-xs text-yellow-400 bg-yellow-500/10 border border-yellow-500/30">
+                  {tVal("icp.preliminary")}
+                </span>
+              )}
+              {!hasMarketSource && (
+                <span className="text-xs text-slate-500">{tVal("icp.insufficientEvidence")}</span>
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -1482,7 +1511,7 @@ function ValidateDashboard() {
                       </Link>
                     )}
                   </div>
-                  <DecisionMemoPanel decision={decision} />
+                  <DecisionMemoPanel decision={decision} market={icpProfile} />
                 </section>
               )}
 

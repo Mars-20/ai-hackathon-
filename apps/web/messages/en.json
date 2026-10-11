@@ -438,6 +438,7 @@
     "icp": {
       "authority": "Buying authority",
       "context": "Context",
+      "insufficientEvidence": "Insufficient evidence — preliminary estimate (pre-research).",
       "pain": "Pain",
       "preliminary": "preliminary — pre-research",
       "role": "Role",

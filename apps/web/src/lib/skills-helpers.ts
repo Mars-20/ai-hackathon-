@@ -2,7 +2,7 @@
 // Testable core for the icp_sizing / investor_readiness integration:
 // verdict gating, prompt-string constructors with caps, fail-soft model
 // JSON parsing, and the trace slice-plus-append persistence rule.
-import type { Decision, IcpProfile, InvestorScorecard, InvestorSignal, TraceEvent, Verdict } from "@/lib/types";
+import type { Decision, IcpProfile, InvestorScorecard, InvestorSignal, Sized, TraceEvent, Verdict } from "@/lib/types";
 
 const VALID_VERDICTS = new Set<Verdict>(["go", "iterate", "stop", "test_more"]);
 
@@ -30,24 +30,44 @@ export function buildIcpSummary(p: IcpProfile): string {
 }
 
 export interface MarketNumbers {
-  tam: { value: string; source_url?: string };
-  sam: { value: string; source_note?: string };
-  som: { value: string; basis?: string };
+  tam: Sized;
+  sam: Sized;
+  som: Sized;
+}
+
+// Non-empty trimmed string or undefined (fail-soft: blanks/non-strings vanish).
+function optStr(v: unknown): string | undefined {
+  return typeof v === "string" && v.trim() ? v.trim() : undefined;
+}
+
+// Read-only bottom-up formula segment (Task 4 DELTA-3):
+// `TAM: {value} ({source}) · {calculation_method} · {reachable_units} · ACV {acv}`.
+// Only present parts render; missing value → "" (caller drops the segment).
+function sizedPart(label: string, s: Sized | undefined): string {
+  const value = optStr(s?.value);
+  if (!value) return "";
+  let out = `${label}: ${value}`;
+  const source = optStr(s?.source_url) ?? optStr(s?.source_note) ?? optStr(s?.basis);
+  if (source) out += ` (${source})`;
+  const method = optStr(s?.calculation_method);
+  if (method) out += ` · ${method}`;
+  const units = optStr(s?.reachable_units);
+  if (units) out += ` · ${units}`;
+  const acv = optStr(s?.acv_estimate);
+  if (acv) out += ` · ACV ${acv}`;
+  return out;
 }
 
 export function buildMarketCtx(m: MarketNumbers, icpOneLiner: string): string {
   // Defensive: synthesis may return partial objects (missing tam/sam/som);
   // degrade to the known parts instead of throwing (fail-soft, spec §3.2).
-  const tam = m?.tam?.value ?? "";
-  const sam = m?.sam?.value ?? "";
-  const som = m?.som?.value ?? "";
-  if (!tam && !sam && !som) return "";
-  return clip(
-    `TAM: ${tam}${m.tam?.source_url ? ` (${m.tam.source_url})` : ""}; ` +
-      `SAM: ${sam}${m.sam?.source_note ? ` (${m.sam.source_note})` : ""}; ` +
-      `SOM: ${som}${m.som?.basis ? ` (${m.som.basis})` : ""}; ICP: ${icpOneLiner}`,
-    800,
-  );
+  const parts = [
+    sizedPart("TAM", m?.tam),
+    sizedPart("SAM", m?.sam),
+    sizedPart("SOM", m?.som),
+  ].filter(Boolean);
+  if (parts.length === 0) return "";
+  return clip(`${parts.join("; ")}; ICP: ${icpOneLiner}`, 800);
 }
 
 export function marketBlock(marketCtx: string): string {
@@ -85,13 +105,24 @@ export function parseIcpProfile(text: string): IcpProfile | null {
       if (typeof o[k] !== "string") return null;
     const str = (v: unknown): string => (typeof v === "string" ? v : "unknown");
     const sub = (v: unknown): { value: string } => ({ value: str(isRecord(v) ? v.value : undefined) });
+    // Task 4 DELTA-3: preserve read-only bottom-up formula optionals when
+    // they are non-empty strings; anything else is dropped (fail-soft).
+    const formula = (v: unknown): Partial<Sized> => {
+      if (!isRecord(v)) return {};
+      const out: Partial<Sized> = {};
+      for (const k of ["acv_estimate", "reachable_units", "calculation_method"] as const) {
+        const f = optStr(v[k]);
+        if (f) out[k] = f;
+      }
+      return out;
+    };
     return {
       role_title: o.role_title as string, context: o.context as string,
       pain: o.pain as string, workaround: o.workaround as string,
       buying_authority: o.buying_authority as string,
-      tam: { value: str(isRecord(o.tam) ? o.tam.value : undefined), ...(isRecord(o.tam) && typeof o.tam.source_url === "string" ? { source_url: o.tam.source_url } : {}) },
-      sam: { value: str(isRecord(o.sam) ? o.sam.value : undefined), ...(isRecord(o.sam) && typeof o.sam.source_note === "string" ? { source_note: o.sam.source_note } : {}) },
-      som: { value: str(isRecord(o.som) ? o.som.value : undefined), ...(isRecord(o.som) && typeof o.som.basis === "string" ? { basis: o.som.basis } : {}) },
+      tam: { value: str(isRecord(o.tam) ? o.tam.value : undefined), ...(isRecord(o.tam) && typeof o.tam.source_url === "string" ? { source_url: o.tam.source_url } : {}), ...formula(o.tam) },
+      sam: { value: str(isRecord(o.sam) ? o.sam.value : undefined), ...(isRecord(o.sam) && typeof o.sam.source_note === "string" ? { source_note: o.sam.source_note } : {}), ...formula(o.sam) },
+      som: { value: str(isRecord(o.som) ? o.som.value : undefined), ...(isRecord(o.som) && typeof o.som.basis === "string" ? { basis: o.som.basis } : {}), ...formula(o.som) },
       preliminary: o.preliminary !== false,
     };
   } catch {

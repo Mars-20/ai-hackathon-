@@ -1237,12 +1237,21 @@ async function runMarketResearchSkill(
   // Numbers must cite tool-returned URLs; ungrounded numbers are dropped.
   let marketSizing: MarketNumbers | null = null;
   try {
+    // Task 4 DELTA-3: optional bottom-up formula fields (read-only display,
+    // fail-soft when absent). Each market keeps its own source key.
+    const sizedProps = (sourceKey: string) => ({
+      value: { type: SchemaType.STRING },
+      [sourceKey]: { type: SchemaType.STRING },
+      acv_estimate: { type: SchemaType.STRING },
+      reachable_units: { type: SchemaType.STRING },
+      calculation_method: { type: SchemaType.STRING },
+    });
     const synthSchema = {
       type: SchemaType.OBJECT,
       properties: {
-        tam: { type: SchemaType.OBJECT, properties: { value: { type: SchemaType.STRING }, source_url: { type: SchemaType.STRING } } },
-        sam: { type: SchemaType.OBJECT, properties: { value: { type: SchemaType.STRING }, source_note: { type: SchemaType.STRING } } },
-        som: { type: SchemaType.OBJECT, properties: { value: { type: SchemaType.STRING }, basis: { type: SchemaType.STRING } } },
+        tam: { type: SchemaType.OBJECT, properties: sizedProps("source_url") },
+        sam: { type: SchemaType.OBJECT, properties: sizedProps("source_note") },
+        som: { type: SchemaType.OBJECT, properties: sizedProps("basis") },
         competitors: { type: SchemaType.ARRAY, items: { type: SchemaType.STRING } },
       },
       required: ["tam", "sam", "som", "competitors"],
@@ -1251,7 +1260,7 @@ async function runMarketResearchSkill(
 ICP: ${toUntrusted(icpSummary || "not specified")}
 RESULTS:
 ${toUntrusted(allResults.slice(0, 12).map((r) => `- [${r.source_type}] ${r.claim}${r.source_url ? ` (${r.source_url})` : ""}`).join("\n"))}
-Rules: anchor on SOM, never present TAM as the relevant market; prefer MENA/segment URLs; drop any number without a cited URL; label remainder insufficient evidence.`;
+Rules: anchor on SOM, never present TAM as the relevant market; prefer MENA/segment URLs; drop any number without a cited URL; label remainder insufficient evidence. Include acv_estimate, reachable_units, calculation_method per market-research playbook §4 (e.g. 50,000 creators in MENA × $240/yr = $12M SAM). Label preliminary when URLs are absent.`;
     const synthText = await callAIWithFallback({
       prompt: composePrompt(synthPrompt, ""),
       systemPrompt: "You are the market-sizing synthesizer for a Validation Copilot. Respond ONLY with valid JSON.",
