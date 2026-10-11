@@ -269,9 +269,42 @@ describe("assistant-model", () => {
       { value: "ميزانية المشروع 5000 ريال" },
     ]);
     expect(out).toEqual([
-      { claim: "CAC < LTV", source_url: "https://x/1" },
-      { claim: "Stealth fintech", source_url: "https://x/2" },
-      { claim: "ميزانية المشروع 5000 ريال", source_url: undefined },
+      { claim: "CAC < LTV", source_url: "https://x/1", grounding_status: null },
+      { claim: "Stealth fintech", source_url: "https://x/2", grounding_status: null },
+      { claim: "ميزانية المشروع 5000 ريال", source_url: undefined, grounding_status: null },
     ]);
+  });
+
+  it("6c-ownedpath: unverified owned row cannot back a verbatim claim", () => {
+    // F6 hole: criticScan built ownedRows as {claim} only, so an unverified
+    // evidence claim matching verbatim passed via the status-blind owned path
+    // although the URL path rejects it. The row below carries no URL (owned
+    // pool shape) with the same tokens + number, so only the owned path
+    // could back it — and it must not.
+    const adapted = adaptCitedRows([
+      { claim: "Acme budget is 5000 riyals", grounding_status: "unverified" },
+    ]);
+    const r = criticScan("Acme budget is 5000 riyals.", adapted);
+    expect(r.blocked).toBe(true);
+    expect(r.unsupported.length).toBeGreaterThan(0);
+  });
+
+  it("6c-ownedpath: grounded + legacy owned rows still back synthesis", () => {
+    // Anti-regression for the 2026-10-09 live gap the owned path exists to
+    // prevent (valid synthesis critic-blocked): URL-less startup/memory rows
+    // arrive with grounding_status null (legacy grounded), and grounded
+    // evidence rows carry "grounded" — both must keep passing.
+    const grounded = adaptCitedRows([
+      { claim: "Acme budget is 5000 riyals", grounding_status: "grounded" },
+    ]);
+    expect(
+      criticScan("Acme budget is 5000 riyals.", grounded)
+    ).toEqual({ blocked: false, unsupported: [] });
+    const legacy = adaptCitedRows([
+      { claim: "Acme budget is 5000 riyals" },
+    ]);
+    expect(
+      criticScan("Acme budget is 5000 riyals.", legacy)
+    ).toEqual({ blocked: false, unsupported: [] });
   });
 });

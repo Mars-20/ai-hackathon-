@@ -115,7 +115,14 @@ export function criticScan(
     // unverified rows cannot back claims.
     grounding_status: e.grounding_status ?? null,
   }));
-  const ownedRows = adapted.map((e) => ({ claim: e.claim }));
+  // 6c-ownedpath: carry grounding_status into the owned-support check too —
+  // dropping it let unverified rows back claims via the owned path although
+  // the URL path rejects them. URL-less startup/memory rows arrive as null
+  // (legacy grounded) and keep passing.
+  const ownedRows = adapted.map((e) => ({
+    claim: e.claim,
+    grounding_status: e.grounding_status ?? null,
+  }));
   const unsupported = findUnsupportedFactualClaims(draft, urlOnly).filter(
     (line) => !claimHasOwnedRowSupport(line, ownedRows)
   );

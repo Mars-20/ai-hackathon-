@@ -281,15 +281,19 @@ function tokenizeLine(lower: string): string[] {
  * correct 3-project analysis was critic-blocked). A line is
  * owned-row-supported when one owned claim shares a 4+ char token AND
  * contains every numeric token in the line — invented figures ("$50B" with
- * no owned row containing 50) stay blocked. */
+ * no owned row containing 50) stay blocked. 6c-ownedpath: rows whose
+ * grounding_status is neither grounded nor legacy null/undefined never
+ * count (mirrors claimHasUrlSupport) — an unverified claim matching
+ * verbatim must not pass via the owned path. */
 export function claimHasOwnedRowSupport(
   line: string,
-  rows: Array<{ claim?: string }>,
+  rows: Array<{ claim?: string; grounding_status?: string | null }>,
 ): boolean {
   const tokens = new Set(tokenizeLine(line.toLowerCase()));
   if (tokens.size === 0) return false;
   const numbers = line.match(/\d[\d.,%]*/g) ?? [];
   return rows.some((r) => {
+    if (r.grounding_status !== undefined && r.grounding_status !== null && r.grounding_status !== "grounded") return false;
     if (!r.claim) return false;
     const claimLower = r.claim.toLowerCase();
     if (!tokenizeLine(claimLower).some((t) => tokens.has(t))) return false;
