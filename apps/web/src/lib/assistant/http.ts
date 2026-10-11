@@ -1071,10 +1071,12 @@ export async function handleAssistantPost(
       const pos = stagePosition(order, s.stage ?? "idea");
       const position = pos >= 0 ? ` stage ${pos + 1}/${order.length}` : "";
       // Per-row wrap (not whole-block): one huge field must not crowd out
-      // the rest of the prompt, and citation markers survive per row.
-      return toUntrustedField(
-        redactPii(`- ${s.name} (${s.stage ?? "idea"}${position}): ${s.one_liner ?? ""} [startup:${s.id}]`)
-      );
+      // the rest of the prompt. The [startup:<id>] marker stays OUTSIDE the
+      // cap/tags (raw, as pre-6c) so truncation of a long one_liner can never
+      // amputate the citation ID the model references.
+      return `${toUntrustedField(
+        redactPii(`- ${s.name} (${s.stage ?? "idea"}${position}): ${s.one_liner ?? ""}`)
+      )} [startup:${s.id}]`;
     })
     .join("\n");
   // Compiled memory is user-controlled text (approved values) → same wrap.

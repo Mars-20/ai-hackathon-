@@ -871,4 +871,174 @@ describe("assistant-chat handlers", () => {
     expect(gate.status).toBe(402);
     expect(await gate.json()).toMatchObject({ code: "TRIAL_CONSUMED" });
   });
+
+  it("6c XSS: tool result with a > b && c < d renders HTML-escaped in SSE", async () => {
+    // Task 6c Step 1 (RED): tool-result text is server-serialized into the
+    // SSE stream — HTML-significant chars must arrive entity-encoded on the
+    // wire (`&gt;`/`&lt;`/`&amp;` present, raw absent). Raw passthrough today.
+    const { ctx } = makeCtx();
+    ctx.modelCaller = async () => ({
+      reply: "Here is your portfolio.",
+      citations: [],
+      toolCalls: [{ name: "get_portfolio_status", args: {} }],
+      usage: [{ totalTokenCount: 10 }],
+      dispatched: true,
+    });
+    ctx.tools!.getPortfolioStatus = async () => ({
+      summary: 'Compare: a > b && c < d <script>alert("x")</script>',
+    });
+    const res = await handleAssistantPost(ctx, {
+      client_message_id: MSG_NEW,
+      message: "summarize my portfolio",
+    });
+    expect(res.status).toBe(200);
+    const raw = await res.text();
+    expect(raw).toContain("a &gt; b &amp;&amp; c &lt; d");
+    expect(raw).toContain("&lt;script&gt;");
+    expect(raw).not.toContain("a > b");
+    expect(raw).not.toContain("<script>");
+  });
+
+  it("6c quote-verbatim: long quote span in tool summary arrives verbatim on SSE", async () => {
+    // Task 6c Step 1 (lock-in): the quote path is the sanctioned exception to
+    // truncation — a >500-char quoted span (past UNTRUSTED_FIELD_CHARS) must
+    // reach the SSE tool event verbatim, never cut mid-quote. Plain prose
+    // (no HTML-significant chars) so the wire escaping is the identity.
+    const span =
+      "The quoted finding states that onboarding completion rose steadily across cohorts. ".repeat(
+        8
+      );
+    expect(span.length).toBeGreaterThan(500);
+    const { ctx } = makeCtx();
+    ctx.modelCaller = async () => ({
+      reply: "Here is your portfolio.",
+      citations: [],
+      toolCalls: [{ name: "get_portfolio_status", args: {} }],
+      usage: [{ totalTokenCount: 10 }],
+      dispatched: true,
+    });
+    ctx.tools!.getPortfolioStatus = async () => ({ summary: `Quote: ${span}` });
+    const res = await handleAssistantPost(ctx, {
+      client_message_id: MSG_NEW,
+      message: "summarize my portfolio",
+    });
+    const events = (await readSse(res)).map((e) => JSON.parse(e));
+    const tool = events.find((e) => e.type === "tool");
+    expect(tool.result_summary).toContain(span);
+    expect(tool.result_summary).not.toContain("...");
+  });
+
+  it("6c grounding block: long Arabic one_liner is truncated + wrapped in <untrusted>", async () => {
+    // Task 6c Step 3: every grounding field entering the model prompt goes
+    // through the gateway composition point (sanitize + 500-char cap +
+    // <untrusted> boundary); the [startup:<id>] marker stays raw for
+    // citation matching. Spec §5 example: 600-char Arabic one_liner.
+    const oneLiner = "م".repeat(600);
+    const { ctx } = makeCtx();
+    ctx.grounding = {
+      compiled: async () => "",
+      startups: async () => [
+        {
+          id: "55555555-5555-4555-8555-555555555555",
+          name: "Acme",
+          one_liner: oneLiner,
+          domain: null,
+          stage: "idea",
+        },
+      ],
+    };
+    let seenContext = "";
+    ctx.modelCaller = async (args) => {
+      seenContext = args.context;
+      return {
+        reply: "Noted.",
+        citations: [],
+        toolCalls: [],
+        usage: [{ totalTokenCount: 10 }],
+        dispatched: true,
+      };
+    };
+    const res = await handleAssistantPost(ctx, {
+      client_message_id: MSG_NEW,
+      message: "show my startups",
+    });
+    expect(res.status).toBe(200);
+    expect(seenContext).toContain("<untrusted>");
+    expect(seenContext).not.toContain(oneLiner);
+    // Cap math: truncateField keeps 497 chars + "..." (500 cap); the 25-char
+    // row prefix leaves 472 meems. Marker lives outside the cap (never cut).
+    const prefix = "- Acme (idea stage 1/4): ";
+    expect(seenContext).toContain(`${"م".repeat(497 - prefix.length)}...`);
+    expect(seenContext).toContain("[startup:55555555-5555-4555-8555-555555555555]");
+    // History content (the just-persisted user row) is wrapped too.
+    expect(seenContext).toContain("<untrusted>show my startups</untrusted>");
+  });
+
+  it("6c grounding_status: unverified evidence URL cannot ground a market line", async () => {
+    // Task 6c Step 4: ownedEvidenceRows must surface grounding_status so
+    // claimHasUrlSupport skips unverified rows. The reply line shares tokens
+    // with the evidence claim (URL support would grant if grounded) but adds
+    // an unquoted figure ($50B), so no owned row backs it either.
+    const sid = "66666666-6666-4666-8666-666666666666";
+    const seed = (grounding_status: string | null) =>
+      makeCtx({
+        startups: [{ id: sid, owner_id: UID, name: "Acme", one_liner: "widgets" }],
+        evidence: [
+          {
+            startup_id: sid,
+            claim: "Acme landing page converts at 12 percent",
+            source_url: "https://example.com/acme-study",
+            grounding_status,
+          },
+        ],
+      });
+    const draft = "Acme converts at 12 percent in a $50B market [E1].";
+    // Unverified → blocked → refusal.
+    {
+      const { ctx } = seed("unverified");
+      ctx.modelCaller = async () => ({
+        reply: draft,
+        citations: [],
+        toolCalls: [],
+        usage: [{ totalTokenCount: 10 }],
+        dispatched: true,
+      });
+      const res = await handleAssistantPost(ctx, {
+        client_message_id: MSG_NEW,
+        message: "how does Acme convert?",
+      });
+      const text = (await readSse(res)).map((e) => JSON.parse(e));
+      const tokens = text
+        .filter((e) => e.type === "token")
+        .map((e) => e.text)
+        .join("");
+      expect(tokens).toMatch(/can't find supporting data/);
+      expect(tokens).not.toContain("$50B");
+    }
+    // Legacy NULL → grounded → streams as-is.
+    {
+      const { ctx } = seed(null);
+      ctx.modelCaller = async () => ({
+        reply: draft,
+        citations: [],
+        toolCalls: [],
+        usage: [{ totalTokenCount: 10 }],
+        dispatched: true,
+      });
+      const res = await handleAssistantPost(
+        { ...ctx },
+        {
+          client_message_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+          message: "how does Acme convert?",
+        }
+      );
+      const text = (await readSse(res)).map((e) => JSON.parse(e));
+      const tokens = text
+        .filter((e) => e.type === "token")
+        .map((e) => e.text)
+        .join("");
+      expect(tokens).toContain("$50B");
+      expect(tokens).not.toMatch(/can't find supporting data/);
+    }
+  });
 });
