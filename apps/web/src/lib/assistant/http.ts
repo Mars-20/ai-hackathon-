@@ -1439,6 +1439,58 @@ export async function handleAssistantPost(
     });
   }
 
+  // 8c. anti-hallucinated-plan guard (spec §5 save-claim guard, corrected):
+  // the model sometimes claims "experiment/plan created|updated" in reply
+  // text without a successful create_experiment call or a confirmed
+  // update_experiment (proposal-only turns read as applied plans). The ONLY
+  // trusted plan signals are a non-error create_experiment toolEvent THIS
+  // turn, or an update_experiment confirm-success row persisted since
+  // conversation start — confirm executes on a LATER /tools turn, never in
+  // same-turn toolEvents; a bare PROPOSED_ACTION proposal NEVER counts. If
+  // the reply claims a plan outcome but neither signal holds, rewrite to an
+  // honest retry message + trace. Genuine successes keep the original reply.
+  // Regex note: the English arm widens the spec's `Experiment` pair with
+  // `plan` — the spec's own acceptance trio requires "plan updated" to count
+  // as a PLAN claim (proposal-only rewrites, post-confirm passes); with /i
+  // the two `Experiment`/`experiment` arms already coincide.
+  const PLAN_CLAIM_RE =
+    /(experiment|plan) (created|updated)|تم (إنشاء|تحديث) (التجربة|الخطة|تجربة|خطة)|أنشأ(ت)? (تجربة|خطة)/i;
+  const hasSuccessfulPlanThisTurn = toolEvents.some(
+    (e) =>
+      typeof e === "object" &&
+      e !== null &&
+      (e as { type?: unknown; tool?: unknown; error?: unknown }).type === "tool" &&
+      (e as { tool?: unknown }).tool === "create_experiment" &&
+      !(e as { error?: unknown }).error
+  );
+  let hasSuccessfulPlan = hasSuccessfulPlanThisTurn;
+  if (PLAN_CLAIM_RE.test(reply) && !hasSuccessfulPlan) {
+    const { data: planRows } = (await ctx.db
+      .from("assistant_messages")
+      .select("content")
+      .eq("conversation_id", conversation.id)
+      .eq("role", "tool")
+      .eq("tool_name", "update_experiment")) as unknown as {
+      data: Array<{ content: string }> | null;
+    };
+    // Confirm resolves the proposal row in place (content becomes
+    // "Experiment updated (<uuid>)"); proposals ("PROPOSED_ACTION: …") and
+    // confirm-failures ("Action failed: …") never satisfy the guard.
+    hasSuccessfulPlan = (planRows ?? []).some(
+      (r) => typeof r.content === "string" && r.content.startsWith("Experiment updated (")
+    );
+  }
+  if (PLAN_CLAIM_RE.test(reply) && !hasSuccessfulPlan) {
+    reply =
+      effectiveLocale === "ar"
+        ? "لم يتم تطبيق تحديث الخطة فعلاً — لم يتم إنشاء تجربة أو تأكيد أي تحديث. اطلب إنشاء التجربة وسأنفذها، أو أكّد الاقتراح من البطاقة."
+        : "That plan update wasn't actually applied — no experiment was created and no update was confirmed. Ask me to create the experiment and I'll run it, or confirm the pending proposal from its card.";
+    await traceTool(ctx.admin, "tool_result", {
+      hallucinated_plan_blocked: true,
+      original_reply_excerpt: turn.reply.slice(0, 200),
+    });
+  }
+
   // 9. verifier-as-critic rescan; flagged draft → refusal + trace row.
   // URL support covers evidence rows; startup/memory claims ride the
   // owned-row path in criticScan (token overlap + number containment), so

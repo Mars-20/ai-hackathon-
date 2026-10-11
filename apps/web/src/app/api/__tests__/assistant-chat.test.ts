@@ -729,6 +729,112 @@ describe("assistant-chat handlers", () => {
     expect(tool).toMatchObject({ tool: "save_memory" });
   });
 
+  it("plan-claim guard rewrites proposal-only wording (update merely proposed, never confirmed)", async () => {
+    const { ctx } = makeCtx();
+    ctx.modelCaller = async () => ({
+      reply: "Your plan updated successfully — review the next steps.",
+      citations: [],
+      toolCalls: [
+        {
+          name: "update_experiment",
+          args: {
+            experiment_id: "55555555-5555-4555-8555-555555555555",
+            patch: { status: "running" },
+          },
+        },
+      ],
+      usage: [{ totalTokenCount: 10 }],
+      dispatched: true,
+    });
+    const res = await handleAssistantPost(ctx, {
+      client_message_id: MSG_NEW,
+      message: "mark the experiment running",
+    });
+    const events = (await readSse(res)).map((e) => JSON.parse(e));
+    const tokens = events
+      .filter((e) => e.type === "token")
+      .map((e) => e.text)
+      .join("");
+    expect(tokens).not.toMatch(/plan updated/i);
+    expect(tokens).toMatch(/wasn't actually applied|لم يتم/);
+    // The needs-confirm proposal card still emits — but it is not success.
+    expect(
+      events.some((e) => e.type === "tool" && e.tool === "update_experiment" && e.needs_confirm === true)
+    ).toBe(true);
+  });
+
+  it("plan-claim guard passes create-success wording (experiment created this turn)", async () => {
+    const { ctx } = makeCtx();
+    ctx.modelCaller = async () => ({
+      reply: "Done — experiment created and ready for review.",
+      citations: [],
+      toolCalls: [
+        {
+          name: "create_experiment",
+          args: {
+            startup_id: "66666666-6666-4666-8666-666666666666",
+            type: "interview",
+            design: { questions: ["q1"] },
+          },
+        },
+      ],
+      usage: [{ totalTokenCount: 10 }],
+      dispatched: true,
+    });
+    const res = await handleAssistantPost(ctx, {
+      client_message_id: MSG_NEW,
+      message: "create an interview experiment",
+    });
+    const events = (await readSse(res)).map((e) => JSON.parse(e));
+    const tokens = events
+      .filter((e) => e.type === "token")
+      .map((e) => e.text)
+      .join("");
+    expect(tokens).toContain("experiment created");
+    const tool = events.find((e) => e.type === "tool");
+    expect(tool).toMatchObject({ tool: "create_experiment" });
+  });
+
+  it("plan-claim guard passes post-confirm wording (update confirmed on an earlier turn)", async () => {
+    const { ctx, db } = makeCtx();
+    db.conversations.push({
+      id: CONV_A,
+      user_id: UID,
+      title: "t",
+      created_at: "2026-10-07T10:00:00.000Z",
+      updated_at: "2026-10-07T10:00:00.000Z",
+    });
+    // Confirm resolves the proposal row in place: content becomes the
+    // success summary (no PROPOSED_ACTION marker, no Action failed prefix).
+    db.messages.push({
+      id: "77777777-7777-4777-8777-777777777777",
+      conversation_id: CONV_A,
+      client_message_id: "88888888-8888-4888-8888-888888888888",
+      role: "tool",
+      content: "Experiment updated (55555555-5555-4555-8555-555555555555)",
+      tool_name: "update_experiment",
+      tool_args: {},
+    });
+    ctx.modelCaller = async () => ({
+      reply: "Your plan updated successfully — the new design is live.",
+      citations: [],
+      toolCalls: [],
+      usage: [{ totalTokenCount: 10 }],
+      dispatched: true,
+    });
+    const res = await handleAssistantPost(ctx, {
+      conversation_id: CONV_A,
+      client_message_id: MSG_NEW,
+      message: "did the update go through?",
+    });
+    const events = (await readSse(res)).map((e) => JSON.parse(e));
+    const tokens = events
+      .filter((e) => e.type === "token")
+      .map((e) => e.text)
+      .join("");
+    expect(tokens).toContain("plan updated");
+  });
+
   it("prefs PUT without active_conversation_id preserves the pinned thread", async () => {
     const { ctx, db } = makeCtx({
       prefs: [{ user_id: UID, float_enabled: false, active_conversation_id: CONV_A }],
