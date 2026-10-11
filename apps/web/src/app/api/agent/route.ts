@@ -61,6 +61,8 @@ import type { CostKind } from "@/lib/cost";
 import { searchLeads } from "@/lib/apollo";
 import { searchSnovLeads } from "@/lib/snov";
 import type { ApolloLead } from "@/lib/apollo";
+import { isRegionalLead, extractGeoHint } from "@/lib/regional";
+import { extractProductUrls, appendUrlsToOneLiner } from "@/lib/product-urls";
 import { resolveEffectiveWorkspaceId } from "@/lib/agent-workspace";
 import { withTimeout, resolveTimeoutMs } from "@/lib/timeout";
 import { getGeminiKeys, getGroqKeys, isQuotaError } from "@/lib/provider-keys";
@@ -935,7 +937,12 @@ instead of inventing. If nothing is ambiguous, return an empty list.`;
     workspace_id: opts?.workspace_id ?? "",
     owner_id: opts?.owner_id ?? "",
     name: (parsed.name as string) || "Untitled Startup",
-    one_liner: (parsed.one_liner as string) || idea.slice(0, 80),
+    // Task 5 DELTA-4: preserve product URLs end-to-end with no migration —
+    // the raw idea's URLs ride inside the existing one_liner as a ` 🔗 url`
+    // suffix (≤500 chars, URL never split). Downstream prompts already carry
+    // one_liner via sanitizeStartupField (URL-preserving), so no prompt
+    // changes are needed here.
+    one_liner: appendUrlsToOneLiner((parsed.one_liner as string) || idea.slice(0, 80), extractProductUrls(idea)),
     domain: (parsed.domain as string) || "general",
     target_customer: parsed.target_customer as string | undefined,
     // Intake projects start track-less (general template): anything the model
@@ -954,7 +961,7 @@ instead of inventing. If nothing is ambiguous, return an empty list.`;
     .map((q) => q.trim().slice(0, 300))
     .slice(0, MAX_INTAKE_QUESTIONS);
 
-  trace.push(makeTrace("skill:startup-intake", "skill_end", { startup, questions }, { latency_ms: latency }));
+  trace.push(makeTrace("skill:startup-intake", "skill_end", { startup, questions, product_urls: extractProductUrls(idea) }, { latency_ms: latency }));
   return { startup, questions };
 }
 
@@ -1157,10 +1164,12 @@ async function runMarketResearchSkill(
 
   const criticalAssumption = assumptions.find((a) => a.risk_level === "critical") ?? assumptions[0];
   const icpHint = icpSummary ? ` ${truncateField(icpSummary, 120)}` : "";
+  const geoHint = extractGeoHint(`${startup.domain} ${startup.one_liner} ${startup.target_customer ?? ""} ${icpSummary}`);
+  const geoSuffix = geoHint ? ` ${geoHint}` : "";
   const queries = [
-    `${truncateField(sanitizeStartupField(startup.domain), 100)} market size and growth rate 2024 2025${icpHint} TAM SAM SOM`,
-    `${truncateField(sanitizeStartupField(startup.one_liner), 100)} competitors pricing${icpHint}`,
-    `${truncateField(criticalAssumption?.statement ?? "", 100)} evidence data`,
+    `${truncateField(sanitizeStartupField(startup.domain), 100)} market size and growth rate 2024 2025${icpHint}${geoSuffix} TAM SAM SOM`,
+    `${truncateField(sanitizeStartupField(startup.one_liner), 100)} competitors pricing${icpHint}${geoSuffix}`,
+    `${truncateField(criticalAssumption?.statement ?? "", 100)} evidence data${geoSuffix}`,
   ].filter(Boolean);
 
   const allResults: Evidence[] = [];
@@ -1246,12 +1255,21 @@ async function runMarketResearchSkill(
   // Numbers must cite tool-returned URLs; ungrounded numbers are dropped.
   let marketSizing: MarketNumbers | null = null;
   try {
+    // Task 4 DELTA-3: optional bottom-up formula fields (read-only display,
+    // fail-soft when absent). Each market keeps its own source key.
+    const sizedProps = (sourceKey: string) => ({
+      value: { type: SchemaType.STRING },
+      [sourceKey]: { type: SchemaType.STRING },
+      acv_estimate: { type: SchemaType.STRING },
+      reachable_units: { type: SchemaType.STRING },
+      calculation_method: { type: SchemaType.STRING },
+    });
     const synthSchema = {
       type: SchemaType.OBJECT,
       properties: {
-        tam: { type: SchemaType.OBJECT, properties: { value: { type: SchemaType.STRING }, source_url: { type: SchemaType.STRING } } },
-        sam: { type: SchemaType.OBJECT, properties: { value: { type: SchemaType.STRING }, source_note: { type: SchemaType.STRING } } },
-        som: { type: SchemaType.OBJECT, properties: { value: { type: SchemaType.STRING }, basis: { type: SchemaType.STRING } } },
+        tam: { type: SchemaType.OBJECT, properties: sizedProps("source_url") },
+        sam: { type: SchemaType.OBJECT, properties: sizedProps("source_note") },
+        som: { type: SchemaType.OBJECT, properties: sizedProps("basis") },
         competitors: { type: SchemaType.ARRAY, items: { type: SchemaType.STRING } },
       },
       required: ["tam", "sam", "som", "competitors"],
@@ -1260,7 +1278,7 @@ async function runMarketResearchSkill(
 ICP: ${toUntrusted(icpSummary || "not specified")}
 RESULTS:
 ${toUntrusted(allResults.slice(0, 12).map((r) => `- [${r.source_type}] ${r.claim}${r.source_url ? ` (${r.source_url})` : ""}`).join("\n"))}
-Rules: anchor on SOM, never present TAM as the relevant market; drop any number without a cited URL.`;
+Rules: anchor on SOM, never present TAM as the relevant market; prefer MENA/segment URLs; drop any number without a cited URL; label remainder insufficient evidence. Include acv_estimate, reachable_units, calculation_method per market-research playbook §4 (e.g. 50,000 creators in MENA × $240/yr = $12M SAM). Label preliminary when URLs are absent.`;
     const synthText = await callAIWithFallback({
       prompt: composePrompt(synthPrompt, ""),
       systemPrompt: "You are the market-sizing synthesizer for a Validation Copilot. Respond ONLY with valid JSON.",
@@ -1308,7 +1326,7 @@ async function runLeadFinderSkill(
   startup: Startup,
   trace: TraceEvent[],
   icpSummary: string = ""
-): Promise<{ leads: ApolloLead[]; error?: string; provider: string; total: number }> {
+): Promise<{ leads: ApolloLead[]; error?: string; provider: string; total: number; disabled?: boolean; disabledReason?: string }> {
   const t0 = Date.now();
   trace.push(
     makeTrace("skill:lead-finder", "tool_call", {
@@ -1344,13 +1362,29 @@ async function runLeadFinderSkill(
       limit: 10,
     });
     if (!snov.error && snov.leads.length > 0) {
+      const regional = snov.leads.filter((l) => isRegionalLead(l, icpSummary));
       const latency = Date.now() - t0;
+      if (regional.length === 0) {
+        trace.push(
+          makeTrace(
+            "skill:lead-finder",
+            "tool_result",
+            {
+              leads_disabled: true,
+              reason: "no_regional_match",
+              provider: snov.provider,
+            },
+            { latency_ms: latency }
+          )
+        );
+        return { leads: [], provider: snov.provider, total: snov.total, disabled: true, disabledReason: "no_regional_match" };
+      }
       trace.push(
         makeTrace(
           "skill:lead-finder",
           "tool_result",
           {
-            leads_found: snov.leads.length,
+            leads_found: regional.length,
             total_available: snov.total,
             provider: snov.provider,
             fallback_from: result.provider,
@@ -1358,7 +1392,7 @@ async function runLeadFinderSkill(
           { latency_ms: latency }
         )
       );
-      return { leads: snov.leads, provider: snov.provider, total: snov.total };
+      return { leads: regional, provider: snov.provider, total: snov.total };
     }
     trace.push(
       makeTrace("skill:lead-finder", "error", {
@@ -1366,19 +1400,15 @@ async function runLeadFinderSkill(
         provider: snov.provider,
       })
     );
-    return { leads: [], error: snov.error ?? result.error, provider: snov.provider, total: snov.total };
+    return { leads: [], error: snov.error ?? result.error, provider: snov.provider, total: snov.total, disabled: true, disabledReason: snov.error ?? result.error };
   }
 
   const latency = Date.now() - t0;
 
-  if (result.error) {
-    trace.push(
-      makeTrace("skill:lead-finder", "error", {
-        error: result.error,
-        provider: result.provider,
-      })
-    );
-    return { leads: [], error: result.error, provider: result.provider, total: result.total };
+  const regional = (result.leads ?? []).filter((l) => isRegionalLead(l, icpSummary));
+  if (regional.length === 0) {
+    trace.push(makeTrace("skill:lead-finder", "tool_result", { leads_disabled: true, reason: result.error ?? "no_regional_match", provider: result.provider }));
+    return { leads: [], error: result.error, provider: result.provider, total: result.total, disabled: true, disabledReason: result.error ?? "no_regional_match" };
   }
 
   trace.push(
@@ -1386,7 +1416,7 @@ async function runLeadFinderSkill(
       "skill:lead-finder",
       "tool_result",
       {
-        leads_found: result.leads.length,
+        leads_found: regional.length,
         total_available: result.total,
         provider: result.provider,
       },
@@ -1394,7 +1424,7 @@ async function runLeadFinderSkill(
     )
   );
 
-  return { leads: result.leads, provider: result.provider, total: result.total };
+  return { leads: regional, provider: result.provider, total: result.total };
 }
 
 // ── Experiment Designer (skill: experiment-designer + survey-designer) ─────────
@@ -2645,6 +2675,7 @@ export async function POST(req: NextRequest) {
       await send({
         type: "leads",
         leads,
+        disabled: leadResult.disabled ?? false,
         message: leads.length > 0
           ? `Found ${leads.length} potential interviewees matching "${startup.target_customer || startup.domain}" — reach out to validate your assumptions with real people.`
           : (leadResult.error ?? "No matching interviewees found for this target customer."),

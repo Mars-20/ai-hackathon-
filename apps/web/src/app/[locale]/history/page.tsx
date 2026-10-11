@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { withLocale, type AppLocale } from "@/lib/i18n-path";
+import { ProductLinkChip } from "@/components/ProductLinkChip";
 import {
   Brain, Search, X, ChevronDown, ChevronLeft, ChevronRight,
   ArrowRight, Calendar, BarChart2, FlaskConical, Target, Clock,
@@ -570,6 +571,7 @@ export default function HistoryPage() {
                       <div className="flex-1 min-w-0">
                         <div className="font-bold text-slate-200 truncate">{record.name}</div>
                         <p className="text-xs text-slate-400 mt-0.5 line-clamp-2">{record.one_liner}</p>
+                        <ProductLinkChip text={record.one_liner} />
                       </div>
                       <div className="flex items-center gap-2 flex-shrink-0">
                         <Link

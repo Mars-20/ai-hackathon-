@@ -37,6 +37,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { createSseParser } from "@/lib/sse-client";
 import { StageProgressSection } from "@/components/StageProgressSection";
+import { ProductLinkChip } from "@/components/ProductLinkChip";
 import type {
   Startup,
   Assumption,
@@ -453,11 +454,13 @@ function IcpProfileCard({ profile }: { profile: IcpProfile }) {
     { id: "workaround", value: profile.workaround },
     { id: "authority", value: profile.buying_authority },
   ];
-  const markets: { id: "tam" | "sam" | "som"; value: string; note?: string }[] = [
-    { id: "tam", value: profile.tam.value, note: profile.tam.source_url },
-    { id: "sam", value: profile.sam.value, note: profile.sam.source_note },
-    { id: "som", value: profile.som.value, note: profile.som.basis },
+  const markets: { id: "tam" | "sam" | "som"; value: string; note?: string; method?: string }[] = [
+    { id: "tam", value: profile.tam.value, note: profile.tam.source_url, method: profile.tam.calculation_method },
+    { id: "sam", value: profile.sam.value, note: profile.sam.source_note, method: profile.sam.calculation_method },
+    { id: "som", value: profile.som.value, note: profile.som.basis, method: profile.som.calculation_method },
   ];
+  // Fail-soft: no source and no formula anywhere → insufficient evidence.
+  const hasMarketGrounding = markets.some((m) => m.note || m.method);
   return (
     <div className="glass rounded-xl p-4 border border-white/5 animate-slide-up">
       <div className="flex items-center gap-2 mb-3 flex-wrap">
@@ -481,10 +484,14 @@ function IcpProfileCard({ profile }: { profile: IcpProfile }) {
           <div key={m.id} className="glass rounded-lg p-3">
             <div className="text-xs text-slate-500 mb-1">{tVal(`icp.${m.id}`)}</div>
             <div className="text-sm font-bold text-slate-100">{m.value}</div>
+            {m.method && <div className="text-xs text-slate-400 mt-1">{m.method}</div>}
             {m.note && <div className="text-xs text-slate-500 mt-1 truncate">{m.note}</div>}
           </div>
         ))}
       </div>
+      {!hasMarketGrounding && (
+        <p className="text-xs text-slate-500 mt-2">{tVal("icp.insufficientEvidence")}</p>
+      )}
     </div>
   );
 }
@@ -541,7 +548,7 @@ function InvestorScorecardCard({ scorecard }: { scorecard: InvestorScorecard }) 
   );
 }
 
-function DecisionMemoPanel({ decision }: { decision: Decision }) {
+function DecisionMemoPanel({ decision, market }: { decision: Decision; market?: IcpProfile | null }) {
   const tVal = useTranslations("validate");
   const tShared = useTranslations("shared");
   const verdictColor = getVerdictColor(decision.verdict);
@@ -551,6 +558,14 @@ function DecisionMemoPanel({ decision }: { decision: Decision }) {
     stop: "🛑",
     test_more: "🔬",
   };
+  // Fail-soft market footnote: preliminary badge + insufficient evidence
+  // when the profile carries no source URL and no bottom-up formula.
+  const marketSources = market
+    ? [market.tam.source_url, market.sam.source_note, market.som.basis,
+       market.tam.calculation_method, market.sam.calculation_method, market.som.calculation_method,
+       market.tam.acv_estimate, market.tam.reachable_units]
+    : [];
+  const hasMarketSource = marketSources.some((s) => typeof s === "string" && s.trim().length > 0);
 
   return (
     <div className="glass rounded-2xl p-6 border animate-slide-up" style={{ borderColor: `${verdictColor}40` }}>
@@ -605,6 +620,21 @@ function DecisionMemoPanel({ decision }: { decision: Decision }) {
             <p className="text-sm text-slate-200">{decision.next_experiment}</p>
           </div>
         )}
+
+        {market && (
+          <div className="p-3 glass rounded-xl">
+            <div className="flex items-center gap-2 flex-wrap">
+              {market.preliminary && (
+                <span className="badge text-xs text-yellow-400 bg-yellow-500/10 border border-yellow-500/30">
+                  {tVal("icp.preliminary")}
+                </span>
+              )}
+              {!hasMarketSource && (
+                <span className="text-xs text-slate-500">{tVal("icp.insufficientEvidence")}</span>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -647,10 +677,12 @@ function ValidateDashboard() {
   const [scorecard, setScorecard] = useState<InvestorScorecard | null>(null);
   const [trace, setTrace] = useState<TraceEvent[]>([]);
   const [error, setError] = useState<string | null>(null);
-  // Snapshot persistence notice: set when the server save fails and the
-  // snapshot is kept in this browser only, so the user is never left
-  // believing server history has it.
+  // Single persistence truth: the agent persists server-side before SSE
+  // `done`; the client only CONFIRMS via GET /api/history?startup_id=.
+  // persistNotice = null (confirmed) | "historyRetry" (confirm slow) |
+  // "honestLocalOnly" (anon, no server save). savedId drives the History link.
   const [persistNotice, setPersistNotice] = useState<string | null>(null);
+  const [savedId, setSavedId] = useState<string | null>(null);
   // Trial paywall (Task 7): locks the run composer when the loaded startup
   // is frozen or the account is consumed/paused. Reads stay untouched.
   const [paywallFrozen, setPaywallFrozen] = useState(false);
@@ -671,7 +703,7 @@ function ValidateDashboard() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(`/api/history?startup_id=${encodeURIComponent(startupIdParam)}`);
+        const res = await fetch(`/api/history?startup_id=${encodeURIComponent(startupIdParam)}`, { cache: "no-store" });
         if (!res.ok) throw new Error(`history ${res.status}`);
         const json = await res.json();
         const s = json.data;
@@ -750,42 +782,12 @@ function ValidateDashboard() {
     };
   }, [startup?.id, startupIdParam]);
 
-  const persistStartupSnapshot = useCallback(
-    async (snapshot: {
-      startup: Startup;
-      assumptions: Assumption[];
-      evidence: Evidence[];
-      experiment: Experiment | null;
-      decision: Decision | null;
-    }) => {
-      // Prefer server persistence; fall back to localStorage when the
-      // endpoint does not exist (e.g. 404) or the request fails — and say
-      // so, so a device-local snapshot is never mistaken for server history.
-      try {
-        const saveRes = await fetch("/api/startups/save", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ startup: snapshot.startup }),
-        });
-        if (!saveRes.ok) throw new Error(`save ${saveRes.status}`);
-        setPersistNotice(null);
-      } catch {
-        try {
-          localStorage.setItem(`startup:${snapshot.startup.id}`, JSON.stringify(snapshot));
-          setPersistNotice("offlineSnapshot");
-        } catch {
-          setPersistNotice("saveFailed");
-        }
-      }
-    },
-    []
-  );
-
   const runAgent = useCallback(async () => {
     if (!idea.trim() || isLoading) return;
     setIsLoading(true);
     setError(null);
     setPersistNotice(null);
+    setSavedId(null);
     setStartup(null);
     setQuestions([]);
     setAssumptions([]);
@@ -920,7 +922,8 @@ function ValidateDashboard() {
                 break;
               case "leads":
                 if (Array.isArray(data.leads)) setLeads(data.leads);
-                if (typeof data.message === "string") setLeadsMessage(data.message);
+                if ((data as { disabled?: boolean }).disabled) setLeadsMessage(tVal("leads.disabledBody"));
+                else if (typeof data.message === "string") setLeadsMessage(data.message);
                 if (data.trace) setTrace([...data.trace]);
                 break;
               case "icp_profile":
@@ -946,15 +949,26 @@ function ValidateDashboard() {
                 if (data.trace) setTrace(data.trace);
                 setStats(data.stats || {});
                 setPhase("done");
-                if (data.startup) {
-                  const snapshotStartup = data.startup;
-                  void persistStartupSnapshot({
-                    startup: snapshotStartup,
-                    assumptions: data.assumptions ?? [],
-                    evidence: data.evidence ?? [],
-                    experiment: data.experiment ?? null,
-                    decision: data.decision ?? null,
-                  });
+                if (data.startup?.id) {
+                  const sid = data.startup.id;
+                  if (!user_id) {
+                    // Anon: server persist is skipped — never show a fake
+                    // History link; stay honest about browser-only.
+                    setPersistNotice("honestLocalOnly");
+                  } else {
+                    (async () => {
+                      for (let attempt = 0; attempt < 2; attempt++) {
+                        try {
+                          const h = await fetch(`/api/history?startup_id=${encodeURIComponent(sid)}`, { cache: "no-store" });
+                          if (h.ok) { setPersistNotice(null); setSavedId(sid); return; }
+                        } catch (err) {
+                          console.warn("[validate] history confirm failed (attempt %d):", attempt + 1, err);
+                        }
+                        if (attempt < 1) await new Promise((r) => setTimeout(r, 800));
+                      }
+                      setPersistNotice("historyRetry");
+                    })();
+                  }
                 }
                 break;
               case "error":
@@ -980,7 +994,11 @@ function ValidateDashboard() {
     } finally {
       setIsLoading(false);
     }
-  }, [idea, uploadedData, isLoading, persistStartupSnapshot, tVal, tShared]);
+  // NOTE (fix round 1): user_id is resolved fresh via getSession() on every
+  // run INSIDE this callback, so anon classification (!user_id) can never go
+  // stale from a closed-over value — it is intentionally NOT a dep. All
+  // closed-over inputs (idea, uploadedData, isLoading, tVal, tShared) are deps.
+  }, [idea, uploadedData, isLoading, tVal, tShared]);
 
   const handleStop = () => {
     abortRef.current?.abort();
@@ -1241,13 +1259,31 @@ function ValidateDashboard() {
                 </div>
               )}
 
-              {/* Local-only snapshot notice (server save failed) */}
+              {/* Saved banner (history-confirmed) + honest retry/local-only notices */}
+              {savedId && !persistNotice && (
+                <div className="glass rounded-xl p-4 border border-green-500/30 flex items-start gap-3">
+                  <CheckCircle2 className="w-5 h-5 text-green-400 shrink-0 mt-0.5" />
+                  <div className="text-sm text-slate-200">
+                    <Link
+                      href={withLocale(`/history?startup_id=${savedId}`, locale)}
+                      className="text-brand-400 hover:underline"
+                    >
+                      {tVal("results.savedOk")}
+                    </Link>
+                  </div>
+                </div>
+              )}
               {persistNotice && (
+                // Generic fallback: any non-anon notice (incl. dead keys
+                // offlineSnapshot/saveFailed, kept only for i18n parity) shows
+                // the retry title and no body — the raw notice value is never rendered.
                 <div className="glass rounded-xl p-4 border border-amber-500/30 flex items-start gap-3">
                   <XCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
                   <div>
-                    <div className="text-sm font-semibold text-amber-400 mb-1">{tVal("results.browserOnly")}</div>
-                    <div className="text-sm text-slate-300">{persistNotice ? tVal(`serverErrors.${persistNotice}`) : null}</div>
+                    <div className="text-sm font-semibold text-amber-400 mb-1">{persistNotice === "honestLocalOnly" ? tVal("results.browserOnly") : tVal("serverErrors.historyRetry")}</div>
+                    {persistNotice === "honestLocalOnly" && (
+                      <div className="text-sm text-slate-300">{tVal("serverErrors.honestLocalOnly")}</div>
+                    )}
                   </div>
                 </div>
               )}
@@ -1276,6 +1312,7 @@ function ValidateDashboard() {
                       <div className="flex-1 min-w-0">
                         <h2 className="text-xl font-bold text-slate-100 mb-1">{startup.name}</h2>
                         <p className="text-slate-300 text-sm mb-3">{startup.one_liner}</p>
+                        <ProductLinkChip text={startup.one_liner} className="inline-flex items-center gap-1 text-xs text-brand-400 hover:underline mb-3" />
                         <div className="flex flex-wrap gap-2">
                           <span className="text-xs glass px-2.5 py-1 rounded-full text-slate-300">
                             📍 {startup.domain}
@@ -1476,7 +1513,7 @@ function ValidateDashboard() {
                       </Link>
                     )}
                   </div>
-                  <DecisionMemoPanel decision={decision} />
+                  <DecisionMemoPanel decision={decision} market={icpProfile} />
                 </section>
               )}
 

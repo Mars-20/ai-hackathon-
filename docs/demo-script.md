@@ -20,6 +20,8 @@
 
 **Fail-safe video link:** `TODO-human: paste link after recording (one full golden-path run).`
 
+**3-min cut:** `docs/demo-3min-taalam.md` (timed script + demo seed + differentiation order; video slot above still human-pasted).
+
 ---
 
 ## Beat 1 — Open with the founder's real problem (~1 min)

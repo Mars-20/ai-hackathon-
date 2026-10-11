@@ -32,6 +32,7 @@ import LanguageSwitcher from "@/components/LanguageSwitcher";
 import type { AppLocale } from "@/lib/i18n-path";
 import { getVerdictColor, STRENGTH_COLOR } from "@/lib/utils";
 import { PrintButton } from "./PrintButton";
+import { ProductLinkChip } from "@/components/ProductLinkChip";
 import type {
   ReportAssumption,
   ReportDecision,
@@ -149,6 +150,7 @@ export async function ReportHeaderSection({
       {startup.one_liner && (
         <p className="text-slate-400 text-sm mb-4">{startup.one_liner}</p>
       )}
+      <ProductLinkChip text={startup.one_liner} className="inline-flex items-center gap-1 text-xs text-brand-400 hover:underline mb-4" />
       <div className="flex flex-wrap items-center gap-2 text-xs">
         {startup.domain && (
           <span className="px-2 py-0.5 rounded-full border border-white/5 text-slate-400">

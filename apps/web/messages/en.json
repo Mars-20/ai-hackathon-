@@ -438,6 +438,7 @@
     "icp": {
       "authority": "Buying authority",
       "context": "Context",
+      "insufficientEvidence": "Insufficient evidence — preliminary estimate (pre-research).",
       "pain": "Pain",
       "preliminary": "preliminary — pre-research",
       "role": "Role",
@@ -461,6 +462,8 @@
       "topGaps": "Top gaps"
     },
     "leads": {
+      "disabledBody": "No regional match for this run — disabled honestly. See trace.",
+      "disabledTitle": "Lead finder disabled",
       "notice": "Research-only shortlist for your own manual outreach — Apollo data is third-party and never auto-contacted."
     },
     "paywall": {
@@ -483,7 +486,7 @@
       "agentError": "Agent Error",
       "apiKeyHint": "Make sure GEMINI_API_KEY is set in your .env.local file.",
       "assumptionMap": "Assumption Map ({count})",
-      "browserOnly": "Saved in this browser only",
+      "browserOnly": "Shown here only — not in History",
       "clarifying": "Clarifying questions",
       "evidenceCount": "{count} evidence items collected",
       "experimentTitle": "Validation Experiment",
@@ -495,12 +498,15 @@
       "moreItems": "+{count} more evidence items",
       "primarySub": "From real respondents",
       "primaryTitle": "Primary Evidence — {count} items",
+      "savedOk": "Saved to History ✓",
       "scoreTitle": "Investor Readiness",
       "secondaryOnly": "Secondary only — not sufficient for Go verdict",
       "toolsUsed": "{count} tool calls used",
       "verifierApproved": "✓ Approved"
     },
     "serverErrors": {
+      "historyRetry": "Run finished but History confirm is slow — retry in a few seconds.",
+      "honestLocalOnly": "You're not signed in — this result won't appear in History. Sign in to save your runs.",
       "offlineSnapshot": "Couldn't reach the server — this snapshot is kept in this browser only and won't appear in History on other devices.",
       "requestFailed": "Request failed ({status})",
       "retryIn": "Retry in {seconds}s.",
