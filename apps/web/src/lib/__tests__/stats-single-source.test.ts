@@ -11,6 +11,11 @@ describe("stats single source", () => {
     "seanEllisScore",
     "responseRate",
     "confidenceInterval",
+    "multiply",
+    "subtract",
+    "divide",
+    "growth_pct",
+    "cagr",
   ] as const) {
     test(`${fn} is the canonical implementation`, () => {
       expect(utils[fn]).toBe(canonical[fn]);

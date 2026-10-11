@@ -13,6 +13,11 @@ export {
   seanEllisScore,
   responseRate,
   confidenceInterval,
+  multiply,
+  subtract,
+  divide,
+  growth_pct,
+  cagr,
 } from "../../../../packages/tools/stats.ts";
 
 // ─────────────────────────────────────────────────────────────────────────────

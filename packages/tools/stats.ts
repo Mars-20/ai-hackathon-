@@ -77,3 +77,31 @@ export function confidenceInterval(
     center: +((center * 100).toFixed(1)),
   };
 }
+
+export type StatOpResult = number | { insufficient: true };
+
+export function multiply(a: number, b: number): StatOpResult {
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return { insufficient: true };
+  return a * b;
+}
+
+export function subtract(a: number, b: number): StatOpResult {
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return { insufficient: true };
+  return a - b;
+}
+
+export function divide(a: number, b: number): StatOpResult {
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b === 0) return { insufficient: true };
+  return a / b;
+}
+
+export function growth_pct(from: number, to: number): StatOpResult {
+  if (!Number.isFinite(from) || !Number.isFinite(to) || from === 0) return { insufficient: true };
+  return ((to - from) / from) * 100;
+}
+
+export function cagr(from_value: number, to_value: number, years: number): StatOpResult {
+  if (!Number.isFinite(from_value) || !Number.isFinite(to_value) || !Number.isFinite(years)) return { insufficient: true };
+  if (from_value === 0 || years <= 0) return { insufficient: true };
+  return (Math.pow(to_value / from_value, 1 / years) - 1) * 100;
+}
