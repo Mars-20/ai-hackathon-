@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { FlaskConical, ArrowRight, Brain, BookmarkPlus, AlertTriangle, RotateCcw, Check, Undo2, LayoutGrid, Download, CheckCircle2, Clock, Ban, Loader2 } from "lucide-react";
 import { stripLocale, withLocale } from "@/lib/i18n-path";
-import { UNDONE_SUFFIX, shapeToolCard, deterministicTableOf, DETERMINISTIC_TABLE_ROW_CAP } from "@/lib/assistant/cards";
+import { UNDONE_SUFFIX, shapePersistedToolCard, deterministicTableOf, DETERMINISTIC_TABLE_ROW_CAP } from "@/lib/assistant/cards";
 import type { DeterministicPayload } from "@/lib/assistant/cards";
 import type { ToolCard } from "@/lib/assistant/types";
 
@@ -44,12 +44,17 @@ type CardAction = "retry" | "confirm" | "undo";
 export function toolCardFromRow(
   toolName: string | null,
   content: string,
-  messageId?: string
+  messageId?: string,
+  // Persisted `tool_args` cell (Task 6a I1): rows written after the carrier
+  // land here pack the server-computed payload under the reserved key, so
+  // history reload recovers the table/code block instead of summary-only.
+  // Legacy rows (plain args, null) yield no payload — same output as before.
+  toolArgs?: unknown
 ): ToolCard | null {
   if (!toolName) return null;
-  // shapeToolCard is client-safe (marker constants only); it strips the
-  // PROPOSED_ACTION:/undone markers into needsConfirm/undone flags.
-  const shaped = shapeToolCard(toolName, content, messageId ? { messageId } : undefined);
+  // shapePersistedToolCard is client-safe (pure): same markers as the live
+  // path plus the I1 carrier recovered from the persisted tool_args cell.
+  const shaped = shapePersistedToolCard(toolName, content, messageId, toolArgs);
   return {
     tool: shaped.tool,
     result_summary: shaped.result_summary,
