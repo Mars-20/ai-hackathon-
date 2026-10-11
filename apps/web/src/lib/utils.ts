@@ -374,7 +374,7 @@ export function applyVerifierGate(
 
 export const BUDGET = {
   MAX_COST_USD: 0.5,
-  MAX_TOOL_CALLS: 15,
+  MAX_TOOL_CALLS: 20,
   HARD_TIMEOUT_MS: 90_000,
 };
 

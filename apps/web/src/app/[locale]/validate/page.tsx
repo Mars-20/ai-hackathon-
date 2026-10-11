@@ -1063,7 +1063,7 @@ function ValidateDashboard() {
             )}
             {stats.tool_calls !== undefined && (
               <div className="hidden sm:block text-xs text-slate-500 px-2 py-1 glass rounded-lg">
-                {tVal("header.callsUsed", { used: stats.tool_calls, max: 15 })}
+                {tVal("header.callsUsed", { used: stats.tool_calls, max: 20 })}
               </div>
             )}
           </div>
