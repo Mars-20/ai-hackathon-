@@ -19,6 +19,7 @@ import {
 import type { EntitlementStatus } from "@/lib/entitlements";
 import type { MemoryRow } from "@/lib/companion/ranker";
 import { MEMORY_COPY } from "@/lib/companion/copy";
+import { escapeHtml, quoteVerbatim } from "@/lib/companion/escape";
 
 const UID = "11111111-1111-4111-8111-111111111111";
 const RID = (n: string): string => `00000000-0000-4000-8000-0000000000${n}`;
@@ -750,8 +751,24 @@ describe("auth → validation → rate order + entitlement matrix", () => {
   });
 });
 
-describe("route wiring", () => {
-  const root = path.join(__dirname, "..", "companion");
+describe("task-6c grounding/quote rules (RED)", () => {
+  it("tool result with a > b && c < d renders escaped (&gt;/&lt;/&amp;, raw absent)", () => {
+    const out = escapeHtml("a > b && c < d");
+    expect(out).toContain("&gt;");
+    expect(out).toContain("&lt;");
+    expect(out).toContain("&amp;");
+    expect(out).not.toContain("a > b");
+  });
+
+  it("quote path returns VERBATIM span (no truncation mid-quote)", () => {
+    const longQuote = `"${"quoted evidence span with > and & characters ".repeat(40)}"`;
+    const out = quoteVerbatim(longQuote);
+    expect(out).toBe(longQuote);
+    expect(out.length).toBeGreaterThan(500);
+  });
+});
+
+describe("route wiring", () => {  const root = path.join(__dirname, "..", "companion");
   it("all three route files gate via user-JWT auth + mem: rate buckets", () => {
     for (const f of ["memory/route.ts", "memory/[id]/route.ts", "profile/toggle/route.ts"]) {
       const src = fs.readFileSync(path.join(root, f), "utf8");

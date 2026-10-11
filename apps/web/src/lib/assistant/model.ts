@@ -75,15 +75,20 @@ export interface CitedRow {
   value?: string;
   label?: string;
   source_url?: string;
+  // Task 6c Step-4: grounding_status rides the adapter — dropping it
+  // degrades unverified rows to `undefined`, which the URL-support check
+  // treats as grounded.
+  grounding_status?: string | null;
 }
 
 /** Adapter: heterogeneous grounded rows → the critic's {claim, source_url} shape. */
 export function adaptCitedRows(
   rows: CitedRow[]
-): Array<{ claim?: string; source_url?: string }> {
+): Array<{ claim?: string; source_url?: string; grounding_status?: string | null }> {
   return rows.map((r) => ({
     claim: r.claim ?? r.title ?? r.value ?? r.label ?? "",
     source_url: r.source_url,
+    grounding_status: r.grounding_status ?? null,
   }));
 }
 
@@ -99,13 +104,16 @@ export interface CriticVerdict {
  * owned-row path so invented figures sharing a memory token stay blocked. */
 export function criticScan(
   draft: string,
-  adapted: Array<{ claim?: string; source_url?: string }>
+  adapted: Array<{ claim?: string; source_url?: string; grounding_status?: string | null }>
 ): CriticVerdict {
   const isHttp = (u: unknown): u is string =>
     typeof u === "string" && /^https?:\/\//i.test(u);
   const urlOnly = adapted.map((e) => ({
     claim: e.claim,
     source_url: isHttp(e.source_url) ? (e.source_url as string) : undefined,
+    // Task 6c Step-4: carry grounding_status into the URL-support check so
+    // unverified rows cannot back claims.
+    grounding_status: e.grounding_status ?? null,
   }));
   const ownedRows = adapted.map((e) => ({ claim: e.claim }));
   const unsupported = findUnsupportedFactualClaims(draft, urlOnly).filter(

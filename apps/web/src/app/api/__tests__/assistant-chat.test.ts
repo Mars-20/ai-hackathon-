@@ -626,6 +626,59 @@ describe("assistant-chat handlers", () => {
     expect(tool.result_summary).toContain("mem-9");
   });
 
+  it("task-6c: tool result with a > b && c < d is HTML-escaped on the SSE wire (persisted row stays raw)", async () => {
+    const { ctx, db } = makeCtx();
+    ctx.modelCaller = async () => ({
+      reply: "Here is your portfolio.",
+      citations: [],
+      toolCalls: [{ name: "get_portfolio_summary", args: {} }],
+      usage: [{ totalTokenCount: 10 }],
+      dispatched: true,
+    });
+    ctx.tools!.getPortfolioSummary = async () => ({
+      summary: "revenue a > b && c < d this quarter",
+    });
+    const res = await handleAssistantPost(ctx, {
+      client_message_id: MSG_NEW,
+      message: "summarize my portfolio",
+    });
+    expect(res.status).toBe(200);
+    const events = (await readSse(res)).map((e) => JSON.parse(e));
+    const tool = events.find((e) => e.type === "tool");
+    expect(tool.result_summary).toContain("&gt;");
+    expect(tool.result_summary).toContain("&lt;");
+    expect(tool.result_summary).toContain("&amp;");
+    expect(tool.result_summary).not.toContain("a > b");
+    // Wire-only: the persisted row keeps the raw summary.
+    const persisted = db.messages.find((m) => m.role === "tool");
+    expect(String(persisted?.content ?? "")).toContain("a > b");
+  });
+
+  it("task-6c: unverified grounding_status cannot back a factual claim (adaptCitedRows preserves it)", async () => {
+    const { adaptCitedRows } = await import("@/lib/assistant/model");
+    const { claimHasUrlSupport, findUnsupportedFactualClaims } = await import("@/lib/utils");
+    const adapted = adaptCitedRows([
+      { claim: "revenue grew 40% this quarter", source_url: "https://example.com/report", grounding_status: "unverified" },
+    ]);
+    // Step-4 propagation: the value survives the adapter (pre-6c it was dropped → undefined → treated as grounded).
+    expect(adapted[0].grounding_status).toBe("unverified");
+    expect(
+      claimHasUrlSupport("Revenue grew 40% this quarter.", adapted)
+    ).toBe(false);
+    expect(
+      findUnsupportedFactualClaims("Revenue grew 40% this quarter.", adapted)
+    ).toHaveLength(1);
+    // Grounded rows still back the same claim; NULL stays legacy-grounded.
+    const grounded = adaptCitedRows([
+      { claim: "revenue grew 40% this quarter", source_url: "https://example.com/report", grounding_status: "grounded" },
+    ]);
+    expect(claimHasUrlSupport("Revenue grew 40% this quarter.", grounded)).toBe(true);
+    const legacy = adaptCitedRows([
+      { claim: "revenue grew 40% this quarter", source_url: "https://example.com/report", grounding_status: null },
+    ]);
+    expect(claimHasUrlSupport("Revenue grew 40% this quarter.", legacy)).toBe(true);
+  });
+
   it("hallucinated save claim without save_memory tool is rewritten (live gap 2026-10-10)", async () => {
     const { ctx } = makeCtx();
     ctx.modelCaller = async () => ({

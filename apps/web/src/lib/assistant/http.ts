@@ -68,6 +68,11 @@ import {
 } from "../../../../../packages/tools/reporting.ts";
 import { getPortfolioStatus } from "../../../../../packages/tools/analysis.ts";
 import type { GuardDb, GuardQuery } from "../../../../../packages/tools/tool-guard.ts";
+// Task 6c Step-3: single composition point for user-content→prompt
+// insertions (sanitize → 500-char cap → <untrusted> boundary).
+import { toUntrustedField } from "../../../../../packages/tools/tool-guard.ts";
+// Task 6c Step-1: HTML-escape tool-result text on the SSE wire.
+import { escapeHtml } from "@/lib/companion/escape";
 
 const UUID = z.string().uuid();
 const MESSAGE_MAX = 4000;
@@ -369,10 +374,13 @@ interface ConvRow {
   title: string;
 }
 
-/** Owned evidence rows for the critic (claim + source_url, capped). */
+/** Owned evidence rows for the critic (claim + source_url + grounding_status,
+ * capped). Task 6c Step-4: grounding_status MUST ride along — without it an
+ * unverified row arrives as `undefined` and claimHasUrlSupport treats it as
+ * grounded. No new column (migration 20261009_add_evidence_grounding_status). */
 async function ownedEvidenceRows(
   ctx: AssistantHttpContext
-): Promise<Array<{ claim: string; source_url: string }>> {
+): Promise<Array<{ claim: string; source_url: string; grounding_status?: string | null }>> {
   try {
     const { data: owned } = (await ctx.db
       .from("startups")
@@ -383,14 +391,14 @@ async function ownedEvidenceRows(
     if (ids.length === 0) return [];
     const { data: rows } = (await ctx.db
       .from("evidence")
-      .select("claim,source_url")
+      .select("claim,source_url,grounding_status")
       .in("startup_id", ids)
       .limit(100)) as unknown as {
-      data: Array<{ claim: string; source_url: string | null }> | null;
+      data: Array<{ claim: string; source_url: string | null; grounding_status?: string | null }> | null;
     };
     return (rows ?? [])
       .filter((r) => typeof r.claim === "string" && typeof r.source_url === "string" && r.source_url.length > 0)
-      .map((r) => ({ claim: r.claim, source_url: r.source_url as string }));
+      .map((r) => ({ claim: r.claim, source_url: r.source_url as string, grounding_status: r.grounding_status ?? null }));
   } catch {
     return [];
   }
@@ -1036,9 +1044,12 @@ export async function handleAssistantPost(
   void isNew;
 
   // 6. grounding: compiled memory context + owned startups + last turns.
+  // Task 6c Step-3: every user-content→prompt insertion below goes through
+  // toUntrustedField (sanitize → 500-char per-field cap → <untrusted>
+  // boundary). Persistence keeps the un-tagged safeMessage (wire-only tags).
   const grounding = ctx.grounding ?? (await defaultGrounding(ctx.userId, ctx.db));
   const tools = ctx.tools ?? defaultTools(ctx.db, ctx.admin);
-  const compiled = await grounding.compiled(ctx.userId, message).catch(() => "");
+  const compiledRaw = await grounding.compiled(ctx.userId, message).catch(() => "");
   const startups = await grounding.startups(ctx.userId).catch(() => []);
   const { data: historyRows } = (await ctx.db
     .from("assistant_messages")
@@ -1059,19 +1070,31 @@ export async function handleAssistantPost(
       );
       const pos = stagePosition(order, s.stage ?? "idea");
       const position = pos >= 0 ? ` stage ${pos + 1}/${order.length}` : "";
-      return `- ${s.name} (${s.stage ?? "idea"}${position}): ${s.one_liner ?? ""} [startup:${s.id}]`;
+      // Per-row wrap (not whole-block): one huge field must not crowd out
+      // the rest of the prompt, and citation markers survive per row.
+      return toUntrustedField(
+        redactPii(`- ${s.name} (${s.stage ?? "idea"}${position}): ${s.one_liner ?? ""} [startup:${s.id}]`)
+      );
     })
     .join("\n");
+  // Compiled memory is user-controlled text (approved values) → same wrap.
+  const compiled = toUntrustedField(redactPii(compiledRaw));
   const context = `Startups:\n${startupBrief}\n\nMemory:\n${compiled}`;
+  // Prompt copy of the user message (persistence above keeps safeMessage).
+  const promptMessage = toUntrustedField(redactPii(message));
+  const promptHistory = history.map((h) => ({
+    role: h.role,
+    content: toUntrustedField(redactPii(h.content)),
+  }));
 
   // 7. model call; total pre-dispatch outage → refund + SSE error.
   let turn;
   try {
     turn = await modelCaller({
       systemPrompt: systemPrompt(effectiveLocale),
-      context: `${context}\n\nUser message (untrusted): ${safeMessage}`,
-      history,
-      message: safeMessage,
+      context: `${context}\n\nUser message (untrusted): ${promptMessage}`,
+      history: promptHistory,
+      message: promptMessage,
     });
   } catch (err) {
     if (err instanceof AssistantOutageError) {
@@ -1220,7 +1243,9 @@ export async function handleAssistantPost(
         type: "tool",
         tool: tc.name,
         args: safeArgs,
-        result_summary: proposal.slice(PROPOSED_ACTION_PREFIX.length),
+        // Task 6c Step-1: escape on the SSE wire only (persisted row keeps
+        // the raw proposal; denial JSON shape unchanged — same keys).
+        result_summary: escapeHtml(proposal.slice(PROPOSED_ACTION_PREFIX.length)),
         needs_confirm: true,
         message_id: proposalId,
       });
@@ -1300,7 +1325,9 @@ export async function handleAssistantPost(
         type: "tool",
         tool: tc.name,
         args: safeArgs,
-        result_summary: safeSummary,
+        // Task 6c Step-1: escaped wire copy; `safeSummary` above stays raw
+        // for the persisted row.
+        result_summary: escapeHtml(safeSummary),
         ...(url ? { url } : {}),
         ...(deterministic ? { deterministic } : {}),
         message_id: rowId,
@@ -1325,7 +1352,7 @@ export async function handleAssistantPost(
         tool_name: tc.name,
         tool_args: packToolArgsForPersist(safeArgs, errDet),
       });
-      toolEvents.push({ type: "tool", tool: tc.name, result_summary: summary, error: true, message_id: rowId, ...(errDet ? { deterministic: errDet } : {}) });
+      toolEvents.push({ type: "tool", tool: tc.name, result_summary: escapeHtml(summary), error: true, message_id: rowId, ...(errDet ? { deterministic: errDet } : {}) });
     }
   }
 
@@ -1609,7 +1636,9 @@ async function persistDeniedToolCall(
     event: {
       type: "tool",
       tool,
-      result_summary: summary,
+      // Task 6c Step-1: escaped wire copy; `content` above stays raw.
+      // Shape unchanged (same keys) per the denial-JSON constraint.
+      result_summary: escapeHtml(summary),
       error: true,
       message_id: rowId,
     },

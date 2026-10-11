@@ -269,6 +269,23 @@ function toUntrusted(s: string): string {
   return `<untrusted>${truncateField(s)}</untrusted>`;
 }
 
+// Task 6c mirror of apps/web/src/lib/companion/escape.ts escapeHtml (kept
+// faithful per the escape.ts mirror rule — same entity order: & < > " ').
+export function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+// Task 6c mirror of quoteVerbatim (sanctioned verbatim-quote path — no
+// truncation by design).
+export function quoteVerbatim(span: string): string {
+  return span;
+}
+
 /**
  * Gateway-owned single composition point for user content entering prompts.
  * Task 6c enforces usage (no bare truncateField in the http.ts tool path).
