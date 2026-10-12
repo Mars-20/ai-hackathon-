@@ -28,7 +28,11 @@ export function containsBlockedSecret(value: string): boolean {
 // Kept as a SEPARATE function so the message sweep semantics stay frozen.
 const ARGS_ONLY_PATTERNS: Array<{ name: string; re: RegExp }> = [
   // OpenAI-style secret keys: "sk-" + ≥6 key chars (covers sk-proj-…).
-  { name: "openai-sk", re: /sk-[A-Za-z0-9_-]{6,}/ },
+  // Leading boundary: the "sk-" start must NOT sit inside a longer
+  // [A-Za-z0-9_-] run, else hyphenated non-keys (mask-123456,
+  // task-abcdef) false-positive. Real keys start the string or follow a
+  // separator (space, quote, =, newline).
+  { name: "openai-sk", re: /(?:^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{6,}/ },
   // Bare PEM marker without the leading/trailing dashes.
   { name: "pem-private-key-bare", re: /BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY/ },
 ];

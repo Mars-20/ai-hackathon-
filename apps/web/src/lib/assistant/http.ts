@@ -76,8 +76,10 @@ import type { GuardDb, GuardQuery } from "../../../../../packages/tools/tool-gua
 // Task 6c Step-3: single composition point for user-content→prompt
 // insertions (sanitize → 500-char cap → <untrusted> boundary).
 import { toUntrustedField } from "../../../../../packages/tools/tool-guard.ts";
-// Task 6c Step-1: HTML-escape tool-result text on the SSE wire.
-import { escapeHtml } from "@/lib/companion/escape";
+// NOTE (GW3): escapeHtml lives in @/lib/companion/escape but is NO LONGER
+// used on the SSE wire — tool result/denial summaries travel raw and cards
+// render via React auto-escape. Re-adding a wire pre-escape reintroduces
+// the literal-&lt; bug; only do so alongside a raw-HTML sink audit.
 
 const UUID = z.string().uuid();
 const MESSAGE_MAX = 4000;
@@ -530,7 +532,8 @@ function proposalSummary(tc: AssistantToolCall): string {
 export async function executeAssistantToolCall(
   tools: AssistantTools,
   userId: string,
-  tc: AssistantToolCall
+  tc: AssistantToolCall,
+  rawMessage = ""
 ): Promise<{ summary: string; url?: string; deterministic?: DeterministicPayload }> {
   if (tc.name === "save_memory") {
     const r = await tools.saveMemory(userId, {
@@ -601,12 +604,13 @@ export async function executeAssistantToolCall(
     // Task 6a follow-up: delegate exists (emissions wired) but the tool stays
     // UNADVERTISED per R14 — chat/retry gates still deny before reaching here,
     // so this branch serves direct executeAssistantToolCall callers only.
-    // Raw-message threading stays at the delegate default ("") here; direct
-    // delegate callers pass the user message explicitly for the deep-ask arm.
+    // The prompt message threads through (Task C I-deep): clampDepth grants
+    // deep ONLY on an explicit deep ask in the raw message, so dropping it
+    // (delegate default "") made model-requested deep unreachable.
     const r = await tools.compareProjects(userId, {
       startup_ids: tc.args.startup_ids as string[],
       depth: tc.args.depth as "quick" | "deep" | undefined,
-    });
+    }, rawMessage);
     return { summary: r.summary };
   } else {
     // Trailing-else guard (Task 6a): unknown / still-unwired tools NEVER
@@ -712,6 +716,14 @@ export function defaultTools(db: SupabaseClient, admin: SupabaseClient): Assista
         patch: args.patch as { status?: string; design?: unknown; assumption_id?: string | null },
       }),
     runValidation: async (userId, args) => {
+      // v1 limitation, fail-closed per GW2 (mirrors packages/tools/plans.ts):
+      // uploaded_data has NO carrier column, so a non-null value rejects
+      // with an explicit error instead of being silently dropped here.
+      if (args.uploaded_data !== undefined && args.uploaded_data !== null) {
+        throw new Error(
+          "runValidation does not persist uploaded_data in v1 (no carrier column); resubmit with idea only"
+        );
+      }
       const workspaceId = await resolveEffectiveWorkspaceId(db, userId, "");
       if (!workspaceId) throw new Error("No workspace available for validation");
       const id = crypto.randomUUID();
@@ -1297,9 +1309,11 @@ export async function handleAssistantPost(
         type: "tool",
         tool: tc.name,
         args: safeArgs,
-        // Task 6c Step-1: escape on the SSE wire only (persisted row keeps
-        // the raw proposal; denial JSON shape unchanged — same keys).
-        result_summary: escapeHtml(proposal.slice(PROPOSED_ACTION_PREFIX.length)),
+        // GW3: raw wire copy — cards render via React auto-escape
+        // ({card.result_summary} JSX text; no dangerouslySetInnerHTML
+        // consumer exists), so pre-escaping would render literally as
+        // &lt;. The persisted row keeps the raw proposal, as before.
+        result_summary: proposal.slice(PROPOSED_ACTION_PREFIX.length),
         needs_confirm: true,
         message_id: proposalId,
       });
@@ -1355,7 +1369,7 @@ export async function handleAssistantPost(
       const { summary, url, deterministic } = await executeAssistantToolCall(tools, ctx.userId, {
         name: tc.name,
         args: tc.args,
-      });
+      }, message);
       await traceTool(
         ctx.admin,
         "tool_result",
@@ -1379,9 +1393,9 @@ export async function handleAssistantPost(
         type: "tool",
         tool: tc.name,
         args: safeArgs,
-        // Task 6c Step-1: escaped wire copy; `safeSummary` above stays raw
-        // for the persisted row.
-        result_summary: escapeHtml(safeSummary),
+        // GW3: raw wire copy (React auto-escape owns rendering);
+        // `safeSummary` above stays raw for the persisted row.
+        result_summary: safeSummary,
         ...(url ? { url } : {}),
         ...(deterministic ? { deterministic } : {}),
         message_id: rowId,
@@ -1406,7 +1420,7 @@ export async function handleAssistantPost(
         tool_name: tc.name,
         tool_args: packToolArgsForPersist(safeArgs, errDet),
       });
-      toolEvents.push({ type: "tool", tool: tc.name, result_summary: escapeHtml(summary), error: true, message_id: rowId, ...(errDet ? { deterministic: errDet } : {}) });
+      toolEvents.push({ type: "tool", tool: tc.name, result_summary: summary, error: true, message_id: rowId, ...(errDet ? { deterministic: errDet } : {}) });
     }
   }
 
@@ -1742,9 +1756,10 @@ async function persistDeniedToolCall(
     event: {
       type: "tool",
       tool,
-      // Task 6c Step-1: escaped wire copy; `content` above stays raw.
-      // Shape unchanged (same keys) per the denial-JSON constraint.
-      result_summary: escapeHtml(summary),
+      // GW3: raw wire copy (React auto-escape owns rendering);
+      // `content` above stays raw. Shape unchanged (same keys) per the
+      // denial-JSON constraint.
+      result_summary: summary,
       error: true,
       message_id: rowId,
     },
@@ -1815,11 +1830,14 @@ async function retryToolRow(
   // Every advertised tool has an executor (advertised === wired), so the
   // executability gate and the advertisement gate agree here.
   if (!hasToolExecutor(toolName)) {
+    // Unknown names land here too — and familyOfTool(unknown) is undefined,
+    // so the family limb is OMITTED (never family:undefined in the trace).
+    // Mirrors the chat-loop unadvertised denial, which carries no family.
     await traceTool(
       ctx.admin,
       "tool_result",
       { tool: toolName, ok: false, error: "unadvertised", retry: true },
-      { family: familyOfTool(toolName), guard_decision: false, guard_blocked: true }
+      { guard_decision: false, guard_blocked: true }
     );
     return json(
       {

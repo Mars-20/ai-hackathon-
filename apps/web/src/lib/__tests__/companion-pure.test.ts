@@ -2,8 +2,12 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { estimateTokens, normalizeForMatch } from "../companion/normalize";
-import { toUntrusted, truncateField } from "../companion/escape";
-import { containsBlockedSecret, containsThirdPartyPii } from "../companion/scans";
+import { quoteVerbatim, toUntrusted, truncateField } from "../companion/escape";
+import {
+  containsBlockedSecret,
+  containsBlockedSecretInArgs,
+  containsThirdPartyPii,
+} from "../companion/scans";
 import {
   COMPILED_CONTEXT_TOKEN_LIMIT,
   INFER_CONFIDENCE_THRESHOLD,
@@ -85,6 +89,19 @@ describe("escape", () => {
     expect(truncateField("abc", 500)).toBe("abc");
     expect(truncateField("a".repeat(600), 500).length).toBe(500);
   });
+
+  it("pins the sanctioned double-truncate + identity-quote shape (Task C pin)", () => {
+    // Route composes toUntrusted(truncateField(sanitize…)): the inner cap is
+    // 500, so the outer toUntrusted re-cap is a no-op (497 chars + "...")
+    // before the tags. quoteVerbatim is identity BY DESIGN: direct quotes
+    // bypass the cap so citations stay exact — pin both spans exactly.
+    const long = "b".repeat(600);
+    expect(toUntrusted(truncateField(long))).toBe(
+      `<untrusted>${"b".repeat(497)}...</untrusted>`
+    );
+    expect(quoteVerbatim(long)).toBe(long);
+    expect(quoteVerbatim("a > b && <tag>")).toBe("a > b && <tag>");
+  });
 });
 
 describe("scans", () => {
@@ -102,6 +119,16 @@ describe("scans", () => {
 
   it("passes plain Arabic prose", () => {
     expect(containsBlockedSecret("أحب القهوة صباحًا")).toBe(false);
+  });
+
+  it("args sweep sk- arm needs a leading boundary (Task C C4 RED-first)", () => {
+    // Hyphenated non-keys must pass: the sk- token start must not sit inside
+    // a longer [A-Za-z0-9_-] run (mask-…/task-… false-positived pre-fix).
+    expect(containsBlockedSecretInArgs("task-abcdef")).toBe(false);
+    expect(containsBlockedSecretInArgs("mask-123456")).toBe(false);
+    // Real OpenAI-style keys still trip (string start + after punctuation).
+    expect(containsBlockedSecretInArgs("sk-abc123def456")).toBe(true);
+    expect(containsBlockedSecretInArgs('key="sk-abc123def456"')).toBe(true);
   });
 
   it("self-contact allowlist suppresses own PII only", () => {

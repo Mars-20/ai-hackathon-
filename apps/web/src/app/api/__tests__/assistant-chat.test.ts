@@ -1,5 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 vi.mock("server-only", () => ({}));
 import {
@@ -627,7 +629,11 @@ describe("assistant-chat handlers", () => {
     expect(tool.result_summary).toContain("mem-9");
   });
 
-  it("task-6c: tool result with a > b && c < d is HTML-escaped on the SSE wire (persisted row stays raw)", async () => {
+  it("task-6c/GW3: tool result with a > b && c < d arrives RAW on the SSE wire (React auto-escape owns rendering)", async () => {
+    // GW3: the WIRE pre-escape is dropped — cards render via React
+    // auto-escape ({card.result_summary} JSX text, no dangerouslySetInnerHTML
+    // anywhere in apps/web), so pre-escaped entities would render literally
+    // as &lt;. The persisted row stays raw, as before.
     const { ctx, db } = makeCtx();
     ctx.modelCaller = async () => ({
       reply: "Here is your portfolio.",
@@ -646,10 +652,7 @@ describe("assistant-chat handlers", () => {
     expect(res.status).toBe(200);
     const events = (await readSse(res)).map((e) => JSON.parse(e));
     const tool = events.find((e) => e.type === "tool");
-    expect(tool.result_summary).toContain("&gt;");
-    expect(tool.result_summary).toContain("&lt;");
-    expect(tool.result_summary).toContain("&amp;");
-    expect(tool.result_summary).not.toContain("a > b");
+    expect(tool.result_summary).toBe("revenue a > b && c < d this quarter");
     // Wire-only: the persisted row keeps the raw summary.
     const persisted = db.messages.find((m) => m.role === "tool");
     expect(String(persisted?.content ?? "")).toContain("a > b");
@@ -979,10 +982,18 @@ describe("assistant-chat handlers", () => {
     expect(await gate.json()).toMatchObject({ code: "TRIAL_CONSUMED" });
   });
 
-  it("6c XSS: tool result with a > b && c < d renders HTML-escaped in SSE", async () => {
-    // Task 6c Step 1 (RED): tool-result text is server-serialized into the
-    // SSE stream — HTML-significant chars must arrive entity-encoded on the
-    // wire (`&gt;`/`&lt;`/`&amp;` present, raw absent). Raw passthrough today.
+  it("GW3: tool result with markup arrives raw on SSE; render path has no raw-HTML sink", async () => {
+    // GW3 pre-check, pinned: ActionCards renders {card.result_summary} as
+    // JSX text (React auto-escape) and no dangerouslySetInnerHTML consumer
+    // of these strings exists — so the raw wire copy cannot become XSS.
+    // If a raw-HTML sink ever appears, this test + the escape must be
+    // revisited (XSS owns that decision, not this pin).
+    const cards = readFileSync(
+      resolve(process.cwd(), "src/app/[locale]/assistant/ActionCards.tsx"),
+      "utf8"
+    );
+    expect(cards).not.toMatch(/dangerouslySetInnerHTML/);
+    expect(cards).toMatch(/\{card\.result_summary\}/);
     const { ctx } = makeCtx();
     ctx.modelCaller = async () => ({
       reply: "Here is your portfolio.",
@@ -999,11 +1010,10 @@ describe("assistant-chat handlers", () => {
       message: "summarize my portfolio",
     });
     expect(res.status).toBe(200);
-    const raw = await res.text();
-    expect(raw).toContain("a &gt; b &amp;&amp; c &lt; d");
-    expect(raw).toContain("&lt;script&gt;");
-    expect(raw).not.toContain("a > b");
-    expect(raw).not.toContain("<script>");
+    const events = (await readSse(res)).map((e) => JSON.parse(e));
+    const tool = events.find((e) => e.type === "tool");
+    // Raw wire copy (JSON string-escaping only — no HTML entities).
+    expect(tool.result_summary).toBe('Compare: a > b && c < d <script>alert("x")</script>');
   });
 
   it("6c quote-verbatim: long quote span in tool summary arrives verbatim on SSE", async () => {

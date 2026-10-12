@@ -329,4 +329,20 @@ describe("I5 runValidation uploaded_data fail-closed (Task B RED-first)", () => 
       gatewayRunValidation(makeGatewayDb(), "u-1", { idea: "test idea", uploaded_data: null })
     ).resolves.toEqual({ startup_id: "s-new" });
   });
+
+  it("F1: http defaultTools.runValidation rejects non-null uploaded_data (fail-closed, GW2)", async () => {
+    // Task B fixed packages/tools/plans.ts; the http.ts defaultTools twin
+    // silently DROPPED the field instead of forwarding — same GW2 doctrine:
+    // reject loudly, never silent-drop.
+    const tools = defaultTools(
+      {} as unknown as SupabaseClient,
+      {} as unknown as SupabaseClient
+    );
+    await expect(
+      tools.runValidation("u-1", { idea: "test idea", uploaded_data: "csv,pasted-rows" })
+    ).rejects.toThrow(/uploaded_data/);
+    await expect(
+      tools.runValidation("u-1", { idea: "test idea", uploaded_data: { rows: [1] } })
+    ).rejects.toThrow(/uploaded_data/);
+  });
 });

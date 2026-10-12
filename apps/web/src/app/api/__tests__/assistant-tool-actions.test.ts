@@ -657,8 +657,7 @@ describe("gateway advisory + ownership limbs (Task 6a)", () => {
     expect(full.quotas[0].used_count).toBe(10);
   });
 
-  it("retry of an unadvertised tool denies with UNADVERTISED (executor never runs)", async () => {
-    resetRateLimitForTests();
+  it("retry of an unadvertised tool denies with UNADVERTISED (executor never runs)", async () => {    resetRateLimitForTests();
     let calls = 0;
     const mid = "aaaaaaaa-bbbb-4ccc-8ddd-bbbbbbbbbbbb";
     const { ctx } = makeCtx(
@@ -683,6 +682,33 @@ describe("gateway advisory + ownership limbs (Task 6a)", () => {
     expect(denial.code).toBe("UNADVERTISED");
     expect(denial.owner).toBe("task-7/8");
     expect(calls).toBe(0);
+  });
+
+  it("M2: retry of an unknown tool traces the denial with NO family key (Task C RED-first)", async () => {
+    // familyOfTool(unknown) is undefined — spreading it would record
+    // family:undefined in the trace detail. Deny-first with the field
+    // omitted (mirrors the chat-loop unadvertised denial, which has no
+    // family limb at all).
+    resetRateLimitForTests();
+    const mid = "aaaaaaaa-bbbb-4ccc-8ddd-dddddddddddd";
+    const { ctx, full } = makeCtx(
+      {
+        conversations: [ownedConv()],
+        messages: [
+          failedRow(mid, "frobnicate", { some: "args" }),
+        ],
+      },
+      {} as unknown as NonNullable<AssistantHttpContext["tools"]>
+    );
+    const res = await handleToolAction(ctx, { action: "retry", message_id: mid });
+    expect(res.status).toBe(422);
+    const denial = (await res.json()) as Row;
+    expect(denial.code).toBe("UNADVERTISED");
+    const traced = full.trace.filter(
+      (t) => ((t.payload ?? {}) as Row).error === "unadvertised"
+    );
+    expect(traced).toHaveLength(1);
+    expect("family" in ((traced[0].payload ?? {}) as Row)).toBe(false);
   });
 
   it("confirm consumes exactly one family unit (first execution)", async () => {
@@ -1126,8 +1152,54 @@ describe("compare delegate emissions + alias cleanup (Task 6a follow-up)", () =>
     expect(clamped).toHaveLength(1);
   });
 
-  it("over-60k compare summary emits trace verification context_truncated", async () => {
+  it("I-deep: explicit deep ask resolves deep, plain ask stays quick (Task C RED-first)", async () => {
+    // The delegate already takes rawMessage; this pins the quick-vs-deep
+    // arms the chat threading (executeAssistantToolCall rawMessage) feeds.
     const trace: Row[] = [];
+    const admin = compareAdmin(trace, false);
+    const tools = defaultTools(admin, admin) as unknown as CompareTools;
+    const deep = await tools.compareProjects(
+      UID,
+      { startup_ids: [STARTUP_ID, MEMO_ID], depth: "deep" },
+      "compare deeply"
+    );
+    expect(deep.summary.startsWith("Compare (deep)")).toBe(true);
+    const quick = await tools.compareProjects(
+      UID,
+      { startup_ids: [STARTUP_ID, MEMO_ID], depth: "deep" },
+      "compare them"
+    );
+    expect(quick.summary.startsWith("Compare (quick)")).toBe(true);
+  });
+
+  it("I-deep: executeAssistantToolCall threads the prompt message to compareProjects (Task C RED-first)", async () => {
+    // Pre-fix the executor dropped rawMessage (delegate default "") so
+    // clampDepth could never see a deep ask — model-requested deep was
+    // unreachable. Pin the forwarding incl. the "" default.
+    const { executeAssistantToolCall } = await import("@/lib/assistant/http");
+    let seen: unknown = "<unset>";
+    const tools = {
+      compareProjects: async (_u: string, _a: unknown, rm?: string) => {
+        seen = rm ?? "<missing>";
+        return { summary: "ok" };
+      },
+    } as unknown as NonNullable<AssistantHttpContext["tools"]>;
+    await executeAssistantToolCall(
+      tools,
+      UID,
+      { name: "compare_projects", args: { startup_ids: [STARTUP_ID, MEMO_ID], depth: "deep" } },
+      "compare deeply"
+    );
+    expect(seen).toBe("compare deeply");
+    await executeAssistantToolCall(
+      tools,
+      UID,
+      { name: "compare_projects", args: { startup_ids: [STARTUP_ID, MEMO_ID] } }
+    );
+    expect(seen).toBe("");
+  });
+
+  it("over-60k compare summary emits trace verification context_truncated", async () => {    const trace: Row[] = [];
     const admin = compareAdmin(trace, true);
     const tools = defaultTools(admin, admin) as unknown as CompareTools;
     const out = await tools.compareProjects(UID, { startup_ids: [STARTUP_ID, MEMO_ID] }, "");
