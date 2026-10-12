@@ -26,7 +26,7 @@ export function MarketSizingNote({
       <h3 className="font-bold text-slate-200 text-sm mb-2">{t("results.marketSizing.title")}</h3>
       <p className="text-xs text-slate-400 leading-relaxed">
         {parts.map((part, i) =>
-          /^https?:\/\//.test(part) ? (
+          /^https:\/\//.test(part) ? (
             <a
               key={i}
               href={part}

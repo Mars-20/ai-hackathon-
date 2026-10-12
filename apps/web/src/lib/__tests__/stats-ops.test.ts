@@ -28,4 +28,12 @@ describe("stats deterministic ops (spec §5.3)", () => {
     expect(cagr(100, 121, 0)).toEqual({ insufficient: true });
     expect(cagr(100, 121, -1)).toEqual({ insufficient: true });
   });
+  test("non-finite results refuse (NaN/overflow → insufficient)", () => {
+    // Negative-base fractional power is NaN; finite inputs can still overflow.
+    expect(cagr(-100, 50, 2)).toEqual({ insufficient: true });
+    expect(multiply(1e308, 10)).toEqual({ insufficient: true });
+    expect(subtract(1e308, -1e308)).toEqual({ insufficient: true });
+    expect(divide(1e308, 1e-308)).toEqual({ insufficient: true });
+    expect(growth_pct(1e-308, 1e308)).toEqual({ insufficient: true });
+  });
 });

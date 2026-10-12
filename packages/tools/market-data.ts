@@ -35,7 +35,14 @@ export function mapGeoHintToIso2(geoHint: string): string[] {
   const t = (geoHint ?? "").toLowerCase();
   const out = new Set<string>();
   for (const [token, iso2] of Object.entries(ISO2_MAP)) {
-    if (t.includes(token)) out.add(iso2);
+    if (/[\u0600-\u06FF]/.test(token)) {
+      // Arabic-script tokens: substring match (no word boundaries in Arabic script).
+      if (t.includes(token)) out.add(iso2);
+    } else {
+      // Latin tokens: token-boundary match so "oman" does not fire inside "woman".
+      const pattern = new RegExp(`\\b${token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`);
+      if (pattern.test(t)) out.add(iso2);
+    }
   }
   return [...out];
 }
@@ -73,7 +80,13 @@ async function fetchWbIndicator(
   for (const row of parsed[1] as Array<Record<string, unknown>>) {
     const value = row.value;
     if (typeof value !== "number" || !Number.isFinite(value)) continue; // never fabricate nulls
-    const iso2 = String(row.countryiso3code || (row.country as { id?: string } | undefined)?.id || "");
+    // Real World Bank v2 rows carry ISO2 in country.id and the 3-letter
+    // code in countryiso3code ("EG" vs "EGY"). The wanted set holds ISO2,
+    // so prefer country.id; fall back to countryiso3code only when it is
+    // itself 2 letters (defensive — keeps unrealistic fixtures working).
+    const countryId = String((row.country as { id?: string } | undefined)?.id || "");
+    const iso3raw = String(row.countryiso3code || "");
+    const iso2 = countryId || (/^[A-Za-z]{2}$/.test(iso3raw) ? iso3raw.toUpperCase() : "");
     if (!wanted.has(iso2)) continue; // skip aggregates (WLD etc.)
     const year = Number.parseInt(String(row.date), 10);
     if (!Number.isFinite(year)) continue;
@@ -108,9 +121,12 @@ async function fetchFredSeries(
   const latest = obs[obs.length - 1];
   const value = Number(latest.value);
   if (!Number.isFinite(value)) return [];
+  // FRED dates are YYYY-MM-DD; skip unparseable years (same rule as WB path).
+  const year = Number.parseInt(latest.date.slice(0, 4), 10);
+  if (!Number.isFinite(year)) return [];
   return [{
     country,
-    year: Number.parseInt(latest.date.slice(0, 4), 10),
+    year,
     value,
     unit: unitFor(indicator),
     indicator,
@@ -139,8 +155,10 @@ export async function fetchMarketData(input: {
         continue;
       }
       // Optional FRED fallback for the same indicator semantics (spec §5.1).
-      if (fredKey && FRED_SERIES_MAP[indicator]) {
-        const fred = await fetchFredSeries(FRED_SERIES_MAP[indicator], indicator, countries[0], years, fredKey);
+      // GDP/POPTHM FRED series are US aggregates: gate on US membership and
+      // label the row US — never attribute US numbers to another country.
+      if (fredKey && FRED_SERIES_MAP[indicator] && countries.includes("US")) {
+        const fred = await fetchFredSeries(FRED_SERIES_MAP[indicator], indicator, "US", years, fredKey);
         values.push(...fred);
       }
     } catch {
