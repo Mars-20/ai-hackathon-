@@ -313,8 +313,12 @@ export async function enrichDomains(
   const cap = opts?.maxSpend ?? OPEN_DISCOVERY_SPEND_CAP;
   const pairs = getSnovCredentialPairs();
   if (pairs.length === 0) return { enriched: [], creditsUsed: 0, exhausted: true };
-  // Fail-closed: pin the whole run to the first pair; never rotate.
-  const creds = pairs[0];
+  // Fail-closed rotation, stateless: the run's starting pair rotates by
+  // day-index (no persistence, no new env), so one exhausted first account
+  // cannot permanently kill enrichment. The FIRST in-run credit error still
+  // ends the run with { exhausted: true } — no cascade to the next pair.
+  const startIndex = Math.floor(Date.now() / 86_400_000) % pairs.length;
+  const creds = pairs[startIndex];
   const enriched: DomainEnrichment[] = [];
   let spent = 0;
   for (const domain of domains) {

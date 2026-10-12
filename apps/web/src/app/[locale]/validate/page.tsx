@@ -439,12 +439,15 @@ function LeadsPanel({ leads, message }: { leads: DisplayLead[]; message?: string
             </div>
             <div className="flex flex-wrap gap-2 text-xs text-slate-500">
               {lead.email && <span>✉️ {lead.email}</span>}
-              {lead.linkedin_url && (
-                <a href={lead.linkedin_url} target="_blank" rel="noopener noreferrer" className="cite-link">
-                  <ExternalLink className="w-3 h-3" />
-                  LinkedIn
-                </a>
-              )}
+              {lead.linkedin_url &&
+                (/^https?:\/\//i.test(lead.linkedin_url) ? (
+                  <a href={lead.linkedin_url} target="_blank" rel="noopener noreferrer" className="cite-link">
+                    <ExternalLink className="w-3 h-3" />
+                    LinkedIn
+                  </a>
+                ) : (
+                  <span className="max-w-full truncate">{lead.linkedin_url}</span>
+                ))}
               {lead.phone && (
                 <a href={`tel:${lead.phone}`} className="cite-link">
                   📞 {lead.phone}

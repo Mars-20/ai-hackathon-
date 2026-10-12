@@ -62,6 +62,38 @@ describe("enrichDomains", () => {
     expect(startCalls).toHaveLength(1);
   });
 
+  it("rotates the starting pair per run without state (day-indexed, still no cascade)", async () => {
+    seedTwoPairs();
+    const dayMs = 86_400_000;
+    const nowSpy = vi.spyOn(Date, "now");
+    try {
+      const startIds: string[] = [];
+      for (const day of [0, 1]) {
+        nowSpy.mockReturnValue(day * dayMs + 1_000);
+        __resetSnovTokenCache();
+        const fetchMock = stubFetch((url: string, init?: RequestInit) => {
+          if (url.includes("/v1/oauth/access_token"))
+            return jsonResponse(200, { access_token: "tok-" + clientIdOf(init), expires_in: 3600 });
+          if (url.includes("/domain-search/domain-emails/start"))
+            return jsonResponse(402, { errors: { success: false, message: "out of credits" } });
+          throw new Error("unexpected snov url " + url);
+        });
+        const out = await enrichDomains(["acme.example"]);
+        expect(out.exhausted).toBe(true);
+        // Fail-closed per run: exactly 1 account touched, no cascade.
+        const tokenCalls = fetchMock.mock.calls.filter(([u]) => (u as string).includes("/v1/oauth/access_token"));
+        expect(tokenCalls).toHaveLength(1);
+        startIds.push(clientIdOf(tokenCalls[0][1] as RequestInit));
+        vi.unstubAllGlobals();
+      }
+      // Stateless rotation: consecutive days start on different pairs, so
+      // one exhausted first account cannot permanently kill enrichment.
+      expect(startIds[0]).not.toBe(startIds[1]);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
   it("enforces OPEN_DISCOVERY_SPEND_CAP", async () => {
     expect(OPEN_DISCOVERY_SPEND_CAP).toBe(5);
     seedSinglePair();

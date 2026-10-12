@@ -26,6 +26,7 @@ import {
   normalizeVerdict,
   parseIcpProfile,
   parseInvestorScorecard,
+  redactPiiString,
   redactTracePayload,
   shouldRunInvestorReadiness,
   sliceTraceForPersist,
@@ -66,7 +67,7 @@ import { isRegionalLead, extractGeoHint } from "@/lib/regional";
 import { deriveScope } from "@/lib/mena-geo";
 import { searchWikidata, searchOsm } from "@/lib/open-discovery";
 import type { RawDiscovery } from "@/lib/open-discovery";
-import { rankCandidates } from "@/lib/lead-gate";
+import { rankCandidates, checkDomainHygiene } from "@/lib/lead-gate";
 import { enrichDomains, OPEN_DISCOVERY_SPEND_CAP } from "@/lib/snov";
 import { wasRecentlyEnriched } from "@/lib/enrichment-ledger";
 import { mergeLeads, buildStagePayload, etld1 } from "@/lib/lead-merge";
@@ -1647,7 +1648,7 @@ async function runLeadFinderSkill(
   const judgeUsage: AiUsage[] = [];
   const aiJudge = async (batch: string): Promise<string[]> => {
     const raw = await callAIWithFallback({
-      prompt: `Judge each candidate against the target audience. Reply with exactly one verdict per line, in order: "pass" or "drop", nothing else.\n${toUntrusted(batch)}`,
+      prompt: `Judge each candidate against the target audience. Reply with exactly one verdict per line, in order: "pass" or "drop", nothing else.\n${toUntrusted(truncateField(sanitizeForPrompt(redactPiiString(batch))))}`,
       systemPrompt: "You are the lead-gate relevance judge for a Validation Copilot. Reply ONLY with one pass/drop verdict per line.",
       trace,
       skillName: "lead-finder",
@@ -1685,9 +1686,25 @@ async function runLeadFinderSkill(
   const enrichT0 = Date.now();
   const remainingMs = (opts.deadline ?? Date.now() + BUDGET.HARD_TIMEOUT_MS) - Date.now();
   const freeOnly = remainingMs < 20_000;
+  // Hygiene pre-spend: only domains passing checkDomainHygiene (injectable
+  // dnsImpl/httpImpl defaults) reach enrichment spend; failures rejoin the
+  // gate-rejected set with their reason. gated.passed itself is untouched —
+  // hygiene-failed rows still merge as free unenriched leads.
+  const hygieneResults = await Promise.all(
+    gated.passed.map(async (row) => ({
+      row,
+      check: row.website
+        ? await checkDomainHygiene(row.website, row.phone)
+        : { ok: false as const, reason: "no-website" },
+    }))
+  );
+  for (const h of hygieneResults) {
+    if (!h.check.ok) gated.rejected.push({ row: h.row, reason: h.check.reason ?? "hygiene-fail" });
+  }
+  const spendableRows = hygieneResults.filter((h) => h.check.ok).map((h) => h.row);
   const candidateDomains = [
     ...new Set(
-      gated.passed.flatMap((row) => {
+      spendableRows.flatMap((row) => {
         if (!row.website) return [];
         try {
           const key = etld1(new URL(row.website).hostname);
@@ -1800,11 +1817,22 @@ async function runLeadFinderSkill(
     return { leads: regional, provider, total: regional.length };
   }
 
-  // Nothing usable: both discovery sources down/empty plus a legacy error
-  // surfaces discovery_unavailable; any other empty outcome keeps the
-  // legacy reason (or no_regional_match).
+  // Nothing usable: reason precedence per spec §5 —
+  // discovery_unavailable+snov_exhausted > snov_credits_exhausted >
+  // discovery_unavailable > no_regional_match. Enrichment counts as
+  // spend-exhausted only when spend was actually attempted this run
+  // (not freeOnly, fresh domains existed) and the run stopped exhausted;
+  // any other empty outcome keeps the legacy reason (or no_regional_match).
+  const discoveryFailed = rawRows.length === 0;
+  const spendExhausted = !freeOnly && freshDomains.length > 0 && enrichmentExhausted;
   const disabledReason =
-    rawRows.length === 0 && legacyResult.error ? "discovery_unavailable" : (legacyResult.error ?? "no_regional_match");
+    discoveryFailed && spendExhausted
+      ? "discovery_unavailable+snov_exhausted"
+      : spendExhausted
+        ? "snov_credits_exhausted"
+        : discoveryFailed && legacyResult.error
+          ? "discovery_unavailable"
+          : (legacyResult.error ?? "no_regional_match");
   trace.push(
     makeTrace("skill:lead-finder", "tool_result", {
       leads_disabled: true,

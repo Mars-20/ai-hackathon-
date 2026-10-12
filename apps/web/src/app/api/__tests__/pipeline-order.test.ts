@@ -1,6 +1,9 @@
 import { describe, test, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { checkDomainHygiene } from "@/lib/lead-gate";
+import { etld1 } from "@/lib/lead-merge";
+import type { RawDiscovery } from "@/lib/open-discovery";
 
 // Integration-loop order guard (Router→Planner→Executor→Verifier):
 // the agent POST pipeline must classify (router) before running skills,
@@ -93,6 +96,73 @@ describe("lead-finder wiring (static integration)", () => {
     expect(routeSrc).toContain("isRegionalLead(");
   });
 
+  test("hygiene gate runs pre-spend between rank and enrich (blocklist never spends)", () => {
+    // checkDomainHygiene must be wired between rankCandidates and
+    // enrichDomains: blocklisted domains (e.g. facebook OSM rows) are
+    // dropped from the spend set before any credit is touched.
+    const gateAt = routeSrc.indexOf("rankCandidates(rawRows, audience, aiJudge)");
+    const hygieneAt = routeSrc.indexOf("checkDomainHygiene(");
+    const enrichAt = routeSrc.indexOf("enrichDomains(freshDomains)");
+    expect(gateAt).toBeGreaterThan(-1);
+    expect(hygieneAt).toBeGreaterThan(gateAt);
+    expect(enrichAt).toBeGreaterThan(hygieneAt);
+    // Hygiene failures rejoin the gate-rejected set with their reason.
+    expect(routeSrc).toMatch(/gated\.rejected\.push\(\{ row: h\.row, reason:/);
+  });
+
+  test("facebook OSM row never reaches enrichment domains (runtime pin)", async () => {
+    // Mirrors the runLeadFinderSkill hygiene pre-spend filter: a facebook
+    // OSM row that passes the gate must still yield zero spend domains.
+    const passed = [
+      {
+        name: "Cairo Cafe",
+        country: "Cairo",
+        website: "https://www.facebook.com/CairoCafe",
+        phone: "+201001234567",
+        source: "osm",
+      },
+    ] as RawDiscovery[];
+    const spendable: RawDiscovery[] = [];
+    for (const row of passed) {
+      if (row.website && (await checkDomainHygiene(row.website, row.phone)).ok) spendable.push(row);
+    }
+    const domains = [
+      ...new Set(
+        spendable.flatMap((row) => {
+          try {
+            const key = etld1(new URL(row.website as string).hostname);
+            return key ? [key.toLowerCase()] : [];
+          } catch {
+            return [];
+          }
+        })
+      ),
+    ];
+    expect(domains).toEqual([]);
+  });
+
+  test("AI-judge prompt sanitizes and redacts the batch (no raw OSM PII)", () => {
+    // Raw batch (OSM names/websites/phones) must pass through PII
+    // redaction + prompt sanitizer before the untrusted wrap.
+    const judgeAt = routeSrc.indexOf("const aiJudge = async (batch: string)");
+    expect(judgeAt).toBeGreaterThan(-1);
+    const judgeBlock = routeSrc.slice(judgeAt, judgeAt + 900);
+    expect(judgeBlock).toContain("redactPiiString(batch)");
+    expect(judgeBlock).toContain("sanitizeForPrompt(");
+    expect(judgeBlock).toContain("toUntrusted(");
+  });
+
+  test("disabledReason follows spec precedence (composite > snov > discovery > match)", () => {
+    // Spec §5: discovery_unavailable+snov_exhausted >
+    // snov_credits_exhausted > discovery_unavailable > no_regional_match.
+    expect(routeSrc).toContain('"discovery_unavailable+snov_exhausted"');
+    expect(routeSrc).toContain('"snov_credits_exhausted"');
+    expect(routeSrc.indexOf('"discovery_unavailable+snov_exhausted"')).toBeLessThan(
+      routeSrc.indexOf('"snov_credits_exhausted"')
+    );
+    expect(routeSrc).toContain("spendExhausted");
+  });
+
   test("forwards disabledReason through the result", () => {
     // Empty discovery + legacy error surfaces a non-empty reason.
     expect(routeSrc).toContain("discovery_unavailable");
@@ -114,5 +184,33 @@ describe("lead-finder wiring (static integration)", () => {
     const doneAt = routeSrc.indexOf('type: "done"');
     expect(doneAt).toBeGreaterThan(-1);
     expect(routeSrc.slice(doneAt, doneAt + 1500)).toContain("disabledReason");
+  });
+});
+
+describe("LeadsPanel lead links (scheme-gated, static integration)", () => {
+  // linkedin_url must render as a link only on http(s) schemes (same
+  // one-line gate as the Task 11 website fix), plain-text fallback
+  // otherwise. No new i18n keys.
+  const pageSrc = readFileSync(
+    join(__dirname, "..", "..", "[locale]", "validate", "page.tsx"),
+    "utf8"
+  );
+
+  test("linkedin_url renders as link only on http(s), plain text otherwise", () => {
+    // Scoped to the linkedin conditional (up to the phone row) so the
+    // website gate below cannot satisfy this assertion by accident.
+    const linkedAt = pageSrc.indexOf("lead.linkedin_url");
+    expect(linkedAt).toBeGreaterThan(-1);
+    const phoneAt = pageSrc.indexOf("lead.phone", linkedAt);
+    expect(phoneAt).toBeGreaterThan(linkedAt);
+    expect(pageSrc.slice(linkedAt, phoneAt)).toMatch(/\^https\?:\\\//);
+  });
+
+  test("website scheme gate still pinned", () => {
+    const webAt = pageSrc.indexOf("lead.website");
+    expect(webAt).toBeGreaterThan(-1);
+    const sourceAt = pageSrc.indexOf("lead.source", webAt);
+    expect(sourceAt).toBeGreaterThan(webAt);
+    expect(pageSrc.slice(webAt, sourceAt)).toMatch(/\^https\?:\\\//);
   });
 });
