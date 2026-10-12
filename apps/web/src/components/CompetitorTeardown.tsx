@@ -34,8 +34,8 @@ export function CompetitorTeardown({
     <section className="glass rounded-xl p-4 border border-white/5" data-testid="competitor-teardown">
       <h3 className="font-bold text-slate-200 text-sm mb-3">{title}</h3>
       <div className="space-y-3">
-        {competitors.slice(0, 8).map((c) => (
-          <div key={c.name} className="rounded-lg bg-white/5 p-3">
+        {competitors.slice(0, 8).map((c, i) => (
+          <div key={`${c.name}-${i}`} className="rounded-lg bg-white/5 p-3">
             <p className="text-sm font-semibold text-slate-200 mb-1">{c.name}</p>
             <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
               {DIMENSION_KEYS.map((key) =>

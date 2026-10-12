@@ -1323,7 +1323,7 @@ async function runMarketResearchSkill(
       : "";
     const synthPrompt = `Summarize the closeable market from these tool results (URLs are tool-grounded; invent none).
 ICP: ${toUntrusted(icpSummary || "not specified")}
-RESULTS:
+- RESULTS:
 ${toUntrusted(allResults.slice(0, 12).map((r) => `- [${r.source_type}] ${r.claim}${r.source_url ? ` (${r.source_url})` : ""}`).join("\n"))}${marketDataPrompt}
 Rules: anchor on SOM, never present TAM as the relevant market; prefer MENA/segment URLs; drop any number without a cited URL; label remainder insufficient evidence. Include acv_estimate, reachable_units, calculation_method per market-research playbook §4 (e.g. 50,000 creators in MENA × $240/yr = $12M SAM). Label preliminary when URLs are absent. For competitors: each field (positioning/pricing_signal/funding_signal/feature_gap/regional_fit) must cite only URLs returned by this run's web searches or say "insufficient evidence" — invent no URLs.`;
     const synthText = await callAIWithFallback({
