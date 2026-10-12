@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildWikidataQuery, searchWikidata } from "@/lib/open-discovery";
+import { buildWikidataQuery, searchOsm, searchWikidata } from "@/lib/open-discovery";
 
 describe("wikidata discovery", () => {
   it("builds VALUES-only query, no raw audience interpolation", () => {
@@ -23,5 +23,19 @@ describe("wikidata discovery", () => {
     const rows = await searchWikidata("malls in dubai", fake as unknown as typeof fetch);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ name: "Emaar", source: "wikidata" });
+  });
+});
+
+describe("osm discovery", () => {
+  it("sends User-Agent, caps nodes pre-parse, skips on 406", async () => {
+    const seen: Array<{ url: string; init?: RequestInit }> = [];
+    const fake = vi.fn(async (url: string, init?: RequestInit) => {
+      seen.push({ url, init });
+      return new Response("{}", { status: 406 });
+    });
+    const rows = await searchOsm("restaurants in Riyadh", { fetchImpl: fake as unknown as typeof fetch, cache: new Map() });
+    expect(rows).toEqual([]);
+    expect((seen[0].init?.headers as Record<string, string>)["User-Agent"]).toMatch(/Ai_OS/);
+    expect(seen[0].url).toContain("maxsize");
   });
 });
