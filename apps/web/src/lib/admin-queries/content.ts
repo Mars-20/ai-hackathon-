@@ -1,4 +1,5 @@
 import "server-only";
+import { redactPiiString, redactTracePayload } from "@/lib/skills-helpers";
 import {
   escapePostgrest,
   getPagination,
@@ -369,9 +370,12 @@ export async function queryContentStartups(
     startups: rows.map((s) => ({
       id: s.id,
       workspace_id: s.workspace_id,
-      name: s.name,
-      one_liner: s.one_liner,
-      domain: s.domain,
+      // Task 10: redact lead channels from admin display fields (free-text
+      // name/one_liner/domain can carry pasted contacts; ids/timestamps
+      // bypass redaction so ordering and identity stay byte-identical).
+      name: redactPiiString(s.name),
+      one_liner: redactPiiString(s.one_liner),
+      domain: redactPiiString(s.domain),
       stage: s.stage,
       flagged: s.flagged,
       created_at: s.created_at,
@@ -430,7 +434,9 @@ export async function queryContentDetails(
       assumptions: asRows(assumptionsRes.data),
       evidence: asRows(evidenceRes.data),
       decisions: asRows(decisionsRes.data),
-      traces: asRows(tracesRes.data),
+      // Task 10: redact trace payloads (lead channels) for admin display;
+      // row identity/columns stay intact.
+      traces: asRows(tracesRes.data).map((t) => ({ ...t, payload: redactTracePayload(t["payload"]) })),
     };
   }
 
@@ -467,6 +473,8 @@ export async function queryContentDetails(
     assumptions: asRows(assumptionsUnknown),
     evidence: asRows(evidenceUnknown),
     decisions: asRows(decisionsUnknown),
-    traces: asRows(tracesUnknown),
+    // Task 10: redact trace payloads (lead channels) for admin display;
+    // row identity/columns stay intact.
+    traces: asRows(tracesUnknown).map((t) => ({ ...t, payload: redactTracePayload(t["payload"]) })),
   };
 }

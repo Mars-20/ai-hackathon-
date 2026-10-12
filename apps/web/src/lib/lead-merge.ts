@@ -1,5 +1,8 @@
 // apps/web/src/lib/lead-merge.ts (Task 8: merge/dedupe + trace-safe payload builders)
 import type { RawDiscovery } from "@/lib/open-discovery";
+import { redactPiiString as redactChannels } from "@/lib/skills-helpers";
+
+export { redactChannels };
 
 // eTLD+1 helper moved here from lead-gate.ts (Task 8 Step 3); the gate
 // re-exports it. Behavior is intentionally unchanged: naive last-two-labels,
@@ -11,18 +14,10 @@ export function etld1(host: string): string | undefined {
   return parts.slice(-2).join(".");
 }
 
-// Local redaction stub with regexes identical to redactPii in
-// apps/web/src/lib/assistant/http.ts. Task 10 replaces this import with the
-// shared redactPii (zero behavior change); kept separately exported so the
-// swap is a clean import change. Pinned by the brief's PII test.
-export function redactChannels(s: string): string {
-  return s
-    .replace(
-      /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,
-      "[redacted-email]"
-    )
-    .replace(/\+?\d[\d\s-]{7,}\d/g, "[redacted-phone]");
-}
+// Task 10: the local redaction stub is now the shared redactPiiString from
+// `@/lib/skills-helpers` (re-exported above as redactChannels — regex parity
+// pinned, zero behavior change; kept exported so the swap is import-only).
+// Pinned by the brief's PII test.
 
 export type MergedLead = {
   company: string;

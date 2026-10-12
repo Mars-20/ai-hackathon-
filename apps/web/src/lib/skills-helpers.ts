@@ -251,3 +251,38 @@ export function sliceTraceForPersist(trace: TraceEvent[]): TraceEvent[] {
   }
   return persisted;
 }
+
+// ── PII redaction (Task 10) ─────────────────────────────────────────────
+// Shared string scrubber with regexes identical to `redactPii` in
+// apps/web/src/lib/assistant/http.ts (parity-pinned: emails + long digit
+// sequences). Lives here so server routes, CSV/admin sinks, and the client
+// TracePanel share one copy; Task 8's lead-merge stub re-exports this
+// (zero behavior change). This module stays runtime-light (type-only
+// imports) so the client bundle can use it too.
+export function redactPiiString(s: string): string {
+  return s
+    .replace(
+      /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,
+      "[redacted-email]"
+    )
+    .replace(/\+?\d[\d\s-]{7,}\d/g, "[redacted-phone]");
+}
+
+// Deep-walk: applies redactPiiString to every string value, keeps keys and
+// non-string scalars. Used for trace payloads and other JSON surfaces so
+// raw channels (emails/phones) never reach persisted/logged sinks;
+// allowlisted domains/counts pass through untouched.
+export function redactTracePayload<T>(value: T): T {
+  if (typeof value === "string") return redactPiiString(value) as unknown as T;
+  if (typeof value === "number" || typeof value === "boolean" || value === null || value === undefined)
+    return value;
+  if (Array.isArray(value)) return value.map(redactTracePayload) as unknown as T;
+  if (typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = redactTracePayload(v);
+    }
+    return out as unknown as T;
+  }
+  return value;
+}

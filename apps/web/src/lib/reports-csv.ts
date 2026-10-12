@@ -5,7 +5,7 @@
 // Route is a thin wrapper; Task 8 imports these for the portfolio route.
 // ─────────────────────────────────────────────────────────────────────────────
 import type { NextRequest } from "next/server";
-import { isGroundedEvidence } from "@/lib/skills-helpers";
+import { isGroundedEvidence, redactPiiString } from "@/lib/skills-helpers";
 // Task 3 Step-7: row types live in the gateway (single source beside the
 // executors); this module re-exports them so existing @/lib/reports-csv
 // type consumers (the export route) keep working unchanged.
@@ -38,7 +38,11 @@ export function formatDate(iso: string, locale: AppLocale): string {
 }
 
 export function str(v: unknown): string {
-  return v === null || v === undefined ? "" : String(v);
+  if (v === null || v === undefined) return "";
+  // Task 10: redact lead channels (emails/phones) from free-text cells.
+  // Machine-formatted values (dates/numbers) bypass str/cell, so locale
+  // output and the ISO generated_at footer stay byte-identical.
+  return redactPiiString(String(v));
 }
 
 export function num(v: unknown, locale: AppLocale): string {
@@ -48,8 +52,8 @@ export function num(v: unknown, locale: AppLocale): string {
 export function cell(v: unknown, locale: AppLocale): string {
   if (v === null || v === undefined) return "";
   if (typeof v === "number") return num(v, locale);
-  if (typeof v === "object") return JSON.stringify(v);
-  return String(v);
+  if (typeof v === "object") return redactPiiString(JSON.stringify(v));
+  return redactPiiString(String(v));
 }
 
 export function buildRows(startup: StartupDetail, locale: AppLocale): string[][] {

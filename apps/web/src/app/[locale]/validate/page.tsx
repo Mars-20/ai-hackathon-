@@ -36,6 +36,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { createSseParser } from "@/lib/sse-client";
+import { redactTracePayload } from "@/lib/skills-helpers";
 import { isGroundedSourceType } from "@/lib/research-label";
 import { StageProgressSection } from "@/components/StageProgressSection";
 import { ProductLinkChip } from "@/components/ProductLinkChip";
@@ -159,7 +160,9 @@ function TracePanel({ events }: { events: TraceEvent[] }) {
         {events.map((e) => {
           const color = getActorColor(e.actor);
           const isOpen = expanded === e.id;
-          const payloadStr = JSON.stringify(e.payload, null, 2);
+          // Task 10: redact PII before render (defense-in-depth — the server
+          // already redacts SSE trace payloads; never trust the wire).
+          const payloadStr = JSON.stringify(redactTracePayload(e.payload), null, 2);
           return (
             <div
               key={e.id}

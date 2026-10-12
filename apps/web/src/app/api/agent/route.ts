@@ -26,6 +26,7 @@ import {
   normalizeVerdict,
   parseIcpProfile,
   parseInvestorScorecard,
+  redactTracePayload,
   shouldRunInvestorReadiness,
   sliceTraceForPersist,
   isGroundedEvidence,
@@ -2465,6 +2466,9 @@ function sanitizeForPrompt(s: string): string {
     .replace(/^\s*(system|assistant|user)\s*:/gim, " ")
     .replace(/ignore (all )?previous instructions/gi, "[filtered]")
     .replace(/jailbreak|DAN mode/gi, "[filtered]")
+    // Task 10: Arabic prompt-injection equivalents, beside (not replacing)
+    // the English set above.
+    .replace(/تجاهل التعليمات|تجاوز|وضع المطور/g, "[filtered]")
     .slice(0, MAX_IDEA_CHARS + MAX_DATA_CHARS);
 }
 
@@ -2807,8 +2811,16 @@ export async function POST(req: NextRequest) {
   const stream = new TransformStream();
   const writer = stream.writable.getWriter();
 
-  const send = (data: Record<string, unknown>) =>
-    writer.write(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
+  const send = (data: Record<string, unknown>) => {
+    // Task 10: PII-safe SSE — redact trace payloads defense-in-depth
+    // (buildStagePayload already drops raw channels at the source). Only the
+    // trace field is touched; leads/forwarding logic is Task 9's — unchanged.
+    const out =
+      data.trace !== undefined
+        ? { ...data, trace: redactTracePayload(data.trace) }
+        : data;
+    return writer.write(encoder.encode(`data: ${JSON.stringify(out)}\n\n`));
+  };
 
   (async () => {
     const trace: TraceEvent[] = [];
@@ -3295,7 +3307,7 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
           await supabase.from("trace_events").insert(
             sliceTraceForPersist(trace).map((t) => ({
               startup_id: startup.id, workspace_id: workspaceId || null,
-              actor: t.actor, event_type: t.event_type, payload: t.payload,
+              actor: t.actor, event_type: t.event_type, payload: redactTracePayload(t.payload),
               cost_usd: t.cost_usd ?? null, latency_ms: t.latency_ms ?? null,
             }))
           );
