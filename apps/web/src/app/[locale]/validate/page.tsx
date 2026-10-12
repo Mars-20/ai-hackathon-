@@ -450,12 +450,15 @@ function LeadsPanel({ leads, message }: { leads: DisplayLead[]; message?: string
                   📞 {lead.phone}
                 </a>
               )}
-              {lead.website && (
-                <a href={lead.website} target="_blank" rel="noopener noreferrer" className="cite-link max-w-full truncate">
-                  <ExternalLink className="w-3 h-3 shrink-0" />
-                  <span className="truncate">{lead.website}</span>
-                </a>
-              )}
+              {lead.website &&
+                (/^https?:\/\//i.test(lead.website) ? (
+                  <a href={lead.website} target="_blank" rel="noopener noreferrer" className="cite-link max-w-full truncate">
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                    <span className="truncate">{lead.website}</span>
+                  </a>
+                ) : (
+                  <span className="max-w-full truncate">{lead.website}</span>
+                ))}
               {(lead.source === "wikidata" || lead.source === "osm") && (
                 <span className="badge text-xs capitalize">
                   {lead.source} · {lead.evidenceTier ?? "unverified"}
