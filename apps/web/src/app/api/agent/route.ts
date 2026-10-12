@@ -2820,6 +2820,7 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
         leads,
         decision,
         icp_profile: icpProfile ?? null,
+        market_sizing: marketSizingPayload ?? null,
         investor_scorecard: investorScorecard,
         trace,
         stats: {

@@ -494,6 +494,9 @@
       "leadsFound": "— {count} found",
       "leadsSearching": "Searching Apollo for people matching your target customer…",
       "leadsTitle": "Potential Interviewees",
+      "marketSizing": {
+        "title": "Market sizing basis"
+      },
       "memoTitle": "Decision Memo",
       "moreItems": "+{count} more evidence items",
       "primarySub": "From real respondents",
