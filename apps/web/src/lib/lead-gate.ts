@@ -1,4 +1,7 @@
 // apps/web/src/lib/lead-gate.ts (hygiene half; match added in Task 5)
+import { etld1 } from "@/lib/lead-merge";
+
+export { etld1 };
 export const DOMAIN_BLOCKLIST = [
   "facebook.com", "instagram.com", "linkedin.com", "tiktok.com", "x.com",
   "whatsapp.com", "amazon.ae", "amazon.sa", "noon.com",
@@ -6,12 +9,6 @@ export const DOMAIN_BLOCKLIST = [
 ] as const;
 
 const PARKED_HINTS = ["parked", "sedo", "godaddy", "buy this domain", "domain for sale"];
-
-export function etld1(host: string): string | undefined {
-  const parts = host.toLowerCase().replace(/^www\./, "").split(".");
-  if (parts.length < 2) return undefined;
-  return parts.slice(-2).join(".");
-}
 
 const E164 = /^\+[1-9]\d{7,14}$/;
 
