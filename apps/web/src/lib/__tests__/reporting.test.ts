@@ -318,10 +318,11 @@ describe("agent family budget (Task 8 RED-b)", () => {
 
   test("metered breach trace uses guard_blocked event_type with full payload (Task-5 guard events)", () => {
     const src = fs.readFileSync(path.resolve(process.cwd(), "src/app/api/agent/route.ts"), "utf8");
-    // Exactly the four family-breach sites (intake/market/experiment/memo)
+    // Exactly the five family-breach sites (intake/market/experiment/memo +
+    // lead-finder AI-judge analysis-budget block in runLeadFinderSkill)
     // emit guard_blocked now that m2 widened the trace CHECK.
     const guardSites = src.match(/makeTrace\("executor", "guard_blocked", \{/g) ?? [];
-    expect(guardSites.length).toBe(4);
+    expect(guardSites.length).toBe(5);
     // No breach site still rides on verification: a verification call must
     // never carry the guard_blocked payload flag.
     expect(src).not.toMatch(/makeTrace\("executor", "verification", \{\s*guard_blocked/);
