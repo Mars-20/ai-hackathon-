@@ -71,7 +71,7 @@ export async function rankCandidates(
     // Location tokens from the row's own country field are scope, not
     // activity evidence: a city/country word-match alone must never pass
     // the gate (brief impl did, so "Cairo Cafe" passed via "cairo").
-    const activityAud = [...aud].filter((t) => !countryStems.has(t));
+    const activityAud = [...aud].filter((t) => !countryStems.has(t) && !genericStems.has(t));
     const overlap = activityAud.filter((t) => nameStems.has(t) && !genericStems.has(t));
     const genericOnly = [...aud].some((t) => hay.has(t)) && overlap.length === 0;
     if (genericOnly) { rejected.push({ row, reason: "generic-category" }); continue; }
@@ -92,7 +92,16 @@ export async function rankCandidates(
       aiJudge(`Audience: ${audience.slice(0, 200)}\nCandidates:\n${batch}\nReply one pass/drop per line.`),
       new Promise<never>((_, rej) => setTimeout(() => rej(new Error("ai-timeout")), aiTimeoutMs)),
     ]);
-    undecided.slice(0, 15).forEach((row, i) => {
+    const capped = undecided.slice(0, 15);
+    const wellFormed =
+      Array.isArray(verdicts) &&
+      verdicts.length === capped.length &&
+      verdicts.every((v) => v === "pass" || v === "drop");
+    if (!wellFormed) {
+      for (const row of undecided) rejected.push({ row, reason: "ai-malformed-closed" });
+      return { passed, rejected, aiAssisted: false };
+    }
+    capped.forEach((row, i) => {
       if (verdicts[i] === "pass") passed.push(row);
       else rejected.push({ row, reason: "ai-drop" });
     });

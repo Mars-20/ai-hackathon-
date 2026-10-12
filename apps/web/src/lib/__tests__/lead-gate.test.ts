@@ -51,4 +51,28 @@ describe("activity match", () => {
     expect(r.passed).toHaveLength(0);
     expect(r.aiAssisted).toBe(false);
   });
+
+  it("malformed AI verdicts fail closed with zero passes", async () => {
+    const rows = [
+      { name: "Nile Fintech LLC", country: "Egypt", website: "https://nilefintech.example", source: "wikidata" },
+      { name: "Delta Fintech Group", country: "Egypt", website: "https://deltafintech.example", source: "osm" },
+    ] as RawDiscovery[];
+    const weird = async () => ["maybe", "maybe"];
+    const r = await rankCandidates(rows, "fintech startups Egypt", weird);
+    expect(r.passed).toHaveLength(0);
+    expect(r.rejected).toHaveLength(2);
+    expect(r.aiAssisted).toBe(false);
+  });
+
+  it("short AI verdict arrays fail closed with zero passes", async () => {
+    const rows = [
+      { name: "Nile Fintech LLC", country: "Egypt", website: "https://nilefintech.example", source: "wikidata" },
+      { name: "Delta Fintech Group", country: "Egypt", website: "https://deltafintech.example", source: "osm" },
+    ] as RawDiscovery[];
+    const short = async () => ["pass"];
+    const r = await rankCandidates(rows, "fintech startups Egypt", short);
+    expect(r.passed).toHaveLength(0);
+    expect(r.rejected).toHaveLength(2);
+    expect(r.aiAssisted).toBe(false);
+  });
 });
