@@ -12,7 +12,7 @@ describe("market_data wiring (spec §5.1)", () => {
   });
 
   test("evidence rows are full-shape with pinned opinion strength", () => {
-    expect(routeSrc).toMatch(/source_type: "world_bank"/);
+    expect(routeSrc).toMatch(/source_type: \(v\.source_name === "FRED" \? "fred" : "world_bank"\)/);
     expect(routeSrc).toMatch(/grounding_status: "grounded"/);
     expect(routeSrc).toMatch(/strength: "opinion"/);
     expect(routeSrc).toMatch(/evidence_type: "secondary"/);

@@ -1268,7 +1268,7 @@ async function runMarketResearchSkill(
         startup_id: startup.id,
         assumption_id: criticalAssumption?.id,
         evidence_type: "secondary" as const,
-        // Evidence.source_type: "world_bank" for World Bank rows, "fred" for FRED fallback rows.
+        // Ternary + union cast: brief's `as const` on a ternary does not compile (TS1355); the cast keeps literals assignable to the widened SourceType union.
         source_type: (v.source_name === "FRED" ? "fred" : "world_bank") as "fred" | "world_bank",
         source_url: v.source_url,
         grounding_status: "grounded" as const,
