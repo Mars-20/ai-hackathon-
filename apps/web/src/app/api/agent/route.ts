@@ -1581,7 +1581,7 @@ async function runLeadFinderSkill(
   // Discovery-first: free sources race, fail-soft (either/both down → []).
   // allSettled never rejects; only the withTimeout budget fires — also soft.
   const discoveryT0 = Date.now();
-  let rawRows: RawDiscovery[] = [];
+  const rawRows: RawDiscovery[] = [];
   const discoverySources: string[] = [];
   try {
     const settled = await withTimeout(
