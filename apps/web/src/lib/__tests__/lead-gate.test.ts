@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { checkDomainHygiene } from "@/lib/lead-gate";
+import { checkDomainHygiene, rankCandidates } from "@/lib/lead-gate";
+import type { RawDiscovery } from "@/lib/open-discovery";
 
 describe("domain hygiene", () => {
   it("rejects facebook page URLs (never spend on mega-domains)", async () => {
@@ -28,5 +29,26 @@ describe("domain hygiene", () => {
     );
     expect(r.ok).toBe(false);
     expect(r.reason).toBe("dead-site");
+  });
+});
+
+describe("activity match", () => {
+  it("requires non-category discriminator for generic ICPs", async () => {
+    const rows = [
+      { name: "Cairo Cafe", country: "Cairo", website: "https://cairocafe.example", source: "osm" },
+    ] as RawDiscovery[];
+    const r = await rankCandidates(rows, "restaurants in Cairo");
+    expect(r.passed).toHaveLength(0);
+    expect(r.rejected[0].reason).toBe("generic-category");
+  });
+
+  it("AI timeout fails closed with zero passes", async () => {
+    const rows = [
+      { name: "Nile Fintech LLC", country: "Egypt", website: "https://nilefintech.example", source: "wikidata" },
+    ] as RawDiscovery[];
+    const slow = async () => { await new Promise((res) => setTimeout(res, 50)); return ["pass"]; };
+    const r = await rankCandidates(rows, "fintech startups Egypt", slow, 5);
+    expect(r.passed).toHaveLength(0);
+    expect(r.aiAssisted).toBe(false);
   });
 });
