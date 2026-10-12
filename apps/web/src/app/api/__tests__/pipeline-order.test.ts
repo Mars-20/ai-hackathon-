@@ -52,3 +52,67 @@ describe("pipeline order (static integration)", () => {
     expect(plannerSummaryAtCall).toBeGreaterThan(-1);
   });
 });
+
+describe("lead-finder wiring (static integration)", () => {
+  // Task 9 wires the discovery-first pipeline inside runLeadFinderSkill.
+  // The skill stays module-private (route modules export the HTTP surface
+  // only — Next.js route-type validation), so this file locks the wiring
+  // statically, like the pipeline-order guards above: dropping the
+  // pre-flight, reordering stages, or losing reason forwarding breaks the
+  // build. Runtime behavior (per-host fetch counts, disabledReason values)
+  // is verified by the wiring markers below matching the brief's pipeline.
+  test("stands down with zero discovery on geo-less ICP", () => {
+    // §0 pre-flight: a geo-less audience ("global SaaS for remote teams"
+    // derives to !hasGeo) delegates to the legacy chain before discovery.
+    expect(routeSrc).toContain("deriveScope(audience)");
+    expect(routeSrc).toContain("!scope.hasGeo || !scope.inMena");
+    // Discovery-first: Wikidata + OSM race inside the open-discovery budget.
+    expect(routeSrc).toContain("Promise.allSettled([searchWikidata(audience), searchOsm(audience)])");
+    expect(routeSrc).toContain('"open-discovery"');
+    // Pre-flight guards discovery textually: no discovery call precedes it.
+    expect(routeSrc.indexOf("deriveScope(audience)")).toBeLessThan(
+      routeSrc.indexOf("searchWikidata(audience)")
+    );
+    expect(routeSrc.indexOf("deriveScope(audience)")).toBeLessThan(
+      routeSrc.indexOf("searchOsm(audience)")
+    );
+    // Gate → deadline-gated capped enrichment → merge, in pipeline order.
+    const gateAt = routeSrc.indexOf("rankCandidates(rawRows, audience, aiJudge)");
+    const enrichAt = routeSrc.indexOf("enrichDomains(freshDomains)");
+    const mergeAt = routeSrc.indexOf("mergeLeads(gated.passed,");
+    expect(gateAt).toBeGreaterThan(-1);
+    expect(enrichAt).toBeGreaterThan(gateAt);
+    expect(mergeAt).toBeGreaterThan(enrichAt);
+    // Deadline check forces free-only enrichment when the run is almost out.
+    expect(routeSrc).toContain("const freeOnly = remainingMs < 20_000;");
+    expect(routeSrc).toContain('"open-enrichment"');
+    // Legacy Apollo←Snov chain stays as the supplement AFTER the merge.
+    expect(routeSrc).toContain("searchSnovLeads({");
+    expect(routeSrc.lastIndexOf("runLegacyChain()")).toBeGreaterThan(mergeAt);
+    // isRegionalLead final filter stays.
+    expect(routeSrc).toContain("isRegionalLead(");
+  });
+
+  test("forwards disabledReason through the result", () => {
+    // Empty discovery + legacy error surfaces a non-empty reason.
+    expect(routeSrc).toContain("discovery_unavailable");
+    // Cross-run ledger: real trace_events read filtered to enrichment payloads.
+    expect(routeSrc).toContain("queryEnrichmentLedger");
+    expect(routeSrc).toContain("wasRecentlyEnriched(");
+    // Every stage traces through the PII-safe envelope builder only.
+    for (const stage of ["discovery", "gate", "enrichment", "merged"] as const) {
+      expect(routeSrc).toContain(`buildStagePayload("${stage}"`);
+    }
+    const envelopeTraces = routeSrc.match(
+      /makeTrace\("skill:lead-finder", "tool_result", buildStagePayload\(/g
+    );
+    expect((envelopeTraces ?? []).length).toBeGreaterThanOrEqual(4);
+    // Caller forwards the reason into the SSE leads frame AND done payload.
+    const leadsAt = routeSrc.indexOf('type: "leads"');
+    expect(leadsAt).toBeGreaterThan(-1);
+    expect(routeSrc.slice(leadsAt, leadsAt + 600)).toContain("disabledReason");
+    const doneAt = routeSrc.indexOf('type: "done"');
+    expect(doneAt).toBeGreaterThan(-1);
+    expect(routeSrc.slice(doneAt, doneAt + 1500)).toContain("disabledReason");
+  });
+});

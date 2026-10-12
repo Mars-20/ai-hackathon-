@@ -62,6 +62,14 @@ import { searchLeads } from "@/lib/apollo";
 import { searchSnovLeads } from "@/lib/snov";
 import type { ApolloLead } from "@/lib/apollo";
 import { isRegionalLead, extractGeoHint } from "@/lib/regional";
+import { deriveScope } from "@/lib/mena-geo";
+import { searchWikidata, searchOsm } from "@/lib/open-discovery";
+import type { RawDiscovery } from "@/lib/open-discovery";
+import { rankCandidates } from "@/lib/lead-gate";
+import { enrichDomains, OPEN_DISCOVERY_SPEND_CAP } from "@/lib/snov";
+import { wasRecentlyEnriched } from "@/lib/enrichment-ledger";
+import { mergeLeads, buildStagePayload, etld1 } from "@/lib/lead-merge";
+import type { MergedLead } from "@/lib/lead-merge";
 import { extractProductUrls, appendUrlsToOneLiner } from "@/lib/product-urls";
 import { resolveEffectiveWorkspaceId } from "@/lib/agent-workspace";
 import { withTimeout, resolveTimeoutMs } from "@/lib/timeout";
@@ -86,6 +94,7 @@ import {
 import {
   createAgentFamilyLedger,
   projectFamilyTotal,
+  type AgentFamilyLedger,
 } from "../../../../../../packages/tools/tool-guard.ts";
 
 // ── Provider setup ────────────────────────────────────────────────────────────
@@ -1385,15 +1394,65 @@ Rules: anchor on SOM, never present TAM as the relevant market; prefer MENA/segm
   return allResults;
 }
 
-// ── Lead Finder (skill: lead-finder, Apollo.io REST with Snov.io fallback) ───
+// ── Lead Finder (skill: lead-finder, discovery-first + legacy supplement) ───
+// Pipeline (open-discovery §1): §0 geo pre-flight → free Wikidata/OSM
+// discovery (25s) → relevance gate (AI judge on the analysis family budget)
+// → deadline-gated capped Snov enrichment (20s) → eTLD+1 merge → legacy
+// Apollo←Snov supplement → isRegionalLead final filter. The legacy chain
+// stays as fallback/supplement; every discovery stage traces via
+// buildStagePayload envelopes (counts/domains only — raw channels never
+// enter trace payloads). No new event_types (TraceEventType union is closed).
 // NOTE: .agents/mcp_config.json (apollo-io MCP) is IDE-only for the coding
 // agent — the Next.js runtime uses direct REST via APOLLO_API_KEY
 // (apps/web/.env.local + Vercel env). Returns full result so the caller can
 // always emit an SSE leads event (even empty) instead of silent skip.
+interface LeadFinderOpts {
+  familyLedger?: AgentFamilyLedger;
+  deadline?: number;
+  usageAcc?: AiUsage[];
+}
+
+// Cross-run enrichment ledger (Task 7 contract): the real db.query against
+// trace_events, filtering enrichment-stage payloads by domain. Past runs
+// minted different startup_ids, so the read is actor-scoped
+// (skill:lead-finder, newest-first, capped) following the existing
+// trace_events select/order/limit shape (admin-queries/content.ts), with the
+// domain match done in JS. Fail-open (Task 7): lookup failure → [] →
+// wasRecentlyEnriched returns false and spend stays gated by the cap.
+async function queryEnrichmentLedger(domain: string): Promise<{ at: string }[]> {
+  try {
+    const { createServerSupabaseClient } = await import("@/lib/supabase/server");
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase
+      .from("trace_events")
+      .select("payload,created_at")
+      .eq("actor", "skill:lead-finder")
+      .order("created_at", { ascending: false })
+      .limit(200);
+    if (error || !Array.isArray(data)) return [];
+    const needle = domain.toLowerCase();
+    const hits: { at: string }[] = [];
+    for (const row of data as Array<{ payload?: unknown; created_at?: string }>) {
+      const payload = row.payload as { stage?: unknown; domains?: unknown } | null | undefined;
+      if (!payload || payload.stage !== "enrichment" || !Array.isArray(payload.domains)) continue;
+      if (
+        payload.domains.some((d) => typeof d === "string" && d.toLowerCase() === needle) &&
+        row.created_at
+      ) {
+        hits.push({ at: row.created_at });
+      }
+    }
+    return hits;
+  } catch {
+    return [];
+  }
+}
+
 async function runLeadFinderSkill(
   startup: Startup,
   trace: TraceEvent[],
-  icpSummary: string = ""
+  icpSummary: string = "",
+  opts: LeadFinderOpts = {}
 ): Promise<{ leads: ApolloLead[]; error?: string; provider: string; total: number; disabled?: boolean; disabledReason?: string }> {
   const t0 = Date.now();
   trace.push(
@@ -1404,95 +1463,356 @@ async function runLeadFinderSkill(
     })
   );
 
-  // ICP-shaped audience: the 5-dimension summary sharpens Apollo titles/geo;
+  // ICP-shaped audience: the 5-dimension summary sharpens discovery scope;
   // empty falls back to today's target_customer behavior.
   const audience = icpSummary ? truncateField(icpSummary, 200) : (startup.target_customer || startup.domain);
-  const result = await searchLeads({
-    targetCustomer: audience,
-    domain: startup.domain,
-    keywords: startup.name,
-    limit: 10,
-  });
 
-  // Snov.io fallback: Apollo Free plans are denied at 403 API_INACCESSIBLE.
-  // Snov Database Search is free; only capped email reveals cost credits.
-  if (result.error) {
-    trace.push(
-      makeTrace("skill:lead-finder", "error", {
-        error: result.error,
-        provider: result.provider,
-        fallback: "snov",
-      })
-    );
-    const snov = await searchSnovLeads({
+  // Legacy Apollo←Snov chain (fallback/supplement): preserved verbatim —
+  // Apollo first, Snov Database Search on Apollo error, isRegionalLead
+  // filter, disabled envelope when nothing regional matches.
+  async function runLegacyChain(): Promise<{ leads: ApolloLead[]; error?: string; provider: string; total: number; disabled?: boolean; disabledReason?: string }> {
+    const result = await searchLeads({
       targetCustomer: audience,
       domain: startup.domain,
+      keywords: startup.name,
       limit: 10,
     });
-    if (!snov.error && snov.leads.length > 0) {
-      const regional = snov.leads.filter((l) => isRegionalLead(l, icpSummary));
-      const latency = Date.now() - t0;
-      if (regional.length === 0) {
+
+    // Snov.io fallback: Apollo Free plans are denied at 403 API_INACCESSIBLE.
+    // Snov Database Search is free; only capped email reveals cost credits.
+    if (result.error) {
+      trace.push(
+        makeTrace("skill:lead-finder", "error", {
+          error: result.error,
+          provider: result.provider,
+          fallback: "snov",
+        })
+      );
+      const snov = await searchSnovLeads({
+        targetCustomer: audience,
+        domain: startup.domain,
+        limit: 10,
+      });
+      if (!snov.error && snov.leads.length > 0) {
+        const regional = snov.leads.filter((l) => isRegionalLead(l, icpSummary));
+        const latency = Date.now() - t0;
+        if (regional.length === 0) {
+          trace.push(
+            makeTrace(
+              "skill:lead-finder",
+              "tool_result",
+              {
+                leads_disabled: true,
+                reason: "no_regional_match",
+                provider: snov.provider,
+              },
+              { latency_ms: latency }
+            )
+          );
+          return { leads: [], provider: snov.provider, total: snov.total, disabled: true, disabledReason: "no_regional_match" };
+        }
         trace.push(
           makeTrace(
             "skill:lead-finder",
             "tool_result",
             {
-              leads_disabled: true,
-              reason: "no_regional_match",
+              leads_found: regional.length,
+              total_available: snov.total,
               provider: snov.provider,
+              fallback_from: result.provider,
             },
             { latency_ms: latency }
           )
         );
-        return { leads: [], provider: snov.provider, total: snov.total, disabled: true, disabledReason: "no_regional_match" };
+        return { leads: regional, provider: snov.provider, total: snov.total };
       }
       trace.push(
-        makeTrace(
-          "skill:lead-finder",
-          "tool_result",
-          {
-            leads_found: regional.length,
-            total_available: snov.total,
-            provider: snov.provider,
-            fallback_from: result.provider,
-          },
-          { latency_ms: latency }
-        )
+        makeTrace("skill:lead-finder", "error", {
+          error: snov.error ?? "Snov fallback returned no leads",
+          provider: snov.provider,
+        })
       );
-      return { leads: regional, provider: snov.provider, total: snov.total };
+      return { leads: [], error: snov.error ?? result.error, provider: snov.provider, total: snov.total, disabled: true, disabledReason: snov.error ?? result.error };
     }
+
+    const latency = Date.now() - t0;
+
+    const regional = (result.leads ?? []).filter((l) => isRegionalLead(l, icpSummary));
+    if (regional.length === 0) {
+      trace.push(makeTrace("skill:lead-finder", "tool_result", { leads_disabled: true, reason: result.error ?? "no_regional_match", provider: result.provider }));
+      return { leads: [], error: result.error, provider: result.provider, total: result.total, disabled: true, disabledReason: result.error ?? "no_regional_match" };
+    }
+
     trace.push(
-      makeTrace("skill:lead-finder", "error", {
-        error: snov.error ?? "Snov fallback returned no leads",
-        provider: snov.provider,
-      })
+      makeTrace(
+        "skill:lead-finder",
+        "tool_result",
+        {
+          leads_found: regional.length,
+          total_available: result.total,
+          provider: result.provider,
+        },
+        { latency_ms: latency }
+      )
     );
-    return { leads: [], error: snov.error ?? result.error, provider: snov.provider, total: snov.total, disabled: true, disabledReason: snov.error ?? result.error };
+
+    return { leads: regional, provider: result.provider, total: result.total };
   }
 
-  const latency = Date.now() - t0;
-
-  const regional = (result.leads ?? []).filter((l) => isRegionalLead(l, icpSummary));
-  if (regional.length === 0) {
-    trace.push(makeTrace("skill:lead-finder", "tool_result", { leads_disabled: true, reason: result.error ?? "no_regional_match", provider: result.provider }));
-    return { leads: [], error: result.error, provider: result.provider, total: result.total, disabled: true, disabledReason: result.error ?? "no_regional_match" };
+  // §0 pre-flight: geo-less or non-MENA audiences skip discovery entirely
+  // (zero spend/latency) and delegate straight to the legacy chain.
+  const scope = deriveScope(audience);
+  if (!scope.hasGeo || !scope.inMena) {
+    trace.push(
+      makeTrace("skill:lead-finder", "tool_result", buildStagePayload("discovery", {
+        count: 0,
+        rawCount: 0,
+        sources: [],
+        cities: scope.cities,
+        countries: scope.countries,
+        scope: "stand-down-geo-less",
+        latencyMs: Date.now() - t0,
+      }))
+    );
+    return runLegacyChain();
   }
 
+  // Discovery-first: free sources race, fail-soft (either/both down → []).
+  // allSettled never rejects; only the withTimeout budget fires — also soft.
+  const discoveryT0 = Date.now();
+  let rawRows: RawDiscovery[] = [];
+  const discoverySources: string[] = [];
+  try {
+    const settled = await withTimeout(
+      Promise.allSettled([searchWikidata(audience), searchOsm(audience)]),
+      25_000,
+      "open-discovery"
+    );
+    const [wikidata, osm] = settled;
+    if (wikidata.status === "fulfilled") {
+      rawRows.push(...wikidata.value);
+      discoverySources.push("wikidata");
+    }
+    if (osm.status === "fulfilled") {
+      rawRows.push(...osm.value);
+      discoverySources.push("osm");
+    }
+  } catch {
+    // Discovery budget fired — fail-soft into gate/legacy with what we have.
+  }
   trace.push(
-    makeTrace(
-      "skill:lead-finder",
-      "tool_result",
-      {
-        leads_found: regional.length,
-        total_available: result.total,
-        provider: result.provider,
-      },
-      { latency_ms: latency }
-    )
+    makeTrace("skill:lead-finder", "tool_result", buildStagePayload("discovery", {
+      count: rawRows.length,
+      rawCount: rawRows.length,
+      sources: discoverySources,
+      cities: scope.cities,
+      countries: scope.countries,
+      latencyMs: Date.now() - discoveryT0,
+    }))
   );
 
-  return { leads: regional, provider: result.provider, total: result.total };
+  // Gate: relevance discriminator with the AI judge wired to the route's
+  // existing AI helper. External text (ICP audience + Wikidata/OSM candidate
+  // rows, composed inside rankCandidates) enters the prompt UNTRUSTED.
+  // The lead phase lacked an analysis-family ledger hook — added here,
+  // mirroring the market/memo BEFORE-call assert + AFTER-call record.
+  const gateT0 = Date.now();
+  const leadFamily = "analysis";
+  const leadFallback = agentFamilyFallbackCost(leadFamily);
+  const ledger = opts.familyLedger;
+  if (ledger) {
+    try {
+      assertAgentFamilyBudget(ledger, leadFamily, leadFallback);
+    } catch {
+      const leadProjected = projectFamilyTotal(ledger, leadFamily, leadFallback);
+      const leadBreach = agentFamilyBreach(leadFamily, leadProjected);
+      trace.push(
+        makeTrace("executor", "guard_blocked", {
+          guard_blocked: true,
+          code: "TOOL_FAMILY_BUDGET_EXCEEDED",
+          family: leadFamily,
+          consumed: false,
+          projected: leadProjected,
+          cap: leadBreach.cap,
+          retryAfter: leadBreach.retryAfter,
+        })
+      );
+      throw Object.assign(new Error(leadBreach.message), {
+        status: 429,
+        retryAfter: leadBreach.retryAfter,
+      });
+    }
+  }
+  const judgeUsage: AiUsage[] = [];
+  const aiJudge = async (batch: string): Promise<string[]> => {
+    const raw = await callAIWithFallback({
+      prompt: `Judge each candidate against the target audience. Reply with exactly one verdict per line, in order: "pass" or "drop", nothing else.\n${toUntrusted(batch)}`,
+      systemPrompt: "You are the lead-gate relevance judge for a Validation Copilot. Reply ONLY with one pass/drop verdict per line.",
+      trace,
+      skillName: "lead-finder",
+      usageAcc: judgeUsage,
+    });
+    return raw
+      .split(/\r?\n/)
+      .map((line) => line.trim().toLowerCase())
+      .filter((line) => line.length > 0);
+  };
+  const gated = await rankCandidates(rawRows, audience, aiJudge);
+  if (ledger && judgeUsage.length > 0) {
+    ledger.record(leadFamily, costFromUsage(judgeUsage, "gemini_call"));
+  }
+  if (opts.usageAcc && judgeUsage.length > 0) {
+    opts.usageAcc.push(...judgeUsage);
+  }
+  trace.push(
+    makeTrace("skill:lead-finder", "tool_result", buildStagePayload("gate", {
+      passed: gated.passed.length,
+      rejected: gated.rejected.length,
+      count: rawRows.length,
+      reasons: [...new Set(gated.rejected.map((r) => r.reason))],
+      aiAssisted: gated.aiAssisted,
+      latencyMs: Date.now() - gateT0,
+    }))
+  );
+
+  // Enrichment: deadline check first — under 20s of run budget left means
+  // free-only (discovery leads still flow, no credit spend). Domains are
+  // normalized to eTLD+1 so ledger lookups and the merge key agree;
+  // recently-enriched domains skip via the cross-run ledger. Exhausted means
+  // stop-do-not-retry (also true on empty-stop / no-creds), and
+  // creditsUsed>=cap counts as exhausted for cross-batch safety.
+  const enrichT0 = Date.now();
+  const remainingMs = (opts.deadline ?? Date.now() + BUDGET.HARD_TIMEOUT_MS) - Date.now();
+  const freeOnly = remainingMs < 20_000;
+  const candidateDomains = [
+    ...new Set(
+      gated.passed.flatMap((row) => {
+        if (!row.website) return [];
+        try {
+          const key = etld1(new URL(row.website).hostname);
+          return key ? [key.toLowerCase()] : [];
+        } catch {
+          return [];
+        }
+      })
+    ),
+  ];
+  const freshness = await Promise.all(
+    candidateDomains.map(async (domain) => ({
+      domain,
+      fresh: !(await wasRecentlyEnriched(domain, 7, { query: queryEnrichmentLedger })),
+    }))
+  );
+  const freshDomains = freshness.filter((f) => f.fresh).map((f) => f.domain);
+  let enriched: { domain: string; emails: { email: string; name?: string; title?: string }[] }[] = [];
+  let creditsUsed = 0;
+  let enrichmentExhausted = true;
+  if (!freeOnly && freshDomains.length > 0) {
+    try {
+      const enrichment = await withTimeout(enrichDomains(freshDomains), 20_000, "open-enrichment");
+      enriched = enrichment.enriched;
+      creditsUsed = enrichment.creditsUsed;
+      enrichmentExhausted = enrichment.exhausted || enrichment.creditsUsed >= OPEN_DISCOVERY_SPEND_CAP;
+    } catch {
+      // Enrichment down — fail-soft: discovery leads still flow unenriched.
+      enriched = [];
+      creditsUsed = 0;
+      enrichmentExhausted = true;
+    }
+  }
+  trace.push(
+    makeTrace("skill:lead-finder", "tool_result", buildStagePayload("enrichment", {
+      domains: enriched.map((e) => e.domain),
+      domainCount: freshDomains.length,
+      channelsFound: enriched.reduce((n, e) => n + e.emails.length, 0),
+      creditsUsed,
+      exhausted: enrichmentExhausted,
+      latencyMs: Date.now() - enrichT0,
+    }))
+  );
+
+  // Merge: eTLD+1 union (enrichment only fills empty email slots; orphan
+  // enrichments with no discovery group are ignored). Enriched domains are
+  // re-normalized to eTLD+1 before the merge to avoid orphan-miss on
+  // full-host domains.
+  const mergeT0 = Date.now();
+  const normalizedEnriched = enriched.map((e) => ({
+    domain: (etld1(e.domain) ?? e.domain).toLowerCase(),
+    emails: e.emails,
+  }));
+  const { leads: merged, deduped } = mergeLeads(gated.passed, normalizedEnriched);
+  trace.push(
+    makeTrace("skill:lead-finder", "tool_result", buildStagePayload("merged", {
+      count: merged.length,
+      deduped,
+      enrichedCount: merged.filter((m) => m.enriched).length,
+      domains: normalizedEnriched.map((e) => e.domain),
+      latencyMs: Date.now() - mergeT0,
+    }))
+  );
+
+  // Legacy supplement + isRegionalLead final filter. Merged leads map onto
+  // the ApolloLead contract (extra display channels ride along as runtime
+  // fields for Task 11 — phone/website/source/enriched/evidenceTier).
+  const discoveryLeads: ApolloLead[] = merged.map((m: MergedLead) => ({
+    id: crypto.randomUUID(),
+    name: m.company,
+    title: "",
+    company: m.company,
+    email: m.email ?? null,
+    linkedin_url: m.linkedin_url ?? null,
+    city: null,
+    country: m.country,
+    seniority: null,
+    headline: null,
+    ...(m.phone ? { phone: m.phone } : {}),
+    ...(m.website ? { website: m.website } : {}),
+    source: m.source,
+    enriched: m.enriched,
+    evidenceTier: m.evidenceTier,
+  }) as ApolloLead);
+  const legacyResult = await runLegacyChain();
+  const regional = [...discoveryLeads, ...legacyResult.leads].filter((l) => isRegionalLead(l, icpSummary));
+
+  const latency = Date.now() - t0;
+  if (regional.length > 0) {
+    const provider = merged.length > 0 ? "open-discovery" : legacyResult.provider;
+    trace.push(
+      makeTrace(
+        "skill:lead-finder",
+        "tool_result",
+        {
+          leads_found: regional.length,
+          total_available: regional.length,
+          provider,
+          ...(merged.length > 0 && legacyResult.leads.length > 0 ? { fallback_from: legacyResult.provider } : {}),
+        },
+        { latency_ms: latency }
+      )
+    );
+    return { leads: regional, provider, total: regional.length };
+  }
+
+  // Nothing usable: both discovery sources down/empty plus a legacy error
+  // surfaces discovery_unavailable; any other empty outcome keeps the
+  // legacy reason (or no_regional_match).
+  const disabledReason =
+    rawRows.length === 0 && legacyResult.error ? "discovery_unavailable" : (legacyResult.error ?? "no_regional_match");
+  trace.push(
+    makeTrace("skill:lead-finder", "tool_result", {
+      leads_disabled: true,
+      reason: disabledReason,
+      provider: legacyResult.provider,
+    })
+  );
+  return {
+    leads: [],
+    error: legacyResult.error,
+    provider: legacyResult.provider,
+    total: legacyResult.total,
+    disabled: true,
+    disabledReason,
+  };
 }
 
 // ── Experiment Designer (skill: experiment-designer + survey-designer) ─────────
@@ -2734,16 +3054,25 @@ export async function POST(req: NextRequest) {
       // this phase — empty means "no matches / key misconfigured", visible in
       // trace + UI instead of a perceived freeze after experiment.
       await send({ type: "phase", phase: "leads", trace: [...trace] });
-      const leadResult = await runLeadFinderSkill(startup, trace, icpSummary);
+      const leadJudgeUsage: AiUsage[] = [];
+      const leadResult = await runLeadFinderSkill(startup, trace, icpSummary, {
+        familyLedger,
+        deadline,
+        usageAcc: leadJudgeUsage,
+      });
       const leads = leadResult.leads;
       toolCalls++;
       totalCost += extractUsageCost(undefined, "search");
+      if (leadJudgeUsage.length > 0) {
+        totalCost += costFromUsage(leadJudgeUsage, "gemini_call");
+      }
       checkTimeout();
       assertPhaseBudget(totalCost, toolCalls);
       await send({
         type: "leads",
         leads,
         disabled: leadResult.disabled ?? false,
+        disabledReason: leadResult.disabledReason ?? null,
         message: leads.length > 0
           ? `Found ${leads.length} potential interviewees matching "${startup.target_customer || startup.domain}" — reach out to validate your assumptions with real people.`
           : (leadResult.error ?? "No matching interviewees found for this target customer."),
@@ -2990,6 +3319,7 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
         evidence: allEvidence,
         experiment,
         leads,
+        disabledReason: leadResult.disabledReason ?? null,
         decision,
         icp_profile: icpProfile ?? null,
         market_sizing: marketSizingPayload ?? null,
