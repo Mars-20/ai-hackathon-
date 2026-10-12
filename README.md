@@ -77,7 +77,7 @@ User Input → Router (Groq) → Planner (Gemini) → Executor (code) → Verifi
 |-------|--------------------------------------|------|-----------|
 | **Router** | `llama-3.3-70b-versatile` (`GROQ_ROUTER_MODEL`) | Classify intent, select skill, assign L0–L3 | Handles Groq rate-limit headers + backoff |
 | **Planner** | `gemini-2.5-flash` (`GEMINI_PLANNER_MODEL`) | Break task into tool calls via active skill playbook; `google_search` grounding always on for market claims | Must request structured JSON via `responseSchema`; never does arithmetic in prose |
-| **Executor** | Deterministic TypeScript | Calls tools one-by-one, retry/backoff, budget guard | Max **$0.50 / task, 15 tool calls, 90s timeout**. Never skips calls, never fabricates results. Writes every call to `trace_events` |
+| **Executor** | Deterministic TypeScript | Calls tools one-by-one, retry/backoff, budget guard | Max **$0.50 / task, 20 tool calls, 90s timeout**. Never skips calls, never fabricates results. Writes every call to `trace_events` |
 | **Verifier** | `gemini-2.5-flash` (`GEMINI_VERIFIER_MODEL`) | Compares Planner draft vs **actual** tool results | Strips/flags unmatched claims. **Never skipped** to save latency — this is the anti-hallucination core |
 
 **Tools (MVP):** `packages/tools/` + `apps/web/src/lib/`

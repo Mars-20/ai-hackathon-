@@ -104,7 +104,7 @@ create table if not exists evidence (
   workspace_id uuid references workspaces(id) on delete cascade,
   assumption_id uuid references assumptions(id) on delete set null,
   evidence_type text not null check (evidence_type in ('secondary','primary')),
-  source_type text check (source_type in ('web_search','interview','survey','preorder','usage_data')),
+  source_type text check (source_type in ('web_search','interview','survey','preorder','usage_data','world_bank','fred','google_trends','wikipedia')),
   source_url text,
   claim text not null,
   strength text not null check (strength in ('opinion','intent','time_given','contact_shared','commitment')),

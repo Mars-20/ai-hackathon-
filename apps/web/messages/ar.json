@@ -493,6 +493,17 @@
       "icpTitle": "العميل المثالي والسوق",
       "leadsFound": "— {count} موجود",
       "leadsSearching": "بندور في Apollo على ناس شبه العميل المستهدف...",
+      "marketSizing": {
+        "title": "أساس تحديد حجم السوق"
+      },
+      "competitors": {
+        "title": "تحليل المنافسين",
+        "positioning": "التموضع",
+        "pricing": "إشارات التسعير",
+        "funding": "إشارات التمويل",
+        "gaps": "الفجوات الوظيفية",
+        "regional": "الملاءمة الإقليمية"
+      },
       "memoTitle": "مذكرة القرار",
       "moreItems": "+{count} عناصر أدلة كمان",
       "primarySub": "من مشاركين حقيقيين",

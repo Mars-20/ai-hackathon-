@@ -23,7 +23,8 @@ describe("budget metering", () => {
 
   test("budget exceeded mid-loop blocks", () => {
     expect(isBudgetExceeded(0.51, 0)).toBe(true);
-    expect(isBudgetExceeded(0, 15)).toBe(true);
+    expect(isBudgetExceeded(0, 20)).toBe(true);
+    expect(isBudgetExceeded(0, 15)).toBe(false); // 15 is now legal headroom
   });
 });
 

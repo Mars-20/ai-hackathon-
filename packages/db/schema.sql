@@ -44,7 +44,7 @@ create table if not exists evidence (
   evidence_type text not null
     check (evidence_type in ('secondary', 'primary')),
   source_type text
-    check (source_type in ('web_search', 'interview', 'survey', 'preorder', 'usage_data')),
+    check (source_type in ('web_search','interview','survey','preorder','usage_data','world_bank','fred','google_trends','wikipedia')),
   source_url text,
   claim text not null,
   strength text not null

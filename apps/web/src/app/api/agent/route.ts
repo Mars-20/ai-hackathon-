@@ -67,6 +67,7 @@ import { resolveEffectiveWorkspaceId } from "@/lib/agent-workspace";
 import { withTimeout, resolveTimeoutMs } from "@/lib/timeout";
 import { getGeminiKeys, getGroqKeys, isQuotaError } from "@/lib/provider-keys";
 import { matchClaimsToSources, searchExa } from "@/lib/exa-search";
+import { fetchMarketData, mapGeoHintToIso2, type MarketDataValue } from "../../../../../../packages/tools/market-data";
 import { resolveAgentGate } from "@/lib/entitlements";
 import type { EntitlementStatus } from "@/lib/entitlements";
 import { evaluateTrialStart } from "@/lib/trial-claims";
@@ -1251,6 +1252,45 @@ async function runMarketResearchSkill(
     }
   }
 
+  // market_data tool (spec §5.1): World Bank denominators for synthesis.
+  // Full Evidence rows PREPENDED so they occupy the first slots of the
+  // synthesis slice(0,12) and the UI slice(0,8) caps.
+  let marketDataValues: MarketDataValue[] = [];
+  try {
+    const marketData = await fetchMarketData({
+      indicators: ["SP.POP.TOTL", "NY.GDP.MKTP.CD"],
+      countries: mapGeoHintToIso2(geoHint),
+    });
+    marketDataValues = marketData.values;
+    trace.push(
+      makeTrace("tool", "tool_result", {
+        tool: "market_data",
+        values_count: marketData.values.length,
+        insufficient: marketData.insufficient ?? false,
+        countries: [...new Set(marketData.values.map((v) => v.country))],
+      })
+    );
+  } catch (err) {
+    trace.push(makeTrace("tool", "error", { tool: "market_data", error: String(err) }));
+  }
+  if (marketDataValues.length > 0) {
+    allResults.unshift(
+      ...marketDataValues.map((v) => ({
+        id: crypto.randomUUID(),
+        startup_id: startup.id,
+        assumption_id: criticalAssumption?.id,
+        evidence_type: "secondary" as const,
+        // Ternary + union cast: brief's `as const` on a ternary does not compile (TS1355); the cast keeps literals assignable to the widened SourceType union.
+        source_type: (v.source_name === "FRED" ? "fred" : "world_bank") as "fred" | "world_bank",
+        source_url: v.source_url,
+        grounding_status: "grounded" as const,
+        claim: `${v.indicator}: ${v.value} (${v.unit}) in ${v.country}, ${v.year} — ${v.source_name}`,
+        strength: "opinion" as const,
+        collected_at: new Date().toISOString(),
+      }))
+    );
+  }
+
   // Synthesis: grounded TAM/SAM/SOM + competitor landscape (icp-market-sizing).
   // Numbers must cite tool-returned URLs; ungrounded numbers are dropped.
   let marketSizing: MarketNumbers | null = null;
@@ -1270,15 +1310,34 @@ async function runMarketResearchSkill(
         tam: { type: SchemaType.OBJECT, properties: sizedProps("source_url") },
         sam: { type: SchemaType.OBJECT, properties: sizedProps("source_note") },
         som: { type: SchemaType.OBJECT, properties: sizedProps("basis") },
-        competitors: { type: SchemaType.ARRAY, items: { type: SchemaType.STRING } },
+        competitors: {
+          type: SchemaType.ARRAY,
+          items: {
+            type: SchemaType.OBJECT,
+            properties: {
+              name: { type: SchemaType.STRING },
+              positioning: { type: SchemaType.STRING },
+              pricing_signal: { type: SchemaType.STRING },
+              funding_signal: { type: SchemaType.STRING },
+              feature_gap: { type: SchemaType.STRING },
+              regional_fit: { type: SchemaType.STRING },
+            },
+            required: ["name"],
+          },
+        },
       },
       required: ["tam", "sam", "som", "competitors"],
     };
+    const marketDataPrompt = marketDataValues.length > 0
+      ? `\nMARKET DATA (tool-grounded):\n${toUntrusted(
+          marketDataValues.map((v) => `- ${v.indicator}: ${v.value} (${v.unit}) in ${v.country}, ${v.year} (${v.source_url})`).join("\n")
+        )}\nAnchor population/GDP denominators on these values; cite their source_url in calculation_method.`
+      : "";
     const synthPrompt = `Summarize the closeable market from these tool results (URLs are tool-grounded; invent none).
 ICP: ${toUntrusted(icpSummary || "not specified")}
-RESULTS:
-${toUntrusted(allResults.slice(0, 12).map((r) => `- [${r.source_type}] ${r.claim}${r.source_url ? ` (${r.source_url})` : ""}`).join("\n"))}
-Rules: anchor on SOM, never present TAM as the relevant market; prefer MENA/segment URLs; drop any number without a cited URL; label remainder insufficient evidence. Include acv_estimate, reachable_units, calculation_method per market-research playbook §4 (e.g. 50,000 creators in MENA × $240/yr = $12M SAM). Label preliminary when URLs are absent.`;
+- RESULTS:
+${toUntrusted(allResults.slice(0, 12).map((r) => `- [${r.source_type}] ${r.claim}${r.source_url ? ` (${r.source_url})` : ""}`).join("\n"))}${marketDataPrompt}
+Rules: anchor on SOM, never present TAM as the relevant market; prefer MENA/segment URLs; drop any number without a cited URL; label remainder insufficient evidence. Include acv_estimate, reachable_units, calculation_method per market-research playbook §4 (e.g. 50,000 creators in MENA × $240/yr = $12M SAM). Label preliminary when URLs are absent. For competitors: each field (positioning/pricing_signal/funding_signal/feature_gap/regional_fit) must cite only URLs returned by this run's web searches or say "insufficient evidence" — invent no URLs.`;
     const synthText = await callAIWithFallback({
       prompt: composePrompt(synthPrompt, ""),
       systemPrompt: "You are the market-sizing synthesizer for a Validation Copilot. Respond ONLY with valid JSON.",
@@ -1287,7 +1346,16 @@ Rules: anchor on SOM, never present TAM as the relevant market; prefer MENA/segm
       skillName: "market-sizing",
       usageAcc,
     });
-    const parsed = parseJsonSafely<(MarketNumbers & { competitors?: string[] }) | null>(synthText, null);
+    const parsed = parseJsonSafely<(MarketNumbers & {
+      competitors?: Array<{
+        name: string;
+        positioning?: string;
+        pricing_signal?: string;
+        funding_signal?: string;
+        feature_gap?: string;
+        regional_fit?: string;
+      }>;
+    }) | null>(synthText, null);
     if (parsed && (parsed.tam?.value || parsed.sam?.value || parsed.som?.value)) {
       // Normalize with defaults: a partial object (missing tam/sam/som) must
       // degrade, never throw downstream in buildMarketCtx (fail-soft §3.2).
@@ -2584,13 +2652,13 @@ export async function POST(req: NextRequest) {
       }
       const researchUsage: AiUsage[] = [];
       const secondaryEvidence = await runMarketResearchSkill(startup, assumptions, trace, researchUsage, icpSummary);
-      toolCalls += 4; // 3 search queries + 1 market-sizing synthesis
-      totalCost += costFromUsage(researchUsage, "gemini_call") + 3 * extractUsageCost(undefined, "search");
+      toolCalls += 5; // 3 search queries + 1 market_data + 1 market-sizing synthesis
+      totalCost += costFromUsage(researchUsage, "gemini_call") + 4 * extractUsageCost(undefined, "search");
       // Task-8 clamp fix: the analysis-family ledger carries the stage LLM
-      // spend ONLY. The 3 web-search fees stay in the global totalCost above
+      // spend ONLY. The web-search fees stay in the global totalCost above
       // (and workspace spend) — attributing them to analysis loaded the ledger
-      // with a flat 0.006, so the memo BEFORE-call assert (ledger + 0.004
-      // fallback vs the 0.007 cap) fired on EVERY run even at zero LLM cost.
+      // with a flat fee, so the memo BEFORE-call assert fired on EVERY run
+      // even at zero LLM cost.
       familyLedger.record(marketFamily, costFromUsage(researchUsage, "gemini_call"));
       checkTimeout();
       assertPhaseBudget(totalCost, toolCalls);
@@ -2841,7 +2909,7 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
                 unverified: gate.ungrounded.length,
               })
             );
-            await supabase.from("evidence").insert(
+            const { error: evidenceInsertError } = await supabase.from("evidence").insert(
               allEvidence.map((e) => ({
                 id: e.id, startup_id: startup.id, workspace_id: workspaceId || null,
                 assumption_id: e.assumption_id ?? null, evidence_type: e.evidence_type,
@@ -2850,6 +2918,9 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
                 claim: e.claim, strength: e.strength, sample_size: e.sample_size ?? null,
               }))
             );
+            if (evidenceInsertError) {
+              trace.push(makeTrace("executor", "error", { persist_warning: `evidence insert failed: ${evidenceInsertError.message}` }));
+            }
           }
           await supabase.from("decisions").insert(
             buildDecisionInsert(decision, investorScorecard, workspaceId || null)
@@ -2921,6 +2992,13 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
         leads,
         decision,
         icp_profile: icpProfile ?? null,
+        market_sizing: marketSizingPayload ?? null,
+        competitors: (() => {
+          const payload = [...trace].reverse().find(
+            (t) => Array.isArray(t.payload?.competitors)
+          )?.payload?.competitors;
+          return Array.isArray(payload) ? payload : [];
+        })(),
         investor_scorecard: investorScorecard,
         trace,
         stats: {

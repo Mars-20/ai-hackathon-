@@ -494,6 +494,17 @@
       "leadsFound": "— {count} found",
       "leadsSearching": "Searching Apollo for people matching your target customer…",
       "leadsTitle": "Potential Interviewees",
+      "marketSizing": {
+        "title": "Market sizing basis"
+      },
+      "competitors": {
+        "title": "Competitor teardown",
+        "positioning": "Positioning",
+        "pricing": "Pricing signals",
+        "funding": "Funding signals",
+        "gaps": "Feature gaps",
+        "regional": "Regional fit"
+      },
       "memoTitle": "Decision Memo",
       "moreItems": "+{count} more evidence items",
       "primarySub": "From real respondents",
