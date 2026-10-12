@@ -269,3 +269,97 @@ async function attemptSnovSearch(
 
     return { leads, total, provider: "snov" };
 }
+
+// ── Open-discovery domain enrichment (Task 6) ───────────────────────────────
+// Step 0 findings (read 2026-10-12 from https://snov.io/api, "POST Domain
+// search" section) — quoted pricing:
+//   "Company info, emails and prospect profile requests[:] 1 credit per each
+//   POST request. You won't be charged if you get no results."
+//   "Prospect profile emails[:] 1 credit for every prospect profile with an
+//   email."
+// Confirmed contract used below:
+// - POST https://api.snov.io/v2/domain-search/domain-emails/start with form
+//   field `domain` (+ Bearer token) → { meta.task_hash, links.result }.
+// - GET links.result (+ Bearer) → { status, data: [{ email }],
+//   meta.total_count }. Result GETs are free; the POST is the cost event.
+// - Pricing WAS confirmable, so this ships metered (not DISABLED).
+// Spend-safety derived from the quote: the counter `spent` increments ONLY
+// on a confirmed-paid cost event = a domain POST whose result returns ≥1
+// email. Empty results are free ("You won't be charged if you get no
+// results") → counter untouched + empty-stop. This function NEVER calls the
+// per-prospect search-emails reveal endpoints, so each domain costs at most
+// 1 credit. Fail-closed rotation: unlike searchSnovLeads (which rotates
+// pairs on 402/401), the FIRST credit error ends the run with
+// { exhausted: true } — no next-pair attempt. Non-credit failures throw
+// (fail fast, exactly as before). Raw emails are never traced/logged here
+// (counts only); Task 8 owns trace payloads.
+export const OPEN_DISCOVERY_SPEND_CAP = 5;
+
+export interface DomainEnrichment {
+  domain: string;
+  emails: { email: string; name?: string; title?: string }[];
+}
+
+export interface DomainEnrichmentResult {
+  enriched: DomainEnrichment[];
+  creditsUsed: number;
+  exhausted: boolean;
+}
+
+export async function enrichDomains(
+  domains: string[],
+  opts?: { maxSpend?: number }
+): Promise<DomainEnrichmentResult> {
+  const cap = opts?.maxSpend ?? OPEN_DISCOVERY_SPEND_CAP;
+  const pairs = getSnovCredentialPairs();
+  if (pairs.length === 0) return { enriched: [], creditsUsed: 0, exhausted: true };
+  // Fail-closed: pin the whole run to the first pair; never rotate.
+  const creds = pairs[0];
+  const enriched: DomainEnrichment[] = [];
+  let spent = 0;
+  for (const domain of domains) {
+    if (spent >= cap) return { enriched, creditsUsed: spent, exhausted: true };
+    let token: string;
+    try {
+      token = await getSnovToken(creds);
+    } catch (err) {
+      if (isSnovCreditError(err)) return { enriched, creditsUsed: spent, exhausted: true };
+      throw err;
+    }
+    const form = new URLSearchParams();
+    form.append("domain", domain);
+    const startRes = await fetch(`${SNOV_BASE}/v2/domain-search/domain-emails/start`, {
+      method: "POST",
+      headers: { Authorization: "Bearer " + token },
+      body: form,
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!startRes.ok) {
+      const errText = await startRes.text().catch(() => "");
+      const err = new Error("Snov search error " + startRes.status + ": " + errText.slice(0, 200));
+      if (isSnovCreditError(err)) return { enriched, creditsUsed: spent, exhausted: true };
+      throw err;
+    }
+    const startData = (await startRes.json()) as { links?: { result?: string }; meta?: { task_hash?: string } };
+    const resultUrl =
+      startData.links?.result ??
+      (startData.meta?.task_hash ? `${SNOV_BASE}/v2/domain-search/domain-emails/result/${startData.meta.task_hash}` : null);
+    if (!resultUrl) throw new Error("Snov search error: missing result URL");
+    let result: { status?: string; data?: { email?: string }[] };
+    try {
+      result = await pollResult<{ status?: string; data?: { email?: string }[] }>(resultUrl, token, 4);
+    } catch (err) {
+      if (isSnovCreditError(err)) return { enriched, creditsUsed: spent, exhausted: true };
+      throw err;
+    }
+    const emails = (result.data ?? [])
+      .filter((d): d is { email: string } => typeof d?.email === "string" && d.email.length > 0)
+      .map((d) => ({ email: d.email }));
+    // Empty-stop: free (no charge per Step 0 quote) → remaining domains skipped.
+    if (emails.length === 0) return { enriched, creditsUsed: spent, exhausted: true };
+    // Confirmed-paid cost event: non-empty result → exactly 1 credit charged.
+    spent += 1;
+    enriched.push({ domain, emails });
+  }
+  return { enriched, creditsUsed: spent, exhausted: false };
+}
