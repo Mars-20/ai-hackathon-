@@ -19,10 +19,15 @@ export const FAMILY_QUOTA_MAX = {
 
 /** Per-call executive budget caps (agent only; chat uses family quota).
  * All ABOVE the unmetered COST_TABLE fallbacks (reports→search 0.002,
- * rest→gemini_call 0.004), so fallback accounting never false-breaches. */
+ * rest→gemini_call 0.004), so fallback accounting never false-breaches.
+ * analysis is sized for REAL metered synthesis, not fallbacks: a
+ * market-research synthesis bills ~50k tokens (~0.02 at the blended
+ * $0.0004/1k rate), so 0.05 covers synthesis up to ~115k tokens plus the
+ * 0.004 memo BEFORE-call fallback. Global $0.50 + tool-call limits still
+ * bound total run spend; this cap stays a guardrail, not a rubber stamp. */
 export const AGENT_FAMILY_BUDGET_USD: Record<ToolFamily, number> = {
   reports: 0.005,
-  analysis: 0.007,
+  analysis: 0.05,
   plans_write: 0.01,
   general: 0.005,
 };
