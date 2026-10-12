@@ -40,6 +40,7 @@ import { isGroundedSourceType } from "@/lib/research-label";
 import { StageProgressSection } from "@/components/StageProgressSection";
 import { ProductLinkChip } from "@/components/ProductLinkChip";
 import { MarketSizingNote } from "@/components/MarketSizingNote";
+import { CompetitorTeardown } from "@/components/CompetitorTeardown";
 import type {
   Startup,
   Assumption,
@@ -680,6 +681,16 @@ function ValidateDashboard() {
     sam?: { calculation_method?: string; value?: string };
     som?: { calculation_method?: string; value?: string };
   } | null>(null);
+  const [competitors, setCompetitors] = useState<
+    Array<{
+      name: string;
+      positioning?: string;
+      pricing_signal?: string;
+      funding_signal?: string;
+      feature_gap?: string;
+      regional_fit?: string;
+    }>
+  >([]);
   const [icpProfile, setIcpProfile] = useState<IcpProfile | null>(null);
   const [scorecard, setScorecard] = useState<InvestorScorecard | null>(null);
   const [trace, setTrace] = useState<TraceEvent[]>([]);
@@ -807,6 +818,7 @@ function ValidateDashboard() {
     // scorecard, so a previous run's card must not linger on screen.
     setIcpProfile(null);
     setMarketSizing(null);
+    setCompetitors([]);
     setScorecard(null);
     setTrace([]);
     setPhase("intake");
@@ -894,6 +906,14 @@ function ValidateDashboard() {
               sam?: { calculation_method?: string; value?: string };
               som?: { calculation_method?: string; value?: string };
             } | null;
+            competitors?: Array<{
+              name: string;
+              positioning?: string;
+              pricing_signal?: string;
+              funding_signal?: string;
+              feature_gap?: string;
+              regional_fit?: string;
+            }>;
             stats?: {
               tool_calls?: number;
               evidence_count?: number;
@@ -956,6 +976,7 @@ function ValidateDashboard() {
                 if (typeof data.message === "string") setLeadsMessage(data.message);
                 setDecision(data.decision ?? null);
                 setMarketSizing(data.market_sizing ?? null);
+                setCompetitors(Array.isArray(data.competitors) ? data.competitors : []);
                 // Explicit hydration: a skip path sends no scorecard, so clear
                 // any state rather than leaving a stale card from a prior run.
                 setIcpProfile(data.icp_profile ?? null);
@@ -1442,6 +1463,18 @@ function ValidateDashboard() {
               )}
 
               <MarketSizingNote sizing={marketSizing} />
+
+              <CompetitorTeardown
+                competitors={competitors}
+                title={tVal("results.competitors.title")}
+                labels={{
+                  positioning: tVal("results.competitors.positioning"),
+                  pricing_signal: tVal("results.competitors.pricing"),
+                  funding_signal: tVal("results.competitors.funding"),
+                  feature_gap: tVal("results.competitors.gaps"),
+                  regional_fit: tVal("results.competitors.regional"),
+                }}
+              />
 
               {/* ICP & Market */}
               {icpProfile && (

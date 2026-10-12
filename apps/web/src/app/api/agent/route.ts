@@ -1298,7 +1298,21 @@ async function runMarketResearchSkill(
         tam: { type: SchemaType.OBJECT, properties: sizedProps("source_url") },
         sam: { type: SchemaType.OBJECT, properties: sizedProps("source_note") },
         som: { type: SchemaType.OBJECT, properties: sizedProps("basis") },
-        competitors: { type: SchemaType.ARRAY, items: { type: SchemaType.STRING } },
+        competitors: {
+          type: SchemaType.ARRAY,
+          items: {
+            type: SchemaType.OBJECT,
+            properties: {
+              name: { type: SchemaType.STRING },
+              positioning: { type: SchemaType.STRING },
+              pricing_signal: { type: SchemaType.STRING },
+              funding_signal: { type: SchemaType.STRING },
+              feature_gap: { type: SchemaType.STRING },
+              regional_fit: { type: SchemaType.STRING },
+            },
+            required: ["name"],
+          },
+        },
       },
       required: ["tam", "sam", "som", "competitors"],
     };
@@ -1311,7 +1325,7 @@ async function runMarketResearchSkill(
 ICP: ${toUntrusted(icpSummary || "not specified")}
 RESULTS:
 ${toUntrusted(allResults.slice(0, 12).map((r) => `- [${r.source_type}] ${r.claim}${r.source_url ? ` (${r.source_url})` : ""}`).join("\n"))}${marketDataPrompt}
-Rules: anchor on SOM, never present TAM as the relevant market; prefer MENA/segment URLs; drop any number without a cited URL; label remainder insufficient evidence. Include acv_estimate, reachable_units, calculation_method per market-research playbook §4 (e.g. 50,000 creators in MENA × $240/yr = $12M SAM). Label preliminary when URLs are absent.`;
+Rules: anchor on SOM, never present TAM as the relevant market; prefer MENA/segment URLs; drop any number without a cited URL; label remainder insufficient evidence. Include acv_estimate, reachable_units, calculation_method per market-research playbook §4 (e.g. 50,000 creators in MENA × $240/yr = $12M SAM). Label preliminary when URLs are absent. For competitors: each field (positioning/pricing_signal/funding_signal/feature_gap/regional_fit) must cite only URLs returned by this run's web searches or say "insufficient evidence" — invent no URLs.`;
     const synthText = await callAIWithFallback({
       prompt: composePrompt(synthPrompt, ""),
       systemPrompt: "You are the market-sizing synthesizer for a Validation Copilot. Respond ONLY with valid JSON.",
@@ -1320,7 +1334,16 @@ Rules: anchor on SOM, never present TAM as the relevant market; prefer MENA/segm
       skillName: "market-sizing",
       usageAcc,
     });
-    const parsed = parseJsonSafely<(MarketNumbers & { competitors?: string[] }) | null>(synthText, null);
+    const parsed = parseJsonSafely<(MarketNumbers & {
+      competitors?: Array<{
+        name: string;
+        positioning?: string;
+        pricing_signal?: string;
+        funding_signal?: string;
+        feature_gap?: string;
+        regional_fit?: string;
+      }>;
+    }) | null>(synthText, null);
     if (parsed && (parsed.tam?.value || parsed.sam?.value || parsed.som?.value)) {
       // Normalize with defaults: a partial object (missing tam/sam/som) must
       // degrade, never throw downstream in buildMarketCtx (fail-soft §3.2).
@@ -2821,6 +2844,12 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
         decision,
         icp_profile: icpProfile ?? null,
         market_sizing: marketSizingPayload ?? null,
+        competitors: (() => {
+          const payload = [...trace].reverse().find(
+            (t) => Array.isArray(t.payload?.competitors)
+          )?.payload?.competitors;
+          return Array.isArray(payload) ? payload : [];
+        })(),
         investor_scorecard: investorScorecard,
         trace,
         stats: {
