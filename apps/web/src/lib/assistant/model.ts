@@ -24,13 +24,21 @@ export type { ToolName };
 
 const UUID = z.string().uuid();
 
-// update_experiment patch is a PASSTHROUGH record: zod z.object strips
-// unknown keys by default, which would silently drop future patch keys
-// (assumption_id arrives via Task 6b's 3-edit chain — do NOT add it here).
-// Known-field validation stays at the executor/DAL layer.
+// update_experiment patch is STRICT (I6): the old z.record passthrough let
+// status/design typos flow to the DAL/DB. The patch shape mirrors the
+// gateway update_experiment contract (schemas.ts: status enum + design
+// unknown) plus assumption_id (Task 6b's 3-edit chain — the DAL
+// ExperimentPatch persists it; createExperimentArgs in schemas.ts shapes it
+// as UUID-nullable-optional). Unknown keys throw fail-closed (.strict()).
 const updateExperimentPassthroughArgs = z.object({
   experiment_id: UUID,
-  patch: z.record(z.unknown()),
+  patch: z
+    .object({
+      status: z.enum(["draft", "approved", "running", "completed"]).optional(),
+      design: z.unknown().optional(),
+      assumption_id: UUID.nullable().optional(),
+    })
+    .strict(),
 });
 
 export const TOOL_SCHEMAS = {

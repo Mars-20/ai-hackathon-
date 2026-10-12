@@ -5,7 +5,7 @@
 // Return shapes per spec §3: link/CSV fns return {url}; portfolio summary
 // returns {summary_text, table, total, returned, truncated} with
 // total = matched startups, returned = included startups,
-// truncated = returned<total || rows hit PORTFOLIO_ROW_CAP.
+// truncated = returned<total ONLY (GW4: the dead row-cap clause is gone).
 import type { GuardDb } from "./tool-guard.ts";
 
 /** Caps live ONLY here (spec §3): 50 startups, 5000 CSV rows total. */
@@ -20,7 +20,7 @@ export const PER_STARTUP_CAPS = {
   experiments: 10,
 } as const;
 
-export type ReportToolCode = "NOT_FOUND";
+export type ReportToolCode = "NOT_FOUND" | "INVALID_INPUT";
 
 /** Deterministic tool failure (foreign/missing id): caller renders a
  * deterministic error card (NOT_FOUND), never a dead link. */
@@ -259,7 +259,10 @@ export async function getPortfolioSummary(
   });
 
   const returned = briefs.length;
-  const truncated = returned < total || rows.length >= PORTFOLIO_ROW_CAP;
+  // GW4: truncated = returned < total ONLY. The `rows.length >=
+  // PORTFOLIO_ROW_CAP` disjunct was dead (rows == briefs <= LIMIT 50, never
+  // near the 5000 CSV cap) and is deleted; the suite pins the semantics.
+  const truncated = returned < total;
   return {
     summary_text: `Portfolio: ${returned} project${returned === 1 ? "" : "s"} — ${claims.join("; ")}`,
     table: { columns, rows },

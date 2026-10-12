@@ -11,6 +11,14 @@ import {
 import type { AssistantHttpContext } from "@/lib/assistant/http";
 import { ExperimentError } from "@/lib/experiments";
 import { resetRateLimitForTests } from "@/lib/rate-limit";
+import {
+  runValidation as gatewayRunValidation,
+  PlansToolError,
+} from "../../../../../../packages/tools/plans.ts";
+import type {
+  GuardDb,
+  GuardQuery,
+} from "../../../../../../packages/tools/tool-guard.ts";
 
 // Task 6b — update_experiment scoping + assumption_id chain. update_experiment
 // is L2 destructive (proposal → confirm ONLY): a cross-user experiment_id
@@ -261,5 +269,64 @@ describe("update_experiment scoping (Task 6b)", () => {
     expect(full.experiments).toHaveLength(1);
     expect(full.experiments[0].status).toBe("running");
     expect(full.experiments[0].assumption_id).toBe(ASSUMP_ID);
+  });
+});
+
+describe("I5 runValidation uploaded_data fail-closed (Task B RED-first)", () => {
+  // GW2: uploaded_data has no carrier column — the gateway must reject
+  // non-null values with an explicit error, never silently drop them.
+  function makeGatewayDb(): GuardDb {
+    const qFor = (table: string): GuardQuery => {
+      const q: GuardQuery = {
+        select: () => q,
+        eq: () => q,
+        in: () => q,
+        order: () => q,
+        limit: () => q,
+        maybeSingle: () => Promise.resolve({ data: null, error: null }),
+        single: () => {
+          if (table === "startups") {
+            return Promise.resolve({ data: { id: "s-new" }, error: null });
+          }
+          return Promise.resolve({ data: null, error: null });
+        },
+        all: () => {
+          if (table === "workspace_members") {
+            return Promise.resolve({ data: [{ workspace_id: "w-1" }], error: null });
+          }
+          return Promise.resolve({ data: [], error: null });
+        },
+        insert: () => q,
+      };
+      return q;
+    };
+    return {
+      rpc: () => Promise.resolve({ data: null, error: null }),
+      from: qFor,
+    };
+  }
+
+  it("non-null uploaded_data rejects with an explicit error", async () => {
+    await expect(
+      gatewayRunValidation(makeGatewayDb(), "u-1", {
+        idea: "test idea",
+        uploaded_data: "csv,pasted-rows",
+      })
+    ).rejects.toThrow(PlansToolError);
+    await expect(
+      gatewayRunValidation(makeGatewayDb(), "u-1", {
+        idea: "test idea",
+        uploaded_data: { rows: [1] },
+      })
+    ).rejects.toThrow(/uploaded_data/);
+  });
+
+  it("absent/null uploaded_data still validates", async () => {
+    await expect(
+      gatewayRunValidation(makeGatewayDb(), "u-1", { idea: "test idea" })
+    ).resolves.toEqual({ startup_id: "s-new" });
+    await expect(
+      gatewayRunValidation(makeGatewayDb(), "u-1", { idea: "test idea", uploaded_data: null })
+    ).resolves.toEqual({ startup_id: "s-new" });
   });
 });

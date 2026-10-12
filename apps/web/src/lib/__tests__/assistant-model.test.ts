@@ -78,21 +78,17 @@ describe("assistant-model", () => {
     );
   });
 
-  it("update_experiment patch is a passthrough (unknown keys survive)", () => {
-    // Task 6b's 3-edit chain adds assumption_id through this patch object;
-    // a stripping z.object here would silently drop it. z.record preserves it.
+  it("update_experiment patch is strict (unknown keys throw, I6)", () => {
+    // I6 supersedes the old passthrough: Task 6b's 3-edit chain moved
+    // assumption_id INTO the strict shape, and any other unknown key is a
+    // typo that must fail closed instead of reaching the DAL/DB.
     const experiment_id = "123e4567-e89b-12d3-a456-426614174000";
-    const call = parseAssistantToolCall("update_experiment", {
-      experiment_id,
-      patch: { status: "running", extra: "x" },
-    });
-    expect(call).toEqual({
-      name: "update_experiment",
-      args: {
+    expect(() =>
+      parseAssistantToolCall("update_experiment", {
         experiment_id,
         patch: { status: "running", extra: "x" },
-      },
-    });
+      })
+    ).toThrow();
   });
 
   it("update_experiment patch carries assumption_id end-to-end (Task 6b chain link 1)", () => {
@@ -306,5 +302,56 @@ describe("assistant-model", () => {
     expect(
       criticScan("Acme budget is 5000 riyals.", legacy)
     ).toEqual({ blocked: false, unsupported: [] });
+  });
+
+  it("I6 update_experiment patch rejects typos fail-closed (Task B RED-first)", () => {
+    // Status/design typos previously passed z.record straight to the DAL/DB.
+    // The strict patch shape must throw on invalid enum values and on
+    // unknown keys (misspelled field names), never forward them.
+    const experiment_id = "123e4567-e89b-12d3-a456-426614174000";
+    expect(() =>
+      parseAssistantToolCall("update_experiment", {
+        experiment_id,
+        patch: { status: "runing" },
+      })
+    ).toThrow();
+    expect(() =>
+      parseAssistantToolCall("update_experiment", {
+        experiment_id,
+        patch: { statuss: "running" },
+      })
+    ).toThrow();
+  });
+
+  it("I6 update_experiment patch still accepts the advertised contract", () => {
+    // Strict shape mirrors the gateway update_experiment contract
+    // (schemas.ts: status enum + design unknown) plus assumption_id (Task 6b
+    // chain — the DAL ExperimentPatch persists it).
+    const experiment_id = "123e4567-e89b-12d3-a456-426614174000";
+    const assumption_id = "223e4567-e89b-12d3-a456-426614174000";
+    expect(
+      parseAssistantToolCall("update_experiment", {
+        experiment_id,
+        patch: { status: "running" },
+      })
+    ).toEqual({ name: "update_experiment", args: { experiment_id, patch: { status: "running" } } });
+    expect(
+      parseAssistantToolCall("update_experiment", {
+        experiment_id,
+        patch: { design: { title: "t" } },
+      })
+    ).toEqual({
+      name: "update_experiment",
+      args: { experiment_id, patch: { design: { title: "t" } } },
+    });
+    expect(
+      parseAssistantToolCall("update_experiment", {
+        experiment_id,
+        patch: { assumption_id },
+      })
+    ).toEqual({
+      name: "update_experiment",
+      args: { experiment_id, patch: { assumption_id } },
+    });
   });
 });

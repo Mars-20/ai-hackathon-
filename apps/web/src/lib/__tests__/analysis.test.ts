@@ -8,12 +8,17 @@ import {
   bucketRowsByUtcDay,
   clampDepth,
   collectReportEvidence,
+  getPortfolioStatus,
   isMarketLine,
   partitionRowsByStartup,
   truncateAnalysisContext,
   utcDayKey,
   type EvidenceRow,
 } from "../../../../../packages/tools/analysis.ts";
+import {
+  PORTFOLIO_STARTUP_LIMIT,
+  ReportToolError,
+} from "../../../../../packages/tools/reporting.ts";
 import type { GuardDb, GuardQuery } from "../../../../../packages/tools/tool-guard.ts";
 
 function makeChain(allImpl: () => Promise<{ data: unknown; error: unknown }>): GuardQuery {
@@ -158,5 +163,107 @@ describe("analysis gateway lock-in", () => {
   test("isMarketLine regression assertion (green since Task 3)", () => {
     expect(isMarketLine("$50B TAM planned")).toBe(true);
     expect(isMarketLine("team velocity improved this quarter")).toBe(false);
+  });
+});
+
+describe("C2 all-foreign empty-gate (Task B RED-first)", () => {
+  // PostgREST semantics: .in(col, []) renders `col=in.()` → HTTP 400, which
+  // surfaces to chat as a 500. The gateway must early-return the empty shape
+  // instead of emitting the empty-IN child reads. This mock is faithful: any
+  // .in() with an empty list resolves {error} like PostgREST.
+  function makeC2Db(): {
+    db: GuardDb;
+    fromTables: string[];
+  } {
+    const fromTables: string[] = [];
+    const db: GuardDb = {
+      rpc: () => Promise.resolve({ data: null, error: null }),
+      from: (table: string) => {
+        fromTables.push(table);
+        let inError: unknown = null;
+        const q: GuardQuery = {
+          select: () => q,
+          eq: () => q,
+          in: (column: string, values: unknown[]) => {
+            if (values.length === 0) {
+              inError = { message: `PostgREST 400: in=() on ${table}.${column}` };
+            }
+            return q;
+          },
+          order: () => q,
+          limit: () => q,
+          maybeSingle: () => Promise.resolve({ data: null, error: null }),
+          single: () => Promise.resolve({ data: null, error: null }),
+          all: () => {
+            if (inError) return Promise.resolve({ data: null, error: inError });
+            if (table === "workspace_members") {
+              return Promise.resolve({ data: [{ workspace_id: "w-1" }], error: null });
+            }
+            // All requested startups are foreign: the startups read finds none.
+            return Promise.resolve({ data: [], error: null });
+          },
+          insert: () => q,
+        };
+        return q;
+      },
+    };
+    return { db, fromTables };
+  }
+
+  test("all-foreign ids return empty without IN () child reads", async () => {
+    const { db, fromTables } = makeC2Db();
+    const result = await collectReportEvidence(db, "u-1", {
+      startup_ids: ["s-foreign-1", "s-foreign-2"],
+    });
+    expect(result).toEqual({ rows: [], excluded_count: 2 });
+    expect(fromTables).not.toContain("decisions");
+    expect(fromTables).not.toContain("assumptions");
+    expect(fromTables).not.toContain("evidence");
+    expect(fromTables).not.toContain("experiments");
+  });
+});
+
+describe("I-limit portfolio-status cap (Task B)", () => {
+  test("getPortfolioStatus caps the startups read at PORTFOLIO_STARTUP_LIMIT", async () => {
+    const limits: number[] = [];
+    const db: GuardDb = {
+      rpc: () => Promise.resolve({ data: null, error: null }),
+      from: (table: string) => {
+        const q: GuardQuery = {
+          select: () => q,
+          eq: () => q,
+          in: () => q,
+          order: () => q,
+          limit: (count: number) => {
+            if (table === "startups") limits.push(count);
+            return q;
+          },
+          maybeSingle: () => Promise.resolve({ data: null, error: null }),
+          single: () => Promise.resolve({ data: null, error: null }),
+          all: () => {
+            if (table === "workspace_members") {
+              return Promise.resolve({ data: [{ workspace_id: "w-1" }], error: null });
+            }
+            return Promise.resolve({ data: [], error: null });
+          },
+          insert: () => q,
+        };
+        return q;
+      },
+    };
+    await getPortfolioStatus(db, "u-1");
+    expect(limits).toContain(PORTFOLIO_STARTUP_LIMIT);
+  });
+});
+
+describe("M1 invalid-timestamp guard (Task B RED-first)", () => {
+  test("utcDayKey rejects invalid timestamps with ReportToolError (not RangeError)", () => {
+    expect(() => utcDayKey("not-a-timestamp")).toThrow(ReportToolError);
+  });
+
+  test("bucketRowsByUtcDay rejects rows with invalid timestamps", () => {
+    expect(() =>
+      bucketRowsByUtcDay([{ ts: "garbage" }], (r) => r.ts)
+    ).toThrow(ReportToolError);
   });
 });

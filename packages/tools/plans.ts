@@ -8,7 +8,7 @@
 // + needs_confirm; only confirmToolRow executes — Task 6b owns that path).
 import type { GuardDb } from "./tool-guard.ts";
 
-export type PlansToolCode = "NOT_FOUND" | "NO_WORKSPACE";
+export type PlansToolCode = "NOT_FOUND" | "NO_WORKSPACE" | "INVALID_INPUT";
 
 /** Deterministic tool failure: caller renders a deterministic error card. */
 export class PlansToolError extends Error {
@@ -132,17 +132,22 @@ export interface RunValidationArgs {
  * classified plans_write, never reports/L0). Seeds the startup row the agent
  * intake / chat validation pipeline then reads.
  *
- * v1 limitation (documented): uploaded_data is accepted by the contract but
- * NOT persisted (startups has no carrier column) — dropping it silently
- * would lie, so the limitation is stated here for the Task 6a/8 wirer to
- * surface or store. name takes the idea head (NOT NULL column); the full
- * idea becomes one_liner.
+ * v1 limitation (fail-closed per GW2): uploaded_data has NO carrier column
+ * (startups carries no such field), so a non-null value is rejected with an
+ * explicit error instead of being silently dropped. name takes the idea head
+ * (NOT NULL column); the full idea becomes one_liner.
  */
 export async function runValidation(
   db: GuardDb,
   userId: string,
   args: RunValidationArgs
 ): Promise<{ startup_id: string }> {
+  if (args.uploaded_data !== undefined && args.uploaded_data !== null) {
+    throw new PlansToolError(
+      "INVALID_INPUT",
+      "runValidation does not persist uploaded_data in v1 (no carrier column); resubmit with idea only"
+    );
+  }
   const workspace_id = await workspaceIdFor(db, userId);
   const idea = args.idea;
   const { data, error } = await db

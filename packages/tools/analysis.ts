@@ -5,6 +5,10 @@
 // Task 7 owns: empty-ids early return, partitionRowsByStartup, clampDepth,
 // utcDayKey/bucketRowsByUtcDay, ANALYSIS_CONTEXT_CAP + truncateAnalysisContext.
 import type { GuardDb } from "./tool-guard.ts";
+import {
+  PORTFOLIO_STARTUP_LIMIT,
+  ReportToolError,
+} from "./reporting.ts";
 
 /**
  * Market-line predicate (spec §4 grounding): market-pattern lines MUST pass
@@ -81,9 +85,18 @@ export function partitionRowsByStartup(rows: EvidenceRow[], ids: string[]): Evid
 /**
  * UTC calendar-day key (YYYY-MM-DD). Wall-clock-independent: toISOString is
  * always UTC, so DST transitions and local timezones cannot shift buckets.
+ * Fail-closed (M1): unparseable timestamps throw ReportToolError instead of
+ * leaking a raw RangeError from toISOString.
  */
 export function utcDayKey(value: string | Date | number): string {
-  return new Date(value).toISOString().slice(0, 10);
+  const time = new Date(value).getTime();
+  if (Number.isNaN(time)) {
+    throw new ReportToolError(
+      "INVALID_INPUT",
+      "invalid timestamp for UTC day bucket (expected ISO string, Date, or epoch ms)"
+    );
+  }
+  return new Date(time).toISOString().slice(0, 10);
 }
 
 /**
@@ -196,6 +209,10 @@ export async function collectReportEvidence(
     }
   }
   const excluded_count = requested.length - included.length;
+  // C2: all-foreign ids → included=[] → PostgREST `in=()` is a 400 (surfaces
+  // as a 500 to chat). Early-return the empty shape; excluded_count carries
+  // the denial, and no child-table IN () read is ever emitted.
+  if (included.length === 0) return { rows: [], excluded_count };
 
   async function inRows(
     table: EvidenceRow["table"],
@@ -273,6 +290,7 @@ export async function getPortfolioStatus(
     .select("id,name,stage,updated_at")
     .in("workspace_id", workspaceIds)
     .order("updated_at", { ascending: false })
+    .limit(PORTFOLIO_STARTUP_LIMIT)
     .all();
   if (startupError) throw startupError;
   const briefs: Array<{ id: string; name: string; stage: string }> = [];
