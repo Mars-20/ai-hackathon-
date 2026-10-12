@@ -1697,12 +1697,18 @@ async function runLeadFinderSkill(
       })
     ),
   ];
-  const freshness = await Promise.all(
-    candidateDomains.map(async (domain) => ({
-      domain,
-      fresh: !(await wasRecentlyEnriched(domain, 7, { query: queryEnrichmentLedger })),
-    }))
-  );
+  // freeOnly short-circuit: under deadline pressure the ledger freshness
+  // reads are skipped entirely (no DB query) — enrichment is bypassed
+  // below, so freshDomains stays empty and the enrichment envelope
+  // reports the skip.
+  const freshness = freeOnly
+    ? []
+    : await Promise.all(
+        candidateDomains.map(async (domain) => ({
+          domain,
+          fresh: !(await wasRecentlyEnriched(domain, 7, { query: queryEnrichmentLedger })),
+        }))
+      );
   const freshDomains = freshness.filter((f) => f.fresh).map((f) => f.domain);
   let enriched: { domain: string; emails: { email: string; name?: string; title?: string }[] }[] = [];
   let creditsUsed = 0;
