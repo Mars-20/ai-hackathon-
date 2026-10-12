@@ -464,7 +464,9 @@
     "leads": {
       "disabledBody": "No regional match for this run — disabled honestly. See trace.",
       "disabledTitle": "Lead finder disabled",
-      "notice": "Research-only shortlist for your own manual outreach — Apollo data is third-party and never auto-contacted."
+      "notice": "Research-only shortlist for your own manual outreach — Apollo data is third-party and never auto-contacted.",
+      "reasonCreditsExhausted": "Lead lookup credits are exhausted for this run — disabled honestly. See trace.",
+      "reasonDiscoveryUnavailable": "Discovery sources returned nothing for this run — disabled honestly. See trace."
     },
     "paywall": {
       "cta": "View subscription plans",

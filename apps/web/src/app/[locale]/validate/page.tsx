@@ -409,7 +409,18 @@ function ExperimentPanel({ exp }: { exp: Experiment }) {
   );
 }
 
-function LeadsPanel({ leads, message }: { leads: import("@/lib/apollo").ApolloLead[]; message?: string | null }) {
+// Task 11: discovery leads ride the ApolloLead contract at runtime with
+// extra display channels (phone/website/source/enriched/evidenceTier —
+// mapped in runLeadFinderSkill; SSE carries them raw by design). The type
+// below only widens the render surface; forwarding/redaction are untouched.
+type DisplayLead = import("@/lib/apollo").ApolloLead & {
+  phone?: string | null;
+  website?: string | null;
+  source?: string;
+  evidenceTier?: string;
+};
+
+function LeadsPanel({ leads, message }: { leads: DisplayLead[]; message?: string | null }) {
   const tVal = useTranslations("validate");
   if (leads.length === 0) return null;
   return (
@@ -433,6 +444,22 @@ function LeadsPanel({ leads, message }: { leads: import("@/lib/apollo").ApolloLe
                   <ExternalLink className="w-3 h-3" />
                   LinkedIn
                 </a>
+              )}
+              {lead.phone && (
+                <a href={`tel:${lead.phone}`} className="cite-link">
+                  📞 {lead.phone}
+                </a>
+              )}
+              {lead.website && (
+                <a href={lead.website} target="_blank" rel="noopener noreferrer" className="cite-link max-w-full truncate">
+                  <ExternalLink className="w-3 h-3 shrink-0" />
+                  <span className="truncate">{lead.website}</span>
+                </a>
+              )}
+              {(lead.source === "wikidata" || lead.source === "osm") && (
+                <span className="badge text-xs capitalize">
+                  {lead.source} · {lead.evidenceTier ?? "unverified"}
+                </span>
               )}
               {[lead.city, lead.country].filter(Boolean).join(", ") && (
                 <span>📍 {[lead.city, lead.country].filter(Boolean).join(", ")}</span>
@@ -958,7 +985,16 @@ function ValidateDashboard() {
                 break;
               case "leads":
                 if (Array.isArray(data.leads)) setLeads(data.leads);
-                if ((data as { disabled?: boolean }).disabled) setLeadsMessage(tVal("leads.disabledBody"));
+                if ((data as { disabled?: boolean }).disabled) {
+                  // Task 11 (render-only): branch the disabled copy on the
+                  // forwarded disabledReason ("discovery_unavailable" |
+                  // legacy error text | "no_regional_match"). Unknown reasons
+                  // keep the pre-existing generic body.
+                  const reason = (data as { disabledReason?: string | null }).disabledReason;
+                  if (reason === "discovery_unavailable") setLeadsMessage(tVal("leads.reasonDiscoveryUnavailable"));
+                  else if (reason && /429|402|quota|credit|exhaust/i.test(reason)) setLeadsMessage(tVal("leads.reasonCreditsExhausted"));
+                  else setLeadsMessage(tVal("leads.disabledBody"));
+                }
                 else if (typeof data.message === "string") setLeadsMessage(data.message);
                 if (data.trace) setTrace([...data.trace]);
                 break;
