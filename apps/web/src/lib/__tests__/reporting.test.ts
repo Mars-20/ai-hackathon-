@@ -297,7 +297,9 @@ describe("agent family budget (Task 8 RED-b)", () => {
 
   test("metered breach mid-run → pinned throw + deterministic card + consumed:false", () => {
     const ledger = createAgentFamilyLedger();
-    ledger.record("analysis", 0.006);
+    // Self-calibrating over-cap shape: a full-cap ledger plus any further
+    // spend must breach whatever the cap is (no hardcoded drift).
+    ledger.record("analysis", AGENT_FAMILY_BUDGET_USD.analysis);
     const projected = projectFamilyTotal(ledger, "analysis", 0.004);
     expect(() => assertAgentFamilyBudget(ledger, "analysis", 0.004)).toThrow(
       agentFamilyBudgetMessage("analysis")
