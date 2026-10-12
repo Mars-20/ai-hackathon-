@@ -67,6 +67,7 @@ import { resolveEffectiveWorkspaceId } from "@/lib/agent-workspace";
 import { withTimeout, resolveTimeoutMs } from "@/lib/timeout";
 import { getGeminiKeys, getGroqKeys, isQuotaError } from "@/lib/provider-keys";
 import { matchClaimsToSources, searchExa } from "@/lib/exa-search";
+import { fetchMarketData, mapGeoHintToIso2, type MarketDataValue } from "../../../../../../packages/tools/market-data";
 import { resolveAgentGate } from "@/lib/entitlements";
 import type { EntitlementStatus } from "@/lib/entitlements";
 import { evaluateTrialStart } from "@/lib/trial-claims";
@@ -1239,6 +1240,45 @@ async function runMarketResearchSkill(
     }
   }
 
+  // market_data tool (spec §5.1): World Bank denominators for synthesis.
+  // Full Evidence rows PREPENDED so they occupy the first slots of the
+  // synthesis slice(0,12) and the UI slice(0,8) caps.
+  let marketDataValues: MarketDataValue[] = [];
+  try {
+    const marketData = await fetchMarketData({
+      indicators: ["SP.POP.TOTL", "NY.GDP.MKTP.CD"],
+      countries: mapGeoHintToIso2(geoHint),
+    });
+    marketDataValues = marketData.values;
+    trace.push(
+      makeTrace("tool", "tool_result", {
+        tool: "market_data",
+        values_count: marketData.values.length,
+        insufficient: marketData.insufficient ?? false,
+        countries: [...new Set(marketData.values.map((v) => v.country))],
+      })
+    );
+  } catch (err) {
+    trace.push(makeTrace("tool", "error", { tool: "market_data", error: String(err) }));
+  }
+  if (marketDataValues.length > 0) {
+    allResults.unshift(
+      ...marketDataValues.map((v) => ({
+        id: crypto.randomUUID(),
+        startup_id: startup.id,
+        assumption_id: criticalAssumption?.id,
+        evidence_type: "secondary" as const,
+        // Evidence.source_type: "world_bank" for World Bank rows, "fred" for FRED fallback rows.
+        source_type: (v.source_name === "FRED" ? "fred" : "world_bank") as "fred" | "world_bank",
+        source_url: v.source_url,
+        grounding_status: "grounded" as const,
+        claim: `${v.indicator}: ${v.value} (${v.unit}) in ${v.country}, ${v.year} — ${v.source_name}`,
+        strength: "opinion" as const,
+        collected_at: new Date().toISOString(),
+      }))
+    );
+  }
+
   // Synthesis: grounded TAM/SAM/SOM + competitor landscape (icp-market-sizing).
   // Numbers must cite tool-returned URLs; ungrounded numbers are dropped.
   let marketSizing: MarketNumbers | null = null;
@@ -1262,10 +1302,15 @@ async function runMarketResearchSkill(
       },
       required: ["tam", "sam", "som", "competitors"],
     };
+    const marketDataPrompt = marketDataValues.length > 0
+      ? `\nMARKET DATA (tool-grounded):\n${toUntrusted(
+          marketDataValues.map((v) => `- ${v.indicator}: ${v.value} (${v.unit}) in ${v.country}, ${v.year} (${v.source_url})`).join("\n")
+        )}\nAnchor population/GDP denominators on these values; cite their source_url in calculation_method.`
+      : "";
     const synthPrompt = `Summarize the closeable market from these tool results (URLs are tool-grounded; invent none).
 ICP: ${toUntrusted(icpSummary || "not specified")}
 RESULTS:
-${toUntrusted(allResults.slice(0, 12).map((r) => `- [${r.source_type}] ${r.claim}${r.source_url ? ` (${r.source_url})` : ""}`).join("\n"))}
+${toUntrusted(allResults.slice(0, 12).map((r) => `- [${r.source_type}] ${r.claim}${r.source_url ? ` (${r.source_url})` : ""}`).join("\n"))}${marketDataPrompt}
 Rules: anchor on SOM, never present TAM as the relevant market; prefer MENA/segment URLs; drop any number without a cited URL; label remainder insufficient evidence. Include acv_estimate, reachable_units, calculation_method per market-research playbook §4 (e.g. 50,000 creators in MENA × $240/yr = $12M SAM). Label preliminary when URLs are absent.`;
     const synthText = await callAIWithFallback({
       prompt: composePrompt(synthPrompt, ""),
@@ -2504,8 +2549,8 @@ export async function POST(req: NextRequest) {
       await send({ type: "phase", phase: "research", trace: [...trace] });
       const researchUsage: AiUsage[] = [];
       const secondaryEvidence = await runMarketResearchSkill(startup, assumptions, trace, researchUsage, icpSummary);
-      toolCalls += 4; // 3 search queries + 1 market-sizing synthesis
-      totalCost += costFromUsage(researchUsage, "gemini_call") + 3 * extractUsageCost(undefined, "search");
+      toolCalls += 5; // 3 search queries + 1 market_data + 1 market-sizing synthesis
+      totalCost += costFromUsage(researchUsage, "gemini_call") + 4 * extractUsageCost(undefined, "search");
       checkTimeout();
       assertPhaseBudget(totalCost, toolCalls);
       // Single-producer rule: marketCtx comes ONLY from the research
