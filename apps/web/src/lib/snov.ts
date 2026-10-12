@@ -8,9 +8,16 @@
 // (filters[prospect][job_titles][include][], filters[company][industries][include][]);
 // JSON bodies 422 with "At least one filter must be provided."
 // Docs: https://snov.io/knowledgebase/how-to-use-database-search-api
+// Multi-account rotation: SNOV_API_KEYS (comma-separated userId:secret
+// pairs) registers a credential pool; the legacy single SNOV_API_USER_ID /
+// SNOV_API_SECRET still works as a one-pair pool. A pair that answers 402
+// (out of credits) or 401 (invalid credentials) is skipped for the next
+// pair; any other failure fails fast exactly as before.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import type { ApolloLead } from "./apollo";
+import { getSnovCredentialPairs, isSnovCreditError } from "./provider-keys";
+import type { SnovCredentialPair } from "./provider-keys";
 
 export interface SnovSearchResult {
   leads: ApolloLead[];
@@ -23,16 +30,10 @@ const SNOV_BASE = "https://api.snov.io";
 const TOKEN_TTL_MARGIN_MS = 60_000;
 const DEFAULT_MAX_REVEALS = 5;
 
-interface SnovCredentials {
-  userId: string;
-  secret: string;
-}
-
-function getSnovCredentials(env: Record<string, string | undefined> = process.env): SnovCredentials | null {
-  const userId = (env.SNOV_API_USER_ID ?? "").trim();
-  const secret = (env.SNOV_API_SECRET ?? "").trim();
-  if (!userId || !secret) return null;
-  return { userId, secret };
+interface SnovSearchParams {
+  targetCustomer: string;
+  domain: string;
+  limit?: number;
 }
 
 function getMaxReveals(env: Record<string, string | undefined> = process.env): number {
@@ -41,16 +42,18 @@ function getMaxReveals(env: Record<string, string | undefined> = process.env): n
   return DEFAULT_MAX_REVEALS;
 }
 
-// ── Cached OAuth token (module-level; per serverless instance) ───────────────
-let cachedToken: { accessToken: string; expiresAt: number } | null = null;
+// ── Cached OAuth tokens (module-level; per serverless instance), keyed by
+// account userId so pooled pairs never share each other's tokens.
+let cachedTokens = new Map<string, { accessToken: string; expiresAt: number }>();
 
 /** Test-only helper: clears the in-memory token cache between tests. */
 export function __resetSnovTokenCache(): void {
-  cachedToken = null;
+  cachedTokens = new Map();
 }
 
-async function getSnovToken(creds: SnovCredentials): Promise<string> {
-  if (cachedToken && cachedToken.expiresAt > Date.now()) return cachedToken.accessToken;
+async function getSnovToken(creds: SnovCredentialPair): Promise<string> {
+  const cached = cachedTokens.get(creds.userId);
+  if (cached && cached.expiresAt > Date.now()) return cached.accessToken;
   const res = await fetch(`${SNOV_BASE}/v1/oauth/access_token`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -67,7 +70,7 @@ async function getSnovToken(creds: SnovCredentials): Promise<string> {
   const data = (await res.json()) as { access_token?: string; expires_in?: number };
   if (!data.access_token) throw new Error("Snov token error: missing access_token");
   const ttlMs = (data.expires_in ?? 3600) * 1000 - TOKEN_TTL_MARGIN_MS;
-  cachedToken = { accessToken: data.access_token, expiresAt: Date.now() + Math.max(ttlMs, 0) };
+  cachedTokens.set(creds.userId, { accessToken: data.access_token, expiresAt: Date.now() + Math.max(ttlMs, 0) });
   return data.access_token;
 }
 
@@ -151,20 +154,46 @@ async function pollResult<T>(url: string, token: string, attempts = 6): Promise<
 // Free prospect search → capped email reveals → ApolloLead shape so the caller
 // (runLeadFinderSkill) can use either provider interchangeably. Provider is
 // "snov" on any real attempt; "mock" only when credentials are missing.
+// Credential pairs are tried in order; a 402/401 pair rotates to the next,
+// any other failure fails fast, and exhaustion returns the last error.
 export async function searchSnovLeads(params: {
   targetCustomer: string;
   domain: string;
   limit?: number;
 }): Promise<SnovSearchResult> {
-  const creds = getSnovCredentials();
+  const pairs = getSnovCredentialPairs();
   const limit = Math.min(params.limit ?? 10, 20);
   const maxReveals = Math.min(getMaxReveals(), limit);
 
-  if (!creds) {
-    return { leads: [], total: 0, provider: "mock", error: "SNOV_API_USER_ID / SNOV_API_SECRET not configured" };
+  if (pairs.length === 0) {
+    return { leads: [], total: 0, provider: "mock", error: "SNOV_API_KEYS (or legacy SNOV_API_USER_ID / SNOV_API_SECRET) not configured" };
   }
 
-  try {
+  let lastError = "Snov search failed: unknown error";
+  let index = 0;
+  for (const creds of pairs) {
+    const isLast = index === pairs.length - 1;
+    index++;
+    try {
+      return await attemptSnovSearch(creds, params, limit, maxReveals);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      lastError = /^Snov (token error|search error|result error|search failed)/.test(msg)
+        ? msg
+        : "Snov search failed: " + msg;
+      if (!isLast && isSnovCreditError(err)) continue; // rotate to next pair
+      return { leads: [], total: 0, provider: "snov", error: lastError };
+    }
+  }
+  return { leads: [], total: 0, provider: "snov", error: lastError };
+}
+
+async function attemptSnovSearch(
+  creds: SnovCredentialPair,
+  params: SnovSearchParams,
+  limit: number,
+  maxReveals: number
+): Promise<SnovSearchResult> {
     const token = await getSnovToken(creds);
     const titles = titlesFromTargetCustomer(params.targetCustomer);
     const industry = industryFromDomain(params.domain);
@@ -177,12 +206,12 @@ export async function searchSnovLeads(params: {
     });
     if (!startRes.ok) {
       const errText = await startRes.text().catch(() => "");
-      return { leads: [], total: 0, provider: "snov", error: "Snov search error " + startRes.status + ": " + errText.slice(0, 200) };
+      throw new Error("Snov search error " + startRes.status + ": " + errText.slice(0, 200));
     }
     const startData = (await startRes.json()) as { links?: { result?: string }; meta?: { task_hash?: string } };
     const resultUrl = startData.links?.result ??
       (startData.meta?.task_hash ? `${SNOV_BASE}/v2/database-search/prospects/result/${startData.meta.task_hash}` : null);
-    if (!resultUrl) return { leads: [], total: 0, provider: "snov", error: "Snov search error: missing result URL" };
+    if (!resultUrl) throw new Error("Snov search error: missing result URL");
 
     const result = await pollResult<{ status?: string; data?: { total?: number; prospects?: SnovProspectRaw[] } }>(resultUrl, token);
     const prospects = result.data?.prospects ?? [];
@@ -197,7 +226,16 @@ export async function searchSnovLeads(params: {
           headers: { Authorization: "Bearer " + token },
           signal: AbortSignal.timeout(15_000),
         });
-        if (!revStart.ok) continue;
+        if (!revStart.ok) {
+          // Out-of-credits mid-reveal: rotate the whole attempt to the next
+          // pair (its search is free). Any other reveal failure stays
+          // per-prospect fail-soft, exactly as before.
+          if (revStart.status === 401 || revStart.status === 402) {
+            const errText = await revStart.text().catch(() => "");
+            throw new Error("Snov search error " + revStart.status + ": " + errText.slice(0, 200));
+          }
+          continue;
+        }
         const revData = (await revStart.json()) as { links?: { result?: string }; meta?: { task_hash?: string } };
         const revUrl = revData.links?.result ??
           (revData.meta?.task_hash
@@ -221,14 +259,13 @@ export async function searchSnovLeads(params: {
           seniority: null,
           headline: null,
         });
-      } catch {
+      } catch (err) {
+        // Per-prospect reveal polling stays fail-soft, EXCEPT credit/auth
+        // failures (401/402) which rotate the whole attempt to the next pair.
+        if (isSnovCreditError(err)) throw err;
         continue;
       }
     }
 
     return { leads, total, provider: "snov" };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    return { leads: [], total: 0, provider: "snov", error: "Snov search failed: " + msg };
-  }
 }

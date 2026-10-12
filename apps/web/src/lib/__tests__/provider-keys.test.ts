@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { getApolloKeys, getGeminiKeys, getGroqKeys, isQuotaError } from "../provider-keys";
+import { getApolloKeys, getGeminiKeys, getGroqKeys, getSnovCredentialPairs, isQuotaError } from "../provider-keys";
 
 describe("getGeminiKeys", () => {
   test("parses comma-separated GEMINI_API_KEYS, trimming whitespace and empties", () => {
@@ -80,5 +80,41 @@ describe("getApolloKeys", () => {
 
   test("returns empty when nothing is configured", () => {
     expect(getApolloKeys({})).toEqual([]);
+  });
+});
+
+describe("getSnovCredentialPairs", () => {
+  test("parses comma-separated SNOV_API_KEYS userId:secret pairs", () => {
+    expect(getSnovCredentialPairs({ SNOV_API_KEYS: "uid-1:sec-1,uid-2:sec-2" })).toEqual([
+      { userId: "uid-1", secret: "sec-1" },
+      { userId: "uid-2", secret: "sec-2" },
+    ]);
+  });
+
+  test("trims whitespace, skips empties and incomplete pairs", () => {
+    expect(
+      getSnovCredentialPairs({ SNOV_API_KEYS: " uid-1 : sec-1 ,,lonely,:nosecret,uid-3: " })
+    ).toEqual([{ userId: "uid-1", secret: "sec-1" }]);
+  });
+
+  test("falls back to the legacy single SNOV_API_USER_ID / SNOV_API_SECRET", () => {
+    expect(
+      getSnovCredentialPairs({ SNOV_API_USER_ID: " solo-id ", SNOV_API_SECRET: " solo-sec " })
+    ).toEqual([{ userId: "solo-id", secret: "solo-sec" }]);
+  });
+
+  test("multi-key list wins over the legacy pair", () => {
+    expect(
+      getSnovCredentialPairs({
+        SNOV_API_KEYS: "a:b",
+        SNOV_API_USER_ID: "solo-id",
+        SNOV_API_SECRET: "solo-sec",
+      })
+    ).toEqual([{ userId: "a", secret: "b" }]);
+  });
+
+  test("returns empty when nothing is configured", () => {
+    expect(getSnovCredentialPairs({})).toEqual([]);
+    expect(getSnovCredentialPairs({ SNOV_API_USER_ID: "only-id" })).toEqual([]);
   });
 });
