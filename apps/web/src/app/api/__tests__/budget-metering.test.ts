@@ -2,7 +2,13 @@ import { describe, test, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isBudgetExceeded } from "@/lib/utils";
-import { extractUsageCost } from "@/lib/cost";
+import { COST_TABLE, extractUsageCost } from "@/lib/cost";
+import { agentFamilyFallbackCost, assertAgentFamilyBudget } from "@/lib/agent/family-ledger";
+import {
+  AGENT_FAMILY_BUDGET_USD,
+  createAgentFamilyLedger,
+  projectFamilyTotal,
+} from "../../../../../../packages/tools/tool-guard.ts";
 
 // Task 3 — runtime metering + per-phase budget + prompt delimiters + router/backoff.
 // RED-first: runtime assertions pin the contract; static assertions fail until
@@ -133,6 +139,52 @@ describe("groq key rotation (static)", () => {
   test("groq 401 (dead key in pool) rotates instead of failing the run", () => {
     // 400/403/404 still fail fast — only a dead KEY is worth rotating past.
     expect(routeSrc).toMatch(/res\.status === 401/);
+  });
+});
+
+describe("agent family spend ledger (tools-gateway Task 3)", () => {
+  test("family spend accounted on createAgentFamilyLedger, isolated per family", () => {
+    const ledger = createAgentFamilyLedger();
+    ledger.record("reports", 0.002);
+    expect(ledger.total("reports")).toBeCloseTo(0.002, 6);
+    expect(ledger.total("analysis")).toBe(0);
+  });
+});
+
+describe("task-8 analysis clamp regression (journey-1 memo abort)", () => {
+  const routeSrc = readFileSync(join(__dirname, "..", "agent", "route.ts"), "utf8");
+
+  test("market family record carries LLM spend only (search fees stay global)", () => {
+    // Mis-attribution pin: the market-stage record must not include search
+    // fees. Pre-fix it recorded `+ 3 * extractUsageCost(undefined, "search")`
+    // into the analysis ledger — a flat 0.006 that made the memo BEFORE-call
+    // assert fire on EVERY run (see next test).
+    const idx = routeSrc.indexOf("familyLedger.record(marketFamily,");
+    expect(idx).toBeGreaterThan(-1);
+    const stmt = routeSrc.slice(idx, routeSrc.indexOf(";", idx));
+    // Quoted kind literal (not the `researchUsage` identifier, which contains
+    // "search" as a substring): no search-kind cost may enter this record.
+    expect(stmt).not.toMatch(/"search"/);
+  });
+
+  test("standard first-memo run clears the memo BEFORE-call assert", () => {
+    // Journey-1 shape with real metering (~4k research tokens): market LLM
+    // recorded, then the memo gate probes ledger + analysis fallback (0.004)
+    // against the 0.007 cap. Pre-fix the ledger also carried 3xsearch
+    // (0.006), so projected >= 0.010 > cap unconditionally — deterministic
+    // abort after leads, even at zero LLM cost.
+    const ledger = createAgentFamilyLedger();
+    const marketLlm = extractUsageCost({ totalTokenCount: 4000 }, "gemini_call");
+    ledger.record("analysis", marketLlm);
+    const memoFallback = agentFamilyFallbackCost("analysis");
+    expect(memoFallback).toBe(COST_TABLE.gemini_call);
+    expect(() => assertAgentFamilyBudget(ledger, "analysis", memoFallback)).not.toThrow();
+    // Anti-false-green: the pre-fix shape (search fees in-ledger) MUST breach,
+    // so this test cannot pass vacuously if caps move.
+    const prefixedProjected =
+      projectFamilyTotal(ledger, "analysis", 3 * extractUsageCost(undefined, "search")) +
+      memoFallback;
+    expect(prefixedProjected).toBeGreaterThan(AGENT_FAMILY_BUDGET_USD.analysis);
   });
 });
 

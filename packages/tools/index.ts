@@ -3,3 +3,11 @@ export * from "./fetch_page";
 export * from "./campaign";
 export * from "./save_artifact";
 export * from "./prospect_search";
+// Tools-gateway (Task 3): schemas, family guard, reporting/analysis/plans
+// executors. App code imports these via the relative
+// ../../../../packages/tools/... form (never @/ from here).
+export * from "./schemas.ts";
+export * from "./tool-guard.ts";
+export * from "./reporting.ts";
+export * from "./analysis.ts";
+export * from "./plans.ts";

@@ -3,9 +3,17 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 vi.mock("server-only", () => ({}));
 
-import { handleToolAction } from "@/lib/assistant/http";
+import { defaultTools, handleToolAction, markServiceRoleClient } from "@/lib/assistant/http";
 import type { AssistantHttpContext } from "@/lib/assistant/http";
-import { shapeToolCard } from "@/lib/assistant/cards";
+import { resetRateLimitForTests } from "@/lib/rate-limit";
+import {
+  deterministicOfPersistedArgs,
+  packToolArgsForPersist,
+  shapePersistedToolCard,
+  shapeToolCard,
+  unpackPersistedToolArgs,
+  type DeterministicPayload,
+} from "@/lib/assistant/cards";
 
 // Project C — interactive action cards: retry failed tools, confirm
 // destructive tools before execution, undo additive tools.
@@ -38,6 +46,8 @@ interface FakeDb {
   experiments: Row[];
   startups: Row[];
   trace: Row[];
+  /** Per-family daily usage rows (assistant_tool_quota shape). */
+  quotas: Row[];
 }
 
 class FQ {
@@ -61,6 +71,8 @@ class FQ {
         return this.db.experiments;
       case "startups":
         return this.db.startups;
+      case "assistant_tool_quota":
+        return this.db.quotas;
       default:
         return this.db.trace;
     }
@@ -130,15 +142,41 @@ function makeCtx(
     experiments: [],
     startups: [],
     trace: [],
+    quotas: [],
     ...db,
   };
-  const client = {
-    from: (table: string) => new FQ(full, table),
-  } as unknown as SupabaseClient;
+  // db/admin are DISTINCT objects over the same FakeDb (prod: user-scoped vs
+  // service-role). Only admin is registered: any traceTool(ctx.db) misuse
+  // throws at runtime instead of RLS-silencing the write.
+  const makeClient = () =>
+    ({
+      from: (table: string) => new FQ(full, table),
+      rpc: async (name: string, params: Row) => {
+        if (name === "consume_tool_family") {
+          const family = String(params.p_family);
+          const max = Number(params.p_max);
+          const today = new Date().toISOString().slice(0, 10);
+          let row = full.quotas.find(
+            (q) => q.user_id === params.p_user && q.family === family && q.day === today
+          );
+          if (!row) {
+            row = { user_id: params.p_user, family, day: today, used_count: 0 };
+            full.quotas.push(row);
+          }
+          const used = Number(row.used_count);
+          if (used >= max) return { data: [{ allowed: false, used }], error: null };
+          row.used_count = used + 1;
+          return { data: [{ allowed: true, used: used + 1 }], error: null };
+        }
+        return { data: null, error: new Error(`unknown rpc ${name}`) };
+      },
+    }) as unknown as SupabaseClient;
+  const client = makeClient();
+  const admin = markServiceRoleClient(makeClient());
   const ctx: AssistantHttpContext = {
     userId: UID,
     db: client,
-    admin: client,
+    admin,
     entitlement: "subscribed",
     quotaMax: 50,
     tools:
@@ -215,7 +253,12 @@ describe("retry failed tool rows", () => {
     expect(res.status).toBe(404);
   });
 
-  it("retry re-executes a confirmed-but-failed update_experiment without a second confirm", async () => {
+  it("retry refuses a failed update_experiment with 422 NOT_DESTRUCTIVE (executor never runs)", async () => {
+    // Task 6b: destructive tools execute ONLY via the confirm path — the
+    // retry path refusing them is the symmetric half (spec §5 L2 closure).
+    // Replaces the pre-6b test that asserted direct re-execution.
+    resetRateLimitForTests();
+    let calls = 0;
     const { ctx } = makeCtx(
       {
         conversations: [ownedConv()],
@@ -231,13 +274,50 @@ describe("retry failed tool rows", () => {
         ],
       },
       {
-        updateExperiment: async () => ({ id: EXP_ID }),
+        updateExperiment: async () => {
+          calls++;
+          return { id: EXP_ID };
+        },
       } as unknown as NonNullable<AssistantHttpContext["tools"]>
     );
     const res = await handleToolAction(ctx, { action: "retry", message_id: M_FAIL_2 });
     const { status, json } = await body(res);
-    expect(status).toBe(200);
-    expect((json.card as Row).result_summary).toBe(`Experiment updated (${EXP_ID})`);
+    expect(status).toBe(422);
+    expect(json.code).toBe("NOT_DESTRUCTIVE");
+    expect(calls).toBe(0);
+  });
+
+  it("retry refuses a PROPOSED (non-failed) update_experiment with 422 NOT_DESTRUCTIVE", async () => {
+    // Refusal sits BEFORE the FAILED_PREFIX check, so even a proposal row
+    // names the destructive reason (NOT_DESTRUCTIVE), not NOT_FAILED.
+    resetRateLimitForTests();
+    let calls = 0;
+    const { ctx } = makeCtx(
+      {
+        conversations: [ownedConv()],
+        messages: [
+          {
+            id: M_PROP_1,
+            conversation_id: CONV,
+            role: "tool",
+            content: "PROPOSED_ACTION: Update experiment to running",
+            tool_name: "update_experiment",
+            tool_args: { experiment_id: EXP_ID, patch: { status: "running" } },
+          },
+        ],
+      },
+      {
+        updateExperiment: async () => {
+          calls++;
+          return { id: EXP_ID };
+        },
+      } as unknown as NonNullable<AssistantHttpContext["tools"]>
+    );
+    const res = await handleToolAction(ctx, { action: "retry", message_id: M_PROP_1 });
+    const { status, json } = await body(res);
+    expect(status).toBe(422);
+    expect(json.code).toBe("NOT_DESTRUCTIVE");
+    expect(calls).toBe(0);
   });
 });
 
@@ -424,6 +504,28 @@ describe("undo additive tools", () => {
     const res = await handleToolAction(ctx, { action: "undo", message_id: M_FAIL_3 });
     expect(res.status).toBe(409);
   });
+
+  it("undo of a PROPOSED update_experiment row stays 422 NOT_UNDOABLE (no contract change)", async () => {
+    // Task 6b lock-in: proposal rows never produce NOTHING_TO_REVERT —
+    // undo on update_experiment (incl. proposals) is always NOT_UNDOABLE.
+    const { ctx } = makeCtx({
+      conversations: [ownedConv()],
+      messages: [
+        {
+          id: M_PROP_1,
+          conversation_id: CONV,
+          role: "tool",
+          content: "PROPOSED_ACTION: Update experiment to running",
+          tool_name: "update_experiment",
+          tool_args: { experiment_id: EXP_ID, patch: { status: "running" } },
+        },
+      ],
+    });
+    const res = await handleToolAction(ctx, { action: "undo", message_id: M_PROP_1 });
+    const { status, json } = await body(res);
+    expect(status).toBe(422);
+    expect(json.code).toBe("NOT_UNDOABLE");
+  });
 });
 
 describe("proposal/undone card shaping (client)", () => {
@@ -442,5 +544,680 @@ describe("proposal/undone card shaping (client)", () => {
     const card = shapeToolCard("save_memory", `Saved to memory (${MEMO_ID})`);
     expect(card.needsConfirm).toBeUndefined();
     expect(card.undone).toBeUndefined();
+  });
+});
+
+describe("gateway order limbs (Task 6a)", () => {
+  // 11 sequential tool calls share the assistant-tools:<user> 10/min bucket:
+  // the 11th is denied pre-execution with the pinned denial JSON shape.
+  const rateRow = (id: string): Row => ({
+    id,
+    conversation_id: CONV,
+    role: "tool",
+    content: "Action failed: boom — you can retry this action.",
+    tool_name: "save_memory",
+    tool_args: { kind: "fact", value: "HQ in Riyadh" },
+  });
+
+  it("11th retry in the window is rate-limited with denial JSON", async () => {
+    resetRateLimitForTests();
+    for (let i = 0; i < 10; i++) {
+      const mid = `aaaaaaaa-bbbb-4ccc-8ddd-0000000000${String(i).padStart(2, "0")}`;
+      const { ctx } = makeCtx(
+        { conversations: [ownedConv()], messages: [rateRow(mid)] },
+        {
+          saveMemory: async () => ({ id: MEMO_ID }),
+        } as unknown as NonNullable<AssistantHttpContext["tools"]>
+      );
+      const res = await handleToolAction(ctx, { action: "retry", message_id: mid });
+      expect(res.status).toBe(200);
+    }
+    const last = "aaaaaaaa-bbbb-4ccc-8ddd-000000000010";
+    const { ctx } = makeCtx(
+      { conversations: [ownedConv()], messages: [rateRow(last)] },
+      {
+        saveMemory: async () => ({ id: MEMO_ID }),
+      } as unknown as NonNullable<AssistantHttpContext["tools"]>
+    );
+    const res = await handleToolAction(ctx, { action: "retry", message_id: last });
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Retry-After")).not.toBeNull();
+    const denial = (await res.json()) as Row;
+    expect(denial.code).toBe("RATE_LIMITED");
+    expect(denial.retryAfter).toBeGreaterThan(0);
+    expect(denial.plans_url).toBe("/plans?reason=assistant_quota");
+    expect(res.headers.get("Retry-After")).toBe(String(denial.retryAfter));
+  });
+
+  it("retry with secret-bearing args is denied pre-execution (executor never runs)", async () => {
+    resetRateLimitForTests();
+    let calls = 0;
+    const tainted = "aaaaaaaa-bbbb-4ccc-8ddd-ffffffffffff";
+    const { ctx } = makeCtx(
+      {
+        conversations: [ownedConv()],
+        messages: [
+          {
+            ...rateRow(tainted),
+            tool_args: { kind: "fact", value: "deploy key sk-live-ABCDEF1234567890" },
+          },
+        ],
+      },
+      {
+        saveMemory: async () => {
+          calls++;
+          return { id: MEMO_ID };
+        },
+      } as unknown as NonNullable<AssistantHttpContext["tools"]>
+    );
+    const res = await handleToolAction(ctx, { action: "retry", message_id: tainted });
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as Row).code).toBe("SECRET_IN_ARGS");
+    expect(calls).toBe(0);
+  });
+});
+
+describe("gateway advisory + ownership limbs (Task 6a)", () => {
+  const failedRow = (id: string, tool: string, args: Row): Row => ({
+    id,
+    conversation_id: CONV,
+    role: "tool",
+    content: "Action failed: boom — you can retry this action.",
+    tool_name: tool,
+    tool_args: args,
+  });
+
+  it("retry at exhausted family denies with FAMILY_QUOTA and consumes nothing", async () => {
+    resetRateLimitForTests();
+    let calls = 0;
+    const today = new Date().toISOString().slice(0, 10);
+    const mid = "aaaaaaaa-bbbb-4ccc-8ddd-aaaaaaaaaaaa";
+    const { ctx, full } = makeCtx(
+      {
+        conversations: [ownedConv()],
+        messages: [failedRow(mid, "save_memory", { kind: "fact", value: "HQ in Riyadh" })],
+        // general family max is 10: used=10 → advisory denies.
+        quotas: [{ user_id: UID, family: "general", day: today, used_count: 10 }],
+      },
+      {
+        saveMemory: async () => {
+          calls++;
+          return { id: MEMO_ID };
+        },
+      } as unknown as NonNullable<AssistantHttpContext["tools"]>
+    );
+    const res = await handleToolAction(ctx, { action: "retry", message_id: mid });
+    expect(res.status).toBe(429);
+    const denial = (await res.json()) as Row;
+    expect(denial.code).toBe("FAMILY_QUOTA");
+    expect(denial.plans_url).toBe("/plans?reason=assistant_quota");
+    expect(calls).toBe(0);
+    // Advisory is read-only: the ledger row is untouched.
+    expect(full.quotas).toHaveLength(1);
+    expect(full.quotas[0].used_count).toBe(10);
+  });
+
+  it("retry of an unadvertised tool denies with UNADVERTISED (executor never runs)", async () => {    resetRateLimitForTests();
+    let calls = 0;
+    const mid = "aaaaaaaa-bbbb-4ccc-8ddd-bbbbbbbbbbbb";
+    const { ctx } = makeCtx(
+      {
+        conversations: [ownedConv()],
+        messages: [
+          failedRow(mid, "compare_projects", {
+            startup_ids: [STARTUP_ID, MEMO_ID],
+          }),
+        ],
+      },
+      {
+        saveMemory: async () => {
+          calls++;
+          return { id: MEMO_ID };
+        },
+      } as unknown as NonNullable<AssistantHttpContext["tools"]>
+    );
+    const res = await handleToolAction(ctx, { action: "retry", message_id: mid });
+    expect(res.status).toBe(422);
+    const denial = (await res.json()) as Row;
+    expect(denial.code).toBe("UNADVERTISED");
+    expect(denial.owner).toBe("task-7/8");
+    expect(calls).toBe(0);
+  });
+
+  it("M2: retry of an unknown tool traces the denial with NO family key (Task C RED-first)", async () => {
+    // familyOfTool(unknown) is undefined — spreading it would record
+    // family:undefined in the trace detail. Deny-first with the field
+    // omitted (mirrors the chat-loop unadvertised denial, which has no
+    // family limb at all).
+    resetRateLimitForTests();
+    const mid = "aaaaaaaa-bbbb-4ccc-8ddd-dddddddddddd";
+    const { ctx, full } = makeCtx(
+      {
+        conversations: [ownedConv()],
+        messages: [
+          failedRow(mid, "frobnicate", { some: "args" }),
+        ],
+      },
+      {} as unknown as NonNullable<AssistantHttpContext["tools"]>
+    );
+    const res = await handleToolAction(ctx, { action: "retry", message_id: mid });
+    expect(res.status).toBe(422);
+    const denial = (await res.json()) as Row;
+    expect(denial.code).toBe("UNADVERTISED");
+    const traced = full.trace.filter(
+      (t) => ((t.payload ?? {}) as Row).error === "unadvertised"
+    );
+    expect(traced).toHaveLength(1);
+    expect("family" in ((traced[0].payload ?? {}) as Row)).toBe(false);
+  });
+
+  it("confirm consumes exactly one family unit (first execution)", async () => {
+    resetRateLimitForTests();
+    const today = new Date().toISOString().slice(0, 10);
+    const { ctx, full } = makeCtx(
+      {
+        conversations: [ownedConv()],
+        messages: [
+          {
+            id: M_PROP_1,
+            conversation_id: CONV,
+            role: "tool",
+            content: "PROPOSED_ACTION: Update experiment to running",
+            tool_name: "update_experiment",
+            tool_args: { experiment_id: EXP_ID, patch: { status: "running" } },
+          },
+        ],
+      },
+      {
+        updateExperiment: async () => ({ id: EXP_ID }),
+      } as unknown as NonNullable<AssistantHttpContext["tools"]>
+    );
+    const res = await handleToolAction(ctx, { action: "confirm", message_id: M_PROP_1 });
+    expect(res.status).toBe(200);
+    const row = full.quotas.find(
+      (q) => q.user_id === UID && q.family === "plans_write" && q.day === today
+    );
+    expect(row).toBeDefined();
+    expect(row!.used_count).toBe(1);
+  });
+
+  it("retry of a packed row unpacks the I1 carrier (executor gets clean args)", async () => {
+    resetRateLimitForTests();
+    let seen: unknown = null;
+    const mid = "aaaaaaaa-bbbb-4ccc-8ddd-cccccccccccc";
+    const { ctx, full } = makeCtx(
+      {
+        conversations: [ownedConv()],
+        messages: [
+          failedRow(mid, "save_memory", {
+            kind: "fact",
+            value: "HQ in Riyadh",
+            __deterministic: { kind: "table", table: { columns: ["a"], rows: [["b"]] } },
+          }),
+        ],
+      },
+      {
+        saveMemory: async (_userId: string, args: { kind: string; value: string }) => {
+          seen = args;
+          return { id: MEMO_ID };
+        },
+      } as unknown as NonNullable<AssistantHttpContext["tools"]>
+    );
+    const res = await handleToolAction(ctx, { action: "retry", message_id: mid });
+    expect(res.status).toBe(200);
+    // Reserved carrier key never reaches the executor…
+    expect(seen).toEqual({ kind: "fact", value: "HQ in Riyadh" });
+    // …and the fresh row persists clean args (executor returned no payload).
+    const fresh = full.messages.find((m) => m.id !== mid);
+    expect(fresh).toBeDefined();
+    expect(fresh!.tool_args).toEqual({ kind: "fact", value: "HQ in Riyadh" });
+  });
+
+  it("retry traces carry the widened family detail (trace-widening)", async () => {
+    resetRateLimitForTests();
+    const mid = "aaaaaaaa-bbbb-4ccc-8ddd-dddddddddddd";
+    const { ctx, full } = makeCtx(
+      {
+        conversations: [ownedConv()],
+        messages: [failedRow(mid, "save_memory", { kind: "fact", value: "HQ in Riyadh" })],
+      },
+      {
+        saveMemory: async () => ({ id: MEMO_ID }),
+      } as unknown as NonNullable<AssistantHttpContext["tools"]>
+    );
+    const res = await handleToolAction(ctx, { action: "retry", message_id: mid });
+    expect(res.status).toBe(200);
+    const calls = full.trace.filter((t) => t.event_type === "tool_call");
+    expect(calls).toHaveLength(1);
+    expect((calls[0].payload as Row).family).toBe("general");
+    const results = full.trace.filter((t) => t.event_type === "tool_result");
+    expect(results).toHaveLength(1);
+    const payload = results[0].payload as Row;
+    expect(payload.family).toBe("general");
+    expect(payload.guard_decision).toBe(true);
+  });
+});
+
+describe("I1 deterministic carrier (Task 6a)", () => {
+  const det: DeterministicPayload = {
+    kind: "table",
+    table: { columns: ["a"], rows: [["b"]] },
+  };
+
+  it("pack/unpack round-trips args + payload", () => {
+    const stored = packToolArgsForPersist({ kind: "fact", value: "x" }, det);
+    expect(stored.__deterministic).toEqual(det);
+    const { args, deterministic } = unpackPersistedToolArgs(stored);
+    expect(args).toEqual({ kind: "fact", value: "x" });
+    expect(deterministic).toEqual(det);
+  });
+
+  it("legacy rows (no reserved key) unpack to plain args", () => {
+    const { args, deterministic } = unpackPersistedToolArgs({ kind: "fact", value: "x" });
+    expect(args).toEqual({ kind: "fact", value: "x" });
+    expect(deterministic).toBeUndefined();
+  });
+
+  it("non-record cells unpack to empty args (never throw)", () => {
+    expect(unpackPersistedToolArgs(null)).toEqual({ args: {} });
+    expect(unpackPersistedToolArgs("nope")).toEqual({ args: {} });
+    expect(unpackPersistedToolArgs([{ kind: "fact" }])).toEqual({ args: {} });
+  });
+
+  it("pack without a payload adds no reserved key", () => {
+    const stored = packToolArgsForPersist({ kind: "fact", value: "x" });
+    expect(stored).toEqual({ kind: "fact", value: "x" });
+    expect("__deterministic" in stored).toBe(false);
+  });
+});
+
+describe("defaultTools delegates (Task 6a)", () => {
+  // Mini GuardDb-shaped fake: canned workspace membership + startup row.
+  const miniAdmin = () => {
+    const chain = (rows: Row[]) => {
+      const self = {
+        select: () => self,
+        eq: () => self,
+        in: () => self,
+        order: () => self,
+        limit: () => self,
+        maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
+        single: async () => ({ data: rows[0] ?? null, error: null }),
+        all: async () => ({ data: rows, error: null }),
+        insert: () => self,
+        // Thenable like a real postgrest builder (the GuardDb adapter
+        // awaits the built chain via .then in its all() terminator).
+        then: (
+          resolve: (v: { data: Row[]; error: null }) => unknown
+        ): unknown => resolve({ data: rows, error: null }),
+      };
+      return self;
+    };
+    return {
+      rpc: async () => ({ data: null, error: null }),
+      from: (table: string) =>
+        table === "workspace_members"
+          ? chain([{ workspace_id: "ws-1" }])
+          : table === "startups"
+            ? chain([
+                {
+                  id: STARTUP_ID,
+                  workspace_id: "ws-1",
+                  name: "Acme",
+                  stage: "idea",
+                  updated_at: "2026-10-10T00:00:00.000Z",
+                },
+              ])
+            : chain([]),
+    } as unknown as SupabaseClient;
+  };
+
+  it("delegates stay thin over the packages/tools executors", async () => {
+    const admin = miniAdmin();
+    const tools = defaultTools(admin, admin);
+    const link = await tools.getReportLink(UID, { startup_id: STARTUP_ID });
+    expect(link).toEqual({ url: `/reports/${STARTUP_ID}` });
+    const csv = await tools.exportStartupCsv(UID, { startup_id: STARTUP_ID });
+    expect(csv.url).toBe(`/api/reports/${STARTUP_ID}/export?format=csv`);
+    expect(csv.deterministic).toEqual({ downloadUrl: csv.url });
+    const summary = await tools.getPortfolioSummary(UID);
+    expect(typeof summary.summary).toBe("string");
+    expect(summary.summary).toContain("Acme");
+    expect(summary.deterministic?.kind).toBe("table");
+    const portfolioCsv = await tools.exportPortfolioCsv(UID);
+    expect(portfolioCsv.url).toBe("/api/reports/portfolio/export?scope=all&format=csv");
+    const status = await tools.getPortfolioStatus(UID);
+    expect(typeof status.summary).toBe("string");
+    expect(status.summary).toContain("Acme");
+  });
+});
+
+describe("service-role trace assertion (Task 6a)", () => {
+  // trace_events has zero public RLS policies: a user-scoped write is
+  // silently dropped. traceTool throws on any unregistered client
+  // (fail-loud). Black-box proof: the SAME retry that succeeds with the
+  // marked admin throws with the plain user-scoped client — before any
+  // executor runs and before any quota consumes.
+  const failedSaveRow = (id: string): Row => ({
+    id,
+    conversation_id: CONV,
+    role: "tool",
+    content: "Action failed: boom — you can retry this action.",
+    tool_name: "save_memory",
+    tool_args: { kind: "fact", value: "HQ in Riyadh" },
+  });
+
+  it("retry with an unregistered admin client throws (executor never runs)", async () => {
+    resetRateLimitForTests();
+    let calls = 0;
+    const mid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    const { ctx } = makeCtx(
+      { conversations: [ownedConv()], messages: [failedSaveRow(mid)] },
+      {
+        saveMemory: async () => {
+          calls++;
+          return { id: MEMO_ID };
+        },
+      } as unknown as NonNullable<AssistantHttpContext["tools"]>
+    );
+    // Swap the registered service-role client for the plain user-scoped one.
+    ctx.admin = ctx.db;
+    await expect(
+      handleToolAction(ctx, { action: "retry", message_id: mid })
+    ).rejects.toThrow(/service-role/);
+    expect(calls).toBe(0);
+  });
+});
+
+describe("I1 failure carrier + reload reader (Task 6a)", () => {
+  const det: DeterministicPayload = {
+    kind: "table",
+    table: { columns: ["a"], rows: [["b"]] },
+  };
+  const failedSaveRow = (id: string): Row => ({
+    id,
+    conversation_id: CONV,
+    role: "tool",
+    content: "Action failed: boom — you can retry this action.",
+    tool_name: "save_memory",
+    tool_args: { kind: "fact", value: "HQ in Riyadh" },
+  });
+
+  it("retry failure packs the thrown payload into the fresh row (no migration)", async () => {
+    resetRateLimitForTests();
+    const mid = "aaaaaaaa-bbbb-4ccc-8ddd-fffffffffffe";
+    const { ctx, full } = makeCtx(
+      { conversations: [ownedConv()], messages: [failedSaveRow(mid)] },
+      {
+        saveMemory: async () => {
+          const err = new Error("boom") as Error & {
+            deterministic?: DeterministicPayload;
+          };
+          err.deterministic = det;
+          throw err;
+        },
+      } as unknown as NonNullable<AssistantHttpContext["tools"]>
+    );
+    const res = await handleToolAction(ctx, { action: "retry", message_id: mid });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      card: { deterministic?: DeterministicPayload };
+    };
+    expect(body.card.deterministic).toEqual(det);
+    const fresh = full.messages.find((m) => m.id !== mid);
+    expect(fresh).toBeDefined();
+    expect(fresh!.tool_args).toEqual({
+      kind: "fact",
+      value: "HQ in Riyadh",
+      __deterministic: det,
+    });
+  });
+
+  it("deterministicOfPersistedArgs recovers the carrier; legacy rows yield undefined", () => {
+    expect(
+      deterministicOfPersistedArgs(packToolArgsForPersist({ kind: "fact" }, det))
+    ).toEqual(det);
+    expect(deterministicOfPersistedArgs({ kind: "fact", value: "x" })).toBeUndefined();
+    expect(deterministicOfPersistedArgs(null)).toBeUndefined();
+  });
+
+  it("reload shaper surfaces the packed payload (toolCardFromRow delegate)", () => {
+    // shapePersistedToolCard is the pure delegate behind toolCardFromRow
+    // (the .tsx view is not importable under vitest's node env — JSX
+    // preserve — so the merge is tested here, the delegation is 1 line).
+    const stored = packToolArgsForPersist({ kind: "fact", value: "x" }, det);
+    const card = shapePersistedToolCard(
+      "get_portfolio_summary",
+      "Portfolio summary",
+      "mid-1",
+      stored
+    );
+    expect(card.deterministic).toEqual(det);
+    expect(card.messageId).toBe("mid-1");
+    const legacy = shapePersistedToolCard("save_memory", "Saved to memory (id)", "mid-2", {
+      kind: "fact",
+    });
+    expect(legacy.deterministic).toBeUndefined();
+    const bare = shapePersistedToolCard("save_memory", "Saved to memory (id)", "mid-3");
+    expect(bare.deterministic).toBeUndefined();
+    // Proposal/undone markers still derive exactly as the live path.
+    const proposal = shapePersistedToolCard(
+      "update_experiment",
+      "PROPOSED_ACTION: Update experiment to running",
+      "mid-4",
+      { experiment_id: EXP_ID }
+    );
+    expect(proposal.needsConfirm).toBe(true);
+  });
+});
+
+describe("split-brain retry serialization (Task 6b)", () => {
+  // Two concurrent retries on the SAME failed row share one execution:
+  // the per-row mutex (Map<message_id, Promise>) makes the executor run
+  // exactly once and both callers receive the same card. No timing
+  // assertions — only the call count — so this stays deterministic across
+  // runs (the reviewer runs it 10×). The 20ms executor delay widens the
+  // overlap window so a missing mutex fails loudly every time.
+  const SPLIT_MID = "aaaaaaaa-bbbb-4ccc-8ddd-6b6b6b6b6b6b";
+
+  it("concurrent retries of the same failed row execute exactly once", async () => {
+    resetRateLimitForTests();
+    let calls = 0;
+    const { ctx, full } = makeCtx(
+      {
+        conversations: [ownedConv()],
+        messages: [
+          {
+            id: SPLIT_MID,
+            conversation_id: CONV,
+            role: "tool",
+            content: "Action failed: boom — you can retry this action.",
+            tool_name: "save_memory",
+            tool_args: { kind: "fact", value: "HQ in Riyadh" },
+          },
+        ],
+      },
+      {
+        saveMemory: async () => {
+          calls++;
+          await new Promise((r) => setTimeout(r, 20));
+          return { id: MEMO_ID };
+        },
+      } as unknown as NonNullable<AssistantHttpContext["tools"]>
+    );
+    const [r1, r2] = await Promise.all([
+      handleToolAction(ctx, { action: "retry", message_id: SPLIT_MID }),
+      handleToolAction(ctx, { action: "retry", message_id: SPLIT_MID }),
+    ]);
+    expect(r1.status).toBe(200);
+    expect(r2.status).toBe(200);
+    expect(calls).toBe(1);
+    // One fresh success row appended; the failed row stays as audit history.
+    expect(full.messages).toHaveLength(2);
+    const b1 = (await r1.json()) as { card: Row };
+    const b2 = (await r2.json()) as { card: Row };
+    expect((b1.card as Row).result_summary).toBe(`Saved to memory (${MEMO_ID})`);
+    expect((b2.card as Row).result_summary).toBe(`Saved to memory (${MEMO_ID})`);
+  });
+});
+
+describe("compare delegate emissions + alias cleanup (Task 6a follow-up)", () => {
+  // GuardDb-shaped fake with trace capture. Canned workspace + two startups;
+  // decisions optionally carry a 70k claim to force the 60k truncation path.
+  const compareAdmin = (trace: Row[], hugeClaim: boolean) => {
+    const chainFor = (table: string, rows: Row[]) => {
+      const self = {
+        select: () => self,
+        eq: () => self,
+        in: () => self,
+        order: () => self,
+        limit: () => self,
+        maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
+        single: async () => ({ data: rows[0] ?? null, error: null }),
+        all: async () => ({ data: rows, error: null }),
+        insert: (vals: unknown) => {
+          if (table === "trace_events") {
+            const arr = Array.isArray(vals) ? vals : [vals];
+            for (const v of arr) trace.push(v as Row);
+          }
+          return self;
+        },
+        then: (resolve: (v: { data: Row[]; error: null }) => unknown): unknown =>
+          resolve({ data: rows, error: null }),
+      };
+      return self;
+    };
+    const admin = {
+      rpc: async () => ({ data: null, error: null }),
+      from: (table: string) => {
+        if (table === "workspace_members") return chainFor(table, [{ workspace_id: "ws-1" }]);
+        if (table === "startups")
+          return chainFor(table, [
+            {
+              id: STARTUP_ID,
+              workspace_id: "ws-1",
+              name: "Acme",
+              stage: "idea",
+              updated_at: "2026-10-10T00:00:00.000Z",
+            },
+            {
+              id: MEMO_ID,
+              workspace_id: "ws-1",
+              name: "Beta",
+              stage: "idea",
+              updated_at: "2026-10-10T00:00:00.000Z",
+            },
+          ]);
+        if (table === "decisions") {
+          if (hugeClaim)
+            return chainFor(table, [
+              {
+                id: "d-huge-1",
+                startup_id: STARTUP_ID,
+                rationale: "y".repeat(70000),
+                created_at: "2026-10-10T00:00:00.000Z",
+              },
+            ]);
+          return chainFor(table, []);
+        }
+        if (table === "trace_events") return chainFor(table, []);
+        return chainFor(table, []);
+      },
+    } as unknown as SupabaseClient;
+    return markServiceRoleClient(admin);
+  };
+
+  type CompareTools = {
+    compareProjects: (
+      userId: string,
+      args: { startup_ids: string[]; depth?: "quick" | "deep" },
+      rawMessage?: string
+    ) => Promise<{ summary: string }>;
+  };
+
+  it("requested-deep without an explicit deep ask emits trace verification depth_clamped", async () => {
+    const trace: Row[] = [];
+    const admin = compareAdmin(trace, false);
+    const tools = defaultTools(admin, admin) as unknown as CompareTools;
+    const out = await tools.compareProjects(
+      UID,
+      { startup_ids: [STARTUP_ID, MEMO_ID], depth: "deep" },
+      "compare them"
+    );
+    expect(typeof out.summary).toBe("string");
+    const verifications = trace.filter((t) => t.event_type === "verification");
+    const clamped = verifications.filter(
+      (t) => ((t.payload ?? {}) as Row).depth_clamped === true
+    );
+    expect(clamped).toHaveLength(1);
+  });
+
+  it("I-deep: explicit deep ask resolves deep, plain ask stays quick (Task C RED-first)", async () => {
+    // The delegate already takes rawMessage; this pins the quick-vs-deep
+    // arms the chat threading (executeAssistantToolCall rawMessage) feeds.
+    const trace: Row[] = [];
+    const admin = compareAdmin(trace, false);
+    const tools = defaultTools(admin, admin) as unknown as CompareTools;
+    const deep = await tools.compareProjects(
+      UID,
+      { startup_ids: [STARTUP_ID, MEMO_ID], depth: "deep" },
+      "compare deeply"
+    );
+    expect(deep.summary.startsWith("Compare (deep)")).toBe(true);
+    const quick = await tools.compareProjects(
+      UID,
+      { startup_ids: [STARTUP_ID, MEMO_ID], depth: "deep" },
+      "compare them"
+    );
+    expect(quick.summary.startsWith("Compare (quick)")).toBe(true);
+  });
+
+  it("I-deep: executeAssistantToolCall threads the prompt message to compareProjects (Task C RED-first)", async () => {
+    // Pre-fix the executor dropped rawMessage (delegate default "") so
+    // clampDepth could never see a deep ask — model-requested deep was
+    // unreachable. Pin the forwarding incl. the "" default.
+    const { executeAssistantToolCall } = await import("@/lib/assistant/http");
+    let seen: unknown = "<unset>";
+    const tools = {
+      compareProjects: async (_u: string, _a: unknown, rm?: string) => {
+        seen = rm ?? "<missing>";
+        return { summary: "ok" };
+      },
+    } as unknown as NonNullable<AssistantHttpContext["tools"]>;
+    await executeAssistantToolCall(
+      tools,
+      UID,
+      { name: "compare_projects", args: { startup_ids: [STARTUP_ID, MEMO_ID], depth: "deep" } },
+      "compare deeply"
+    );
+    expect(seen).toBe("compare deeply");
+    await executeAssistantToolCall(
+      tools,
+      UID,
+      { name: "compare_projects", args: { startup_ids: [STARTUP_ID, MEMO_ID] } }
+    );
+    expect(seen).toBe("");
+  });
+
+  it("over-60k compare summary emits trace verification context_truncated", async () => {    const trace: Row[] = [];
+    const admin = compareAdmin(trace, true);
+    const tools = defaultTools(admin, admin) as unknown as CompareTools;
+    const out = await tools.compareProjects(UID, { startup_ids: [STARTUP_ID, MEMO_ID] }, "");
+    expect(typeof out.summary).toBe("string");
+    expect(out.summary.endsWith("[truncated]")).toBe(true);
+    const verifications = trace.filter((t) => t.event_type === "verification");
+    const truncated = verifications.filter(
+      (t) => ((t.payload ?? {}) as Row).context_truncated === true
+    );
+    expect(truncated).toHaveLength(1);
+  });
+
+  it("portfolio export module exports GET only (locked alias is test-local)", async () => {
+    const mod = await import("@/app/api/reports/portfolio/export/route");
+    // Locked-name contract lives in tests, not in route exports (Next.js
+    // route-type validation): alias locally and pin identity + no leakage.
+    const GET_portfolioExport = mod.GET;
+    expect("GET_singleExport" in mod).toBe(false);
+    expect(GET_portfolioExport).toBe(mod.GET);
   });
 });

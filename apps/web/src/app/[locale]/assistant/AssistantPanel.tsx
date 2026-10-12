@@ -41,7 +41,9 @@ function groupRows(rows: AssistantMessageRow[]): ClientMsg[] {
   const out: ClientMsg[] = [];
   for (const r of rows) {
     if (r.role === "tool") {
-      const card = toolCardFromRow(r.tool_name, r.content, r.id);
+      // I1 carrier (Task 6a): the persisted tool_args cell may pack the
+      // server-computed payload — reload recovers it, legacy rows shape bare.
+      const card = toolCardFromRow(r.tool_name, r.content, r.id, r.tool_args);
       const last = out[out.length - 1];
       if (card && last && last.role === "assistant") {
         last.cards = [...(last.cards ?? []), card];
@@ -261,6 +263,7 @@ export default function AssistantPanel({
                 ...(data.url ? { url: data.url } : {}),
                 ...(data.error ? { error: true } : {}),
                 ...(data.needs_confirm ? { needsConfirm: true as const } : {}),
+                ...(data.deterministic ? { deterministic: data.deterministic } : {}),
                 ...(data.message_id ? { messageId: data.message_id } : {}),
               };
               cards = [...cards, card];

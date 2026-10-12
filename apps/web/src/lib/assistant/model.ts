@@ -8,50 +8,42 @@
 
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { z } from "zod";
-import { memoryKindSchema } from "@/lib/companion/validation";
 import { getGeminiKeys, getGroqKeys, isQuotaError } from "@/lib/provider-keys";
 import { withTimeout } from "@/lib/timeout";
 import { claimHasOwnedRowSupport, findUnsupportedFactualClaims } from "@/lib/utils";
+// Gateway-owned zod contracts (single source of truth, spec §2): model.ts
+// reuses all 11 via the relative packages/tools form (repo convention — no
+// @tools alias) and overrides ONLY update_experiment's patch. Task 3 owns
+// packages/tools/schemas.ts — names/families are never redefined here.
+import {
+  TOOL_NAMES as GATEWAY_TOOL_NAMES,
+  TOOL_SCHEMAS as GATEWAY_SCHEMAS,
+  type ToolName,
+} from "../../../../../packages/tools/schemas.ts";
+export type { ToolName };
 
 const UUID = z.string().uuid();
 
-const runValidationArgs = z.object({
-  idea: z.string().min(1).max(2000),
-  uploaded_data: z.unknown().optional(),
-});
-
-const saveMemoryArgs = z.object({
-  kind: memoryKindSchema,
-  value: z.string().min(1).max(500),
-  startup_id: UUID.optional(),
-});
-
-// experiments.type/status CHECKs (0000:109-112): keep the zod enums identical
-// so rejections happen before the DB round-trip.
-const createExperimentArgs = z.object({
-  startup_id: UUID,
-  assumption_id: UUID.nullable().optional(),
-  type: z.enum(["interview", "survey", "landing_page", "presale"]),
-  design: z.unknown(),
-  status: z.enum(["draft", "approved", "running", "completed"]).optional(),
-});
-
-const updateExperimentArgs = z.object({
+// update_experiment patch is STRICT (I6): the old z.record passthrough let
+// status/design typos flow to the DAL/DB. The patch shape mirrors the
+// gateway update_experiment contract (schemas.ts: status enum + design
+// unknown) plus assumption_id (Task 6b's 3-edit chain — the DAL
+// ExperimentPatch persists it; createExperimentArgs in schemas.ts shapes it
+// as UUID-nullable-optional). Unknown keys throw fail-closed (.strict()).
+const updateExperimentPassthroughArgs = z.object({
   experiment_id: UUID,
-  patch: z.object({
-    status: z.enum(["draft", "approved", "running", "completed"]).optional(),
-    design: z.unknown().optional(),
-  }),
+  patch: z
+    .object({
+      status: z.enum(["draft", "approved", "running", "completed"]).optional(),
+      design: z.unknown().optional(),
+      assumption_id: UUID.nullable().optional(),
+    })
+    .strict(),
 });
 
-const navigateArgs = z.object({ startup_id: UUID });
-
-const TOOL_SCHEMAS = {
-  run_validation: runValidationArgs,
-  save_memory: saveMemoryArgs,
-  create_experiment: createExperimentArgs,
-  update_experiment: updateExperimentArgs,
-  navigate: navigateArgs,
+export const TOOL_SCHEMAS = {
+  ...GATEWAY_SCHEMAS,
+  update_experiment: updateExperimentPassthroughArgs,
 } as const;
 
 export type AssistantToolName = keyof typeof TOOL_SCHEMAS;
@@ -67,13 +59,7 @@ export function isDestructiveAssistantTool(name: string): boolean {
   return (DESTRUCTIVE_ASSISTANT_TOOLS as string[]).includes(name);
 }
 
-export const TOOL_NAMES: AssistantToolName[] = [
-  "run_validation",
-  "save_memory",
-  "create_experiment",
-  "update_experiment",
-  "navigate",
-];
+export const TOOL_NAMES: AssistantToolName[] = GATEWAY_TOOL_NAMES;
 
 export interface AssistantToolCall {
   name: AssistantToolName;
@@ -97,15 +83,20 @@ export interface CitedRow {
   value?: string;
   label?: string;
   source_url?: string;
+  // Task 6c Step-4: grounding_status rides the adapter — dropping it
+  // degrades unverified rows to `undefined`, which the URL-support check
+  // treats as grounded.
+  grounding_status?: string | null;
 }
 
 /** Adapter: heterogeneous grounded rows → the critic's {claim, source_url} shape. */
 export function adaptCitedRows(
   rows: CitedRow[]
-): Array<{ claim?: string; source_url?: string }> {
+): Array<{ claim?: string; source_url?: string; grounding_status?: string | null }> {
   return rows.map((r) => ({
     claim: r.claim ?? r.title ?? r.value ?? r.label ?? "",
     source_url: r.source_url,
+    grounding_status: r.grounding_status ?? null,
   }));
 }
 
@@ -121,15 +112,25 @@ export interface CriticVerdict {
  * owned-row path so invented figures sharing a memory token stay blocked. */
 export function criticScan(
   draft: string,
-  adapted: Array<{ claim?: string; source_url?: string }>
+  adapted: Array<{ claim?: string; source_url?: string; grounding_status?: string | null }>
 ): CriticVerdict {
   const isHttp = (u: unknown): u is string =>
     typeof u === "string" && /^https?:\/\//i.test(u);
   const urlOnly = adapted.map((e) => ({
     claim: e.claim,
     source_url: isHttp(e.source_url) ? (e.source_url as string) : undefined,
+    // Task 6c Step-4: carry grounding_status into the URL-support check so
+    // unverified rows cannot back claims.
+    grounding_status: e.grounding_status ?? null,
   }));
-  const ownedRows = adapted.map((e) => ({ claim: e.claim }));
+  // 6c-ownedpath: carry grounding_status into the owned-support check too —
+  // dropping it let unverified rows back claims via the owned path although
+  // the URL path rejects them. URL-less startup/memory rows arrive as null
+  // (legacy grounded) and keep passing.
+  const ownedRows = adapted.map((e) => ({
+    claim: e.claim,
+    grounding_status: e.grounding_status ?? null,
+  }));
   const unsupported = findUnsupportedFactualClaims(draft, urlOnly).filter(
     (line) => !claimHasOwnedRowSupport(line, ownedRows)
   );
@@ -202,6 +203,19 @@ const ASSISTANT_GROQ_MODEL =
 const ASSISTANT_CALL_TIMEOUT_MS = 45_000;
 
 function toolCatalog(): string {
+  // Task 6a advertised set (advertised === wired): every tool WITH an
+  // executeAssistantToolCall branch is shown. update_experiment HAS a wired
+  // executor (proposal → confirm flow); it stays advertised with a
+  // destructive PROPOSAL-ONLY note — the server never executes it from chat.
+  // Task 6b owns its scoping (cross-user experiment_id → 403) + retry
+  // refusal (422 NOT_DESTRUCTIVE), NOT its advertisement: hiding it from the
+  // catalog while the endpoint still confirms it would BE the wrong-card
+  // window, and catalog omission is not a scoping fix. compare_projects
+  // parses and has a delegate-wired branch (6a follow-up) but stays
+  // UNADVERTISED (Task-7/8-owned analysis): chat proposals hit the
+  // ownership denial before any consume, never the trailing-else guard.
+  // (advertised ⊆ executed — reviewer asserts this; http.ts TOOL_OWNERS
+  // matches this list exactly).
   const entry = (name: AssistantToolName, shape: object) => ({
     ...(shape as Record<string, unknown>),
     ...(isDestructiveAssistantTool(name)
@@ -223,11 +237,16 @@ function toolCatalog(): string {
         design: "object",
         status: "optional draft|approved|running|completed",
       },
+      navigate: { startup_id: "uuid" },
       update_experiment: entry("update_experiment", {
         experiment_id: "uuid",
-        patch: "{status?, design?}",
+        patch: "{status?, design?, assumption_id?}",
       }),
-      navigate: { startup_id: "uuid" },
+      get_report_link: { startup_id: "uuid" },
+      export_startup_csv: { startup_id: "uuid" },
+      get_portfolio_summary: {},
+      export_portfolio_csv: {},
+      get_portfolio_status: {},
     },
     null,
     2

@@ -74,6 +74,18 @@ import type { ClaimsDb } from "@/lib/trial-claims";
 import { composePrompt } from "@/lib/companion/prompt";
 import type { PostSessionCapture } from "@/lib/companion/hook";
 import { normalizeIntakeStage } from "@/lib/progress/tracks";
+import {
+  agentFamilyBreach,
+  agentFamilyFallbackCost,
+  assertAgentFamilyBudget,
+  clampExperimentStatusToDraft,
+  hashValidationInput,
+  shouldRevalidateIntake,
+} from "@/lib/agent/family-ledger";
+import {
+  createAgentFamilyLedger,
+  projectFamilyTotal,
+} from "../../../../../../packages/tools/tool-guard.ts";
 
 // ── Provider setup ────────────────────────────────────────────────────────────
 // Best practice: single source of truth for model IDs (spec §6.3 + §21-B).
@@ -2062,6 +2074,10 @@ function sanitizeForPrompt(s: string): string {
     .slice(0, MAX_IDEA_CHARS + MAX_DATA_CHARS);
 }
 
+// Task-8 agent helpers (gateway bindings, family budget, intake idempotency,
+// forced-draft clamp) live in `@/lib/agent/family-ledger` — route modules
+// must export the HTTP surface only (Next.js route-type validation).
+
 // Per-call costs live in lib/cost via extractUsageCost (usageMetadata when
 // available, COST_TABLE fallback marked inside lib/cost). SINGLE SOURCE: this
 // route must never reference COST_TABLE directly — always extractUsageCost.
@@ -2404,6 +2420,9 @@ export async function POST(req: NextRequest) {
     const trace: TraceEvent[] = [];
     let totalCost = 0;
     let toolCalls = 0;
+    // Task 8: per-family executive-budget accumulators (spec §2) beside the
+    // existing global counters. Per-family, NOT global totalCost.
+    const familyLedger = createAgentFamilyLedger();
     const deadline = Date.now() + BUDGET.HARD_TIMEOUT_MS;
     const checkTimeout = () => {
       if (Date.now() > deadline) throw new Error("Budget: hard timeout 90s exceeded");
@@ -2466,6 +2485,42 @@ export async function POST(req: NextRequest) {
           })
         );
       }
+      // Task 8: intake family clamp (run_validation is plans_write, spec §2) +
+      // intake idempotency (Review Focus 4 — hash in the trace payload, NO
+      // new column). Fresh runs start with an empty trace so the check passes
+      // here; the recorded hash lets later runs skip re-execution when the
+      // underlying data is unchanged.
+      const validationInputHash = hashValidationInput(`${idea}\n${uploaded_data ?? ""}`);
+      const intakeFamily = "plans_write";
+      const intakeFallback = agentFamilyFallbackCost(intakeFamily);
+      try {
+        assertAgentFamilyBudget(familyLedger, intakeFamily, intakeFallback);
+      } catch {
+        const intakeProjected = projectFamilyTotal(familyLedger, intakeFamily, intakeFallback);
+        const intakeBreach = agentFamilyBreach(intakeFamily, intakeProjected);
+        trace.push(
+          makeTrace("executor", "guard_blocked", {
+            guard_blocked: true,
+            code: "TOOL_FAMILY_BUDGET_EXCEEDED",
+            family: intakeFamily,
+            consumed: false,
+            projected: intakeProjected,
+            cap: intakeBreach.cap,
+            retryAfter: intakeBreach.retryAfter,
+          })
+        );
+        throw Object.assign(new Error(intakeBreach.message), {
+          status: 429,
+          retryAfter: intakeBreach.retryAfter,
+        });
+      }
+      const revalidateIntake = shouldRevalidateIntake(trace, validationInputHash);
+      trace.push(
+        makeTrace("skill:startup-intake", "verification", {
+          validation_input_hash: validationInputHash,
+          revalidate: revalidateIntake,
+        })
+      );
       const intakeUsage: AiUsage[] = [];
       const { startup, questions } = await runIntakeSkill(idea, trace, { workspace_id: workspaceId ?? undefined, owner_id: ownerId }, intakeUsage, companionCtx);
       await send({ type: "startup", startup, questions, trace: [...trace] });
@@ -2474,6 +2529,7 @@ export async function POST(req: NextRequest) {
       // COST_TABLE fallback — marked in lib/cost).
       toolCalls++;
       totalCost += costFromUsage(intakeUsage, "gemini_call");
+      familyLedger.record(intakeFamily, costFromUsage(intakeUsage, "gemini_call"));
       checkTimeout();
       assertPhaseBudget(totalCost, toolCalls);
 
@@ -2502,10 +2558,40 @@ export async function POST(req: NextRequest) {
 
       // ── Phase 4: Market Research ────────────────────────────────────────────
       await send({ type: "phase", phase: "research", trace: [...trace] });
+      // Task 8: market family clamp (status/compare are analysis, spec §2).
+      const marketFamily = "analysis";
+      const marketFallback = agentFamilyFallbackCost(marketFamily);
+      try {
+        assertAgentFamilyBudget(familyLedger, marketFamily, marketFallback);
+      } catch {
+        const marketProjected = projectFamilyTotal(familyLedger, marketFamily, marketFallback);
+        const marketBreach = agentFamilyBreach(marketFamily, marketProjected);
+        trace.push(
+          makeTrace("executor", "guard_blocked", {
+            guard_blocked: true,
+            code: "TOOL_FAMILY_BUDGET_EXCEEDED",
+            family: marketFamily,
+            consumed: false,
+            projected: marketProjected,
+            cap: marketBreach.cap,
+            retryAfter: marketBreach.retryAfter,
+          })
+        );
+        throw Object.assign(new Error(marketBreach.message), {
+          status: 429,
+          retryAfter: marketBreach.retryAfter,
+        });
+      }
       const researchUsage: AiUsage[] = [];
       const secondaryEvidence = await runMarketResearchSkill(startup, assumptions, trace, researchUsage, icpSummary);
       toolCalls += 4; // 3 search queries + 1 market-sizing synthesis
       totalCost += costFromUsage(researchUsage, "gemini_call") + 3 * extractUsageCost(undefined, "search");
+      // Task-8 clamp fix: the analysis-family ledger carries the stage LLM
+      // spend ONLY. The 3 web-search fees stay in the global totalCost above
+      // (and workspace spend) — attributing them to analysis loaded the ledger
+      // with a flat 0.006, so the memo BEFORE-call assert (ledger + 0.004
+      // fallback vs the 0.007 cap) fired on EVERY run even at zero LLM cost.
+      familyLedger.record(marketFamily, costFromUsage(researchUsage, "gemini_call"));
       checkTimeout();
       assertPhaseBudget(totalCost, toolCalls);
       // Single-producer rule: marketCtx comes ONLY from the research
@@ -2528,10 +2614,48 @@ export async function POST(req: NextRequest) {
 
       // ── Phase 5: Experiment Design ──────────────────────────────────────────
       await send({ type: "phase", phase: "experiment", trace: [...trace] });
+      // Task 8: experiment family clamp (create/update are plans_write) +
+      // forced-draft clamp (spec §5) BEFORE persist — the model-proposed
+      // status is ignored so approved-at-birth rows (never undoable) cannot
+      // reach the persist region below.
+      const experimentFamily = "plans_write";
+      const experimentFallback = agentFamilyFallbackCost(experimentFamily);
+      try {
+        assertAgentFamilyBudget(familyLedger, experimentFamily, experimentFallback);
+      } catch {
+        const experimentProjected = projectFamilyTotal(familyLedger, experimentFamily, experimentFallback);
+        const experimentBreach = agentFamilyBreach(experimentFamily, experimentProjected);
+        trace.push(
+          makeTrace("executor", "guard_blocked", {
+            guard_blocked: true,
+            code: "TOOL_FAMILY_BUDGET_EXCEEDED",
+            family: experimentFamily,
+            consumed: false,
+            projected: experimentProjected,
+            cap: experimentBreach.cap,
+            retryAfter: experimentBreach.retryAfter,
+          })
+        );
+        throw Object.assign(new Error(experimentBreach.message), {
+          status: 429,
+          retryAfter: experimentBreach.retryAfter,
+        });
+      }
       const experimentUsage: AiUsage[] = [];
       const experiment = await runExperimentDesignerSkill(startup, assumptions, trace, experimentUsage, companionCtx, icpSummary);
+      const experimentClamp = clampExperimentStatusToDraft(experiment);
+      if (experimentClamp.clamped) {
+        experiment.status = experimentClamp.status;
+        trace.push(
+          makeTrace("executor", "verification", {
+            status_forced_draft: true,
+            requested: experimentClamp.requested,
+          })
+        );
+      }
       toolCalls++;
       totalCost += costFromUsage(experimentUsage, "gemini_call");
+      familyLedger.record(experimentFamily, costFromUsage(experimentUsage, "gemini_call"));
       checkTimeout();
       assertPhaseBudget(totalCost, toolCalls);
       await send({ type: "experiment", experiment, trace: [...trace] });
@@ -2604,10 +2728,35 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
 
       // ── Phase 7: Decision Memo ──────────────────────────────────────────────
       await send({ type: "phase", phase: "memo", trace: [...trace] });
+      // Task 8: memo family clamp (memo reads portfolio status — analysis).
+      const memoFamily = "analysis";
+      const memoFallback = agentFamilyFallbackCost(memoFamily);
+      try {
+        assertAgentFamilyBudget(familyLedger, memoFamily, memoFallback);
+      } catch {
+        const memoProjected = projectFamilyTotal(familyLedger, memoFamily, memoFallback);
+        const memoBreach = agentFamilyBreach(memoFamily, memoProjected);
+        trace.push(
+          makeTrace("executor", "guard_blocked", {
+            guard_blocked: true,
+            code: "TOOL_FAMILY_BUDGET_EXCEEDED",
+            family: memoFamily,
+            consumed: false,
+            projected: memoProjected,
+            cap: memoBreach.cap,
+            retryAfter: memoBreach.retryAfter,
+          })
+        );
+        throw Object.assign(new Error(memoBreach.message), {
+          status: 429,
+          retryAfter: memoBreach.retryAfter,
+        });
+      }
       const memoUsage: AiUsage[] = [];
       const decision = await runDecisionMemoSkill(startup, assumptions, allEvidence, trace, verifierResult, memoUsage, companionCtx, marketCtx);
       toolCalls++;
       totalCost += costFromUsage(memoUsage, "gemini_call");
+      familyLedger.record(memoFamily, costFromUsage(memoUsage, "gemini_call"));
       checkTimeout();
       assertPhaseBudget(totalCost, toolCalls);
 

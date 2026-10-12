@@ -28,6 +28,13 @@
     "paths": {
       "@/*": [
         "./src/*"
+      ],
+      // Ruling R11 (tools-gateway Task 3): packages/tools/*.ts import bare
+      // `zod` but the package stays dependency-free (no package.json, no
+      // duplicate-zod instanceof hazard). Both tsc (here) and vitest
+      // (resolve.alias in vitest.config.ts) point at this single copy.
+      "zod": [
+        "./node_modules/zod"
       ]
     },
     "target": "ES2017"

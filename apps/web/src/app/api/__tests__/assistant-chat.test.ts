@@ -1,5 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 vi.mock("server-only", () => ({}));
 import {
@@ -10,6 +12,7 @@ import {
   handleListConversations,
   handlePutPrefs,
   handleRenameConversation,
+  markServiceRoleClient,
   type AssistantHttpContext,
 } from "@/lib/assistant/http";
 import { AssistantOutageError } from "@/lib/assistant/model";
@@ -33,6 +36,8 @@ interface FakeDb {
   rpcImpl: (name: string, params: Row) => unknown;
   spent: Array<{ key: string; usd: number }>;
   quota: { used: number; max: number };
+  /** Per-family daily usage (consume_tool_family ledger). */
+  familyQuota: Record<string, number>;
   rateLimited: boolean;
 }
 
@@ -109,6 +114,10 @@ class FQ {
   async maybeSingle(): Promise<{ data: Row | null; error: null }> {
     const rows = this.rows();
     return { data: rows[0] ?? null, error: null };
+  }
+  /** Multi-row terminator for the GuardDb adapter (gateway executors). */
+  async all(): Promise<{ data: Row[] | null; error: null }> {
+    return { data: this.rows(), error: null };
   }
   async single(): Promise<{ data: Row | null; error: { message: string } | null }> {
     const rows = this.rows();
@@ -213,7 +222,7 @@ function makeCtx(over: Partial<FakeDb & { entitlement: unknown }> = {}): {
     startups: [],
     evidence: [],
     memories: [],
-    rpcImpl: (name: string) => {
+    rpcImpl: (name: string, params: Row) => {
       if (name === "consume_assistant_message") {
         if (db.quota.used >= db.quota.max) {
           return [{ allowed: false, used: db.quota.used, remaining: 0 }];
@@ -225,27 +234,41 @@ function makeCtx(over: Partial<FakeDb & { entitlement: unknown }> = {}): {
         db.quota.used = Math.max(0, db.quota.used - 1);
         return null;
       }
+      if (name === "consume_tool_family") {
+        const family = String(params.p_family);
+        const max = Number(params.p_max);
+        const used = db.familyQuota[family] ?? 0;
+        if (used >= max) return [{ allowed: false, used }];
+        db.familyQuota[family] = used + 1;
+        return [{ allowed: true, used: used + 1 }];
+      }
       throw new Error(`unknown rpc ${name}`);
     },
     spent: [],
     quota: { used: 0, max: 50 },
+    familyQuota: {},
     rateLimited: false,
     ...over,
   };
-  const client = {
-    from: (table: string) => new FQ(db, table),
-    rpc: async (name: string, params: Row) => {
-      try {
-        return { data: db.rpcImpl(name, params), error: null };
-      } catch (e) {
-        return { data: null, error: e };
-      }
-    },
-  } as unknown as SupabaseClient;
+  const makeClient = () =>
+    ({
+      from: (table: string) => new FQ(db, table),
+      rpc: async (name: string, params: Row) => {
+        try {
+          return { data: db.rpcImpl(name, params), error: null };
+        } catch (e) {
+          return { data: null, error: e };
+        }
+      },
+    }) as unknown as SupabaseClient;
+  const client = makeClient();
+  // DISTINCT admin object over the same FakeDb: only admin is registered, so
+  // any traceTool(ctx.db) misuse throws at runtime (never RLS-silenced).
+  const admin = markServiceRoleClient(makeClient());
   const ctx: AssistantHttpContext = {
     userId: UID,
     db: client,
-    admin: client,
+    admin,
     entitlement: (over.entitlement as AssistantHttpContext["entitlement"]) ?? "subscribed",
     quotaMax: 50,
     nowMs: () => Date.parse("2026-10-07T12:00:00.000Z"),
@@ -267,6 +290,12 @@ function makeCtx(over: Partial<FakeDb & { entitlement: unknown }> = {}): {
       createExperiment: async () => ({ id: "exp-1" }),
       updateExperiment: async () => ({ id: "exp-1" }),
       runValidation: async () => ({ startup_id: "s-1" }),
+      getReportLink: async () => { throw new Error("unused in tests"); },
+      exportStartupCsv: async () => { throw new Error("unused in tests"); },
+      getPortfolioSummary: async () => { throw new Error("unused in tests"); },
+      exportPortfolioCsv: async () => { throw new Error("unused in tests"); },
+      getPortfolioStatus: async () => { throw new Error("unused in tests"); },
+      compareProjects: async () => { throw new Error("unused in tests"); },
     },
     spend: async (key: string, usd: number) => {
       db.spent.push({ key, usd });
@@ -600,6 +629,60 @@ describe("assistant-chat handlers", () => {
     expect(tool.result_summary).toContain("mem-9");
   });
 
+  it("task-6c/GW3: tool result with a > b && c < d arrives RAW on the SSE wire (React auto-escape owns rendering)", async () => {
+    // GW3: the WIRE pre-escape is dropped — cards render via React
+    // auto-escape ({card.result_summary} JSX text, no dangerouslySetInnerHTML
+    // anywhere in apps/web), so pre-escaped entities would render literally
+    // as &lt;. The persisted row stays raw, as before.
+    const { ctx, db } = makeCtx();
+    ctx.modelCaller = async () => ({
+      reply: "Here is your portfolio.",
+      citations: [],
+      toolCalls: [{ name: "get_portfolio_summary", args: {} }],
+      usage: [{ totalTokenCount: 10 }],
+      dispatched: true,
+    });
+    ctx.tools!.getPortfolioSummary = async () => ({
+      summary: "revenue a > b && c < d this quarter",
+    });
+    const res = await handleAssistantPost(ctx, {
+      client_message_id: MSG_NEW,
+      message: "summarize my portfolio",
+    });
+    expect(res.status).toBe(200);
+    const events = (await readSse(res)).map((e) => JSON.parse(e));
+    const tool = events.find((e) => e.type === "tool");
+    expect(tool.result_summary).toBe("revenue a > b && c < d this quarter");
+    // Wire-only: the persisted row keeps the raw summary.
+    const persisted = db.messages.find((m) => m.role === "tool");
+    expect(String(persisted?.content ?? "")).toContain("a > b");
+  });
+
+  it("task-6c: unverified grounding_status cannot back a factual claim (adaptCitedRows preserves it)", async () => {
+    const { adaptCitedRows } = await import("@/lib/assistant/model");
+    const { claimHasUrlSupport, findUnsupportedFactualClaims } = await import("@/lib/utils");
+    const adapted = adaptCitedRows([
+      { claim: "revenue grew 40% this quarter", source_url: "https://example.com/report", grounding_status: "unverified" },
+    ]);
+    // Step-4 propagation: the value survives the adapter (pre-6c it was dropped → undefined → treated as grounded).
+    expect(adapted[0].grounding_status).toBe("unverified");
+    expect(
+      claimHasUrlSupport("Revenue grew 40% this quarter.", adapted)
+    ).toBe(false);
+    expect(
+      findUnsupportedFactualClaims("Revenue grew 40% this quarter.", adapted)
+    ).toHaveLength(1);
+    // Grounded rows still back the same claim; NULL stays legacy-grounded.
+    const grounded = adaptCitedRows([
+      { claim: "revenue grew 40% this quarter", source_url: "https://example.com/report", grounding_status: "grounded" },
+    ]);
+    expect(claimHasUrlSupport("Revenue grew 40% this quarter.", grounded)).toBe(true);
+    const legacy = adaptCitedRows([
+      { claim: "revenue grew 40% this quarter", source_url: "https://example.com/report", grounding_status: null },
+    ]);
+    expect(claimHasUrlSupport("Revenue grew 40% this quarter.", legacy)).toBe(true);
+  });
+
   it("hallucinated save claim without save_memory tool is rewritten (live gap 2026-10-10)", async () => {
     const { ctx } = makeCtx();
     ctx.modelCaller = async () => ({
@@ -647,6 +730,112 @@ describe("assistant-chat handlers", () => {
     expect(tokens).toContain("I'll save that preference now.");
     const tool = events.find((e) => e.type === "tool");
     expect(tool).toMatchObject({ tool: "save_memory" });
+  });
+
+  it("plan-claim guard rewrites proposal-only wording (update merely proposed, never confirmed)", async () => {
+    const { ctx } = makeCtx();
+    ctx.modelCaller = async () => ({
+      reply: "Your plan updated successfully — review the next steps.",
+      citations: [],
+      toolCalls: [
+        {
+          name: "update_experiment",
+          args: {
+            experiment_id: "55555555-5555-4555-8555-555555555555",
+            patch: { status: "running" },
+          },
+        },
+      ],
+      usage: [{ totalTokenCount: 10 }],
+      dispatched: true,
+    });
+    const res = await handleAssistantPost(ctx, {
+      client_message_id: MSG_NEW,
+      message: "mark the experiment running",
+    });
+    const events = (await readSse(res)).map((e) => JSON.parse(e));
+    const tokens = events
+      .filter((e) => e.type === "token")
+      .map((e) => e.text)
+      .join("");
+    expect(tokens).not.toMatch(/plan updated/i);
+    expect(tokens).toMatch(/wasn't actually applied|لم يتم/);
+    // The needs-confirm proposal card still emits — but it is not success.
+    expect(
+      events.some((e) => e.type === "tool" && e.tool === "update_experiment" && e.needs_confirm === true)
+    ).toBe(true);
+  });
+
+  it("plan-claim guard passes create-success wording (experiment created this turn)", async () => {
+    const { ctx } = makeCtx();
+    ctx.modelCaller = async () => ({
+      reply: "Done — experiment created and ready for review.",
+      citations: [],
+      toolCalls: [
+        {
+          name: "create_experiment",
+          args: {
+            startup_id: "66666666-6666-4666-8666-666666666666",
+            type: "interview",
+            design: { questions: ["q1"] },
+          },
+        },
+      ],
+      usage: [{ totalTokenCount: 10 }],
+      dispatched: true,
+    });
+    const res = await handleAssistantPost(ctx, {
+      client_message_id: MSG_NEW,
+      message: "create an interview experiment",
+    });
+    const events = (await readSse(res)).map((e) => JSON.parse(e));
+    const tokens = events
+      .filter((e) => e.type === "token")
+      .map((e) => e.text)
+      .join("");
+    expect(tokens).toContain("experiment created");
+    const tool = events.find((e) => e.type === "tool");
+    expect(tool).toMatchObject({ tool: "create_experiment" });
+  });
+
+  it("plan-claim guard passes post-confirm wording (update confirmed on an earlier turn)", async () => {
+    const { ctx, db } = makeCtx();
+    db.conversations.push({
+      id: CONV_A,
+      user_id: UID,
+      title: "t",
+      created_at: "2026-10-07T10:00:00.000Z",
+      updated_at: "2026-10-07T10:00:00.000Z",
+    });
+    // Confirm resolves the proposal row in place: content becomes the
+    // success summary (no PROPOSED_ACTION marker, no Action failed prefix).
+    db.messages.push({
+      id: "77777777-7777-4777-8777-777777777777",
+      conversation_id: CONV_A,
+      client_message_id: "88888888-8888-4888-8888-888888888888",
+      role: "tool",
+      content: "Experiment updated (55555555-5555-4555-8555-555555555555)",
+      tool_name: "update_experiment",
+      tool_args: {},
+    });
+    ctx.modelCaller = async () => ({
+      reply: "Your plan updated successfully — the new design is live.",
+      citations: [],
+      toolCalls: [],
+      usage: [{ totalTokenCount: 10 }],
+      dispatched: true,
+    });
+    const res = await handleAssistantPost(ctx, {
+      conversation_id: CONV_A,
+      client_message_id: MSG_NEW,
+      message: "did the update go through?",
+    });
+    const events = (await readSse(res)).map((e) => JSON.parse(e));
+    const tokens = events
+      .filter((e) => e.type === "token")
+      .map((e) => e.text)
+      .join("");
+    expect(tokens).toContain("plan updated");
   });
 
   it("prefs PUT without active_conversation_id preserves the pinned thread", async () => {
@@ -710,6 +899,71 @@ describe("assistant-chat handlers", () => {
     expect(badPref.status).toBe(400);
   });
 
+  it("tool success push carries deterministic table payload for card render", async () => {
+    // Task 4 RED: no `deterministic` exists on tool events today — the
+    // executor result must flow onto the SSE `tool` event so ActionCards
+    // can render code/table/filename blocks.
+    const { ctx } = makeCtx();
+    ctx.modelCaller = async () => ({
+      reply: "Here is your report.",
+      citations: [],
+      toolCalls: [
+        { name: "run_validation", args: { idea: "dark-mode onboarding checklist" } },
+      ],
+      usage: [{ totalTokenCount: 10 }],
+      dispatched: true,
+    });
+    ctx.tools!.runValidation = async () => ({
+      startup_id: "33333333-3333-4333-8333-333333333333",
+      deterministic: {
+        kind: "table",
+        table: { columns: ["name", "stage"], rows: [["Acme", "idea"]] },
+        downloadUrl:
+          "/api/reports/33333333-3333-4333-8333-333333333333/export?format=csv",
+        filename: "report.csv",
+      },
+    });
+    const res = await handleAssistantPost(ctx, {
+      client_message_id: MSG_NEW,
+      message: "export my report",
+    });
+    const events = (await readSse(res)).map((e) => JSON.parse(e));
+    const tool = events.find((e) => e.type === "tool");
+    expect(tool.deterministic.table.rows).toEqual([["Acme", "idea"]]);
+  });
+
+  it("tool success push carries deterministic downloadUrl matching the reports export route", async () => {
+    // Task 4 RED: the export downloadUrl must ride the deterministic
+    // payload (filename travels with it; no `filename` tool-contract field).
+    const { ctx } = makeCtx();
+    ctx.modelCaller = async () => ({
+      reply: "Here is your report.",
+      citations: [],
+      toolCalls: [
+        { name: "run_validation", args: { idea: "dark-mode onboarding checklist" } },
+      ],
+      usage: [{ totalTokenCount: 10 }],
+      dispatched: true,
+    });
+    ctx.tools!.runValidation = async () => ({
+      startup_id: "33333333-3333-4333-8333-333333333333",
+      deterministic: {
+        kind: "table",
+        table: { columns: ["name", "stage"], rows: [["Acme", "idea"]] },
+        downloadUrl:
+          "/api/reports/33333333-3333-4333-8333-333333333333/export?format=csv",
+        filename: "report.csv",
+      },
+    });
+    const res = await handleAssistantPost(ctx, {
+      client_message_id: MSG_NEW,
+      message: "export my report",
+    });
+    const events = (await readSse(res)).map((e) => JSON.parse(e));
+    const tool = events.find((e) => e.type === "tool");
+    expect(tool.deterministic.downloadUrl).toMatch(/\/api\/reports\/.+\/export/);
+  });
+
   it("rate-limited → 429 with Retry-After; trial-consumed → 402", async () => {
     const { ctx } = makeCtx();
     ctx.rate = async () => ({ limited: true, retryAfter: 30 });
@@ -726,5 +980,182 @@ describe("assistant-chat handlers", () => {
     });
     expect(gate.status).toBe(402);
     expect(await gate.json()).toMatchObject({ code: "TRIAL_CONSUMED" });
+  });
+
+  it("GW3: tool result with markup arrives raw on SSE; render path has no raw-HTML sink", async () => {
+    // GW3 pre-check, pinned: ActionCards renders {card.result_summary} as
+    // JSX text (React auto-escape) and no dangerouslySetInnerHTML consumer
+    // of these strings exists — so the raw wire copy cannot become XSS.
+    // If a raw-HTML sink ever appears, this test + the escape must be
+    // revisited (XSS owns that decision, not this pin).
+    const cards = readFileSync(
+      resolve(process.cwd(), "src/app/[locale]/assistant/ActionCards.tsx"),
+      "utf8"
+    );
+    expect(cards).not.toMatch(/dangerouslySetInnerHTML/);
+    expect(cards).toMatch(/\{card\.result_summary\}/);
+    const { ctx } = makeCtx();
+    ctx.modelCaller = async () => ({
+      reply: "Here is your portfolio.",
+      citations: [],
+      toolCalls: [{ name: "get_portfolio_status", args: {} }],
+      usage: [{ totalTokenCount: 10 }],
+      dispatched: true,
+    });
+    ctx.tools!.getPortfolioStatus = async () => ({
+      summary: 'Compare: a > b && c < d <script>alert("x")</script>',
+    });
+    const res = await handleAssistantPost(ctx, {
+      client_message_id: MSG_NEW,
+      message: "summarize my portfolio",
+    });
+    expect(res.status).toBe(200);
+    const events = (await readSse(res)).map((e) => JSON.parse(e));
+    const tool = events.find((e) => e.type === "tool");
+    // Raw wire copy (JSON string-escaping only — no HTML entities).
+    expect(tool.result_summary).toBe('Compare: a > b && c < d <script>alert("x")</script>');
+  });
+
+  it("6c quote-verbatim: long quote span in tool summary arrives verbatim on SSE", async () => {
+    // Task 6c Step 1 (lock-in): the quote path is the sanctioned exception to
+    // truncation — a >500-char quoted span (past UNTRUSTED_FIELD_CHARS) must
+    // reach the SSE tool event verbatim, never cut mid-quote. Plain prose
+    // (no HTML-significant chars) so the wire escaping is the identity.
+    const span =
+      "The quoted finding states that onboarding completion rose steadily across cohorts. ".repeat(
+        8
+      );
+    expect(span.length).toBeGreaterThan(500);
+    const { ctx } = makeCtx();
+    ctx.modelCaller = async () => ({
+      reply: "Here is your portfolio.",
+      citations: [],
+      toolCalls: [{ name: "get_portfolio_status", args: {} }],
+      usage: [{ totalTokenCount: 10 }],
+      dispatched: true,
+    });
+    ctx.tools!.getPortfolioStatus = async () => ({ summary: `Quote: ${span}` });
+    const res = await handleAssistantPost(ctx, {
+      client_message_id: MSG_NEW,
+      message: "summarize my portfolio",
+    });
+    const events = (await readSse(res)).map((e) => JSON.parse(e));
+    const tool = events.find((e) => e.type === "tool");
+    expect(tool.result_summary).toContain(span);
+    expect(tool.result_summary).not.toContain("...");
+  });
+
+  it("6c grounding block: long Arabic one_liner is truncated + wrapped in <untrusted>", async () => {
+    // Task 6c Step 3: every grounding field entering the model prompt goes
+    // through the gateway composition point (sanitize + 500-char cap +
+    // <untrusted> boundary); the [startup:<id>] marker stays raw for
+    // citation matching. Spec §5 example: 600-char Arabic one_liner.
+    const oneLiner = "م".repeat(600);
+    const { ctx } = makeCtx();
+    ctx.grounding = {
+      compiled: async () => "",
+      startups: async () => [
+        {
+          id: "55555555-5555-4555-8555-555555555555",
+          name: "Acme",
+          one_liner: oneLiner,
+          domain: null,
+          stage: "idea",
+        },
+      ],
+    };
+    let seenContext = "";
+    ctx.modelCaller = async (args) => {
+      seenContext = args.context;
+      return {
+        reply: "Noted.",
+        citations: [],
+        toolCalls: [],
+        usage: [{ totalTokenCount: 10 }],
+        dispatched: true,
+      };
+    };
+    const res = await handleAssistantPost(ctx, {
+      client_message_id: MSG_NEW,
+      message: "show my startups",
+    });
+    expect(res.status).toBe(200);
+    expect(seenContext).toContain("<untrusted>");
+    expect(seenContext).not.toContain(oneLiner);
+    // Cap math: truncateField keeps 497 chars + "..." (500 cap); the 25-char
+    // row prefix leaves 472 meems. Marker lives outside the cap (never cut).
+    const prefix = "- Acme (idea stage 1/4): ";
+    expect(seenContext).toContain(`${"م".repeat(497 - prefix.length)}...`);
+    expect(seenContext).toContain("[startup:55555555-5555-4555-8555-555555555555]");
+    // History content (the just-persisted user row) is wrapped too.
+    expect(seenContext).toContain("<untrusted>show my startups</untrusted>");
+  });
+
+  it("6c grounding_status: unverified evidence URL cannot ground a market line", async () => {
+    // Task 6c Step 4: ownedEvidenceRows must surface grounding_status so
+    // claimHasUrlSupport skips unverified rows. The reply line shares tokens
+    // with the evidence claim (URL support would grant if grounded) but adds
+    // an unquoted figure ($50B), so no owned row backs it either.
+    const sid = "66666666-6666-4666-8666-666666666666";
+    const seed = (grounding_status: string | null) =>
+      makeCtx({
+        startups: [{ id: sid, owner_id: UID, name: "Acme", one_liner: "widgets" }],
+        evidence: [
+          {
+            startup_id: sid,
+            claim: "Acme landing page converts at 12 percent",
+            source_url: "https://example.com/acme-study",
+            grounding_status,
+          },
+        ],
+      });
+    const draft = "Acme converts at 12 percent in a $50B market [E1].";
+    // Unverified → blocked → refusal.
+    {
+      const { ctx } = seed("unverified");
+      ctx.modelCaller = async () => ({
+        reply: draft,
+        citations: [],
+        toolCalls: [],
+        usage: [{ totalTokenCount: 10 }],
+        dispatched: true,
+      });
+      const res = await handleAssistantPost(ctx, {
+        client_message_id: MSG_NEW,
+        message: "how does Acme convert?",
+      });
+      const text = (await readSse(res)).map((e) => JSON.parse(e));
+      const tokens = text
+        .filter((e) => e.type === "token")
+        .map((e) => e.text)
+        .join("");
+      expect(tokens).toMatch(/can't find supporting data/);
+      expect(tokens).not.toContain("$50B");
+    }
+    // Legacy NULL → grounded → streams as-is.
+    {
+      const { ctx } = seed(null);
+      ctx.modelCaller = async () => ({
+        reply: draft,
+        citations: [],
+        toolCalls: [],
+        usage: [{ totalTokenCount: 10 }],
+        dispatched: true,
+      });
+      const res = await handleAssistantPost(
+        { ...ctx },
+        {
+          client_message_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+          message: "how does Acme convert?",
+        }
+      );
+      const text = (await readSse(res)).map((e) => JSON.parse(e));
+      const tokens = text
+        .filter((e) => e.type === "token")
+        .map((e) => e.text)
+        .join("");
+      expect(tokens).toContain("$50B");
+      expect(tokens).not.toMatch(/can't find supporting data/);
+    }
   });
 });

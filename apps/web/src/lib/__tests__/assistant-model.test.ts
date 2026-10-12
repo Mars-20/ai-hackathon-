@@ -1,10 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+// server-only resolves to empty.js under the react-server export condition;
+// unit tests run under plain node, so stub it (same convention as the
+// assistant api tests) — the parity-lock test imports http.ts, which pulls
+// @/lib/companion/dal → server-only.
+vi.mock("server-only", () => ({}));
 import {
   adaptCitedRows,
   buildAssistantSystemInstruction,
   criticScan,
   parseAssistantToolCall,
   TOOL_NAMES,
+  TOOL_SCHEMAS,
 } from "@/lib/assistant/model";
 
 describe("assistant-model", () => {
@@ -30,6 +36,12 @@ describe("assistant-model", () => {
       "create_experiment",
       "update_experiment",
       "navigate",
+      "get_report_link",
+      "export_startup_csv",
+      "get_portfolio_summary",
+      "export_portfolio_csv",
+      "get_portfolio_status",
+      "compare_projects",
     ]);
   });
 
@@ -46,6 +58,79 @@ describe("assistant-model", () => {
     expect(() =>
       parseAssistantToolCall("navigate", { startup_id: "not-a-uuid" })
     ).toThrow();
+  });
+
+  it("TOOL_SCHEMAS holds exactly the 11 gateway tools (R12)", () => {
+    expect(Object.keys(TOOL_SCHEMAS).sort()).toEqual(
+      [
+        "get_report_link",
+        "export_startup_csv",
+        "get_portfolio_summary",
+        "export_portfolio_csv",
+        "navigate",
+        "get_portfolio_status",
+        "compare_projects",
+        "create_experiment",
+        "update_experiment",
+        "run_validation",
+        "save_memory",
+      ].sort()
+    );
+  });
+
+  it("update_experiment patch is strict (unknown keys throw, I6)", () => {
+    // I6 supersedes the old passthrough: Task 6b's 3-edit chain moved
+    // assumption_id INTO the strict shape, and any other unknown key is a
+    // typo that must fail closed instead of reaching the DAL/DB.
+    const experiment_id = "123e4567-e89b-12d3-a456-426614174000";
+    expect(() =>
+      parseAssistantToolCall("update_experiment", {
+        experiment_id,
+        patch: { status: "running", extra: "x" },
+      })
+    ).toThrow();
+  });
+
+  it("update_experiment patch carries assumption_id end-to-end (Task 6b chain link 1)", () => {
+    // Assumption-scoped updates must parse AND survive into args (the
+    // defaultTools branch forwards them; the DAL spread persists them).
+    const experiment_id = "123e4567-e89b-12d3-a456-426614174000";
+    const assumption_id = "223e4567-e89b-12d3-a456-426614174000";
+    const call = parseAssistantToolCall("update_experiment", {
+      experiment_id,
+      patch: { status: "running", assumption_id },
+    });
+    expect(call).toEqual({
+      name: "update_experiment",
+      args: {
+        experiment_id,
+        patch: { status: "running", assumption_id },
+      },
+    });
+  });
+
+  it("parseAssistantToolCall dispatches on all 11 gateway tools", () => {
+    const startup_id = "123e4567-e89b-12d3-a456-426614174000";
+    expect(
+      parseAssistantToolCall("get_report_link", { startup_id }).name
+    ).toBe("get_report_link");
+    expect(
+      parseAssistantToolCall("export_startup_csv", { startup_id }).name
+    ).toBe("export_startup_csv");
+    expect(parseAssistantToolCall("get_portfolio_summary", {}).name).toBe(
+      "get_portfolio_summary"
+    );
+    expect(parseAssistantToolCall("export_portfolio_csv", {}).name).toBe(
+      "export_portfolio_csv"
+    );
+    expect(parseAssistantToolCall("get_portfolio_status", {}).name).toBe(
+      "get_portfolio_status"
+    );
+    expect(
+      parseAssistantToolCall("compare_projects", {
+        startup_ids: [startup_id, startup_id],
+      }).name
+    ).toBe("compare_projects");
   });
 
   it("parses a valid save-memory call", () => {
@@ -125,6 +210,54 @@ describe("assistant-model", () => {
     expect(s).toMatch(/proactive|without being asked/i);
   });
 
+  it("catalog advertises exactly the wired set (Task 6a: advertised === wired)", () => {
+    // Every tool WITH an executeAssistantToolCall branch is shown (destructive
+    // update_experiment included — the server holds it for confirmation).
+    // compare_projects parses but has NO executor, so it stays out: the
+    // model is never shown it and direct proposals hit the trailing-else.
+    const s = buildAssistantSystemInstruction("base prompt", "");
+    for (const name of [
+      "run_validation",
+      "save_memory",
+      "create_experiment",
+      "update_experiment",
+      "navigate",
+      "get_report_link",
+      "export_startup_csv",
+      "get_portfolio_summary",
+      "export_portfolio_csv",
+      "get_portfolio_status",
+    ]) {
+      expect(s).toContain(name);
+    }
+    expect(s).not.toContain("compare_projects");
+  });
+
+  it("catalog matches the ownership gate exactly (Task 6a parity lock)", async () => {
+    // Reviewer assert advertised ⊆ executed, both directions: a drift in
+    // EITHER file fails here instead of opening a wrong-card window (model
+    // shown a tool the chat gate denies, or vice versa).
+    const { advertisedToolNames } = await import("@/lib/assistant/http");
+    const s = buildAssistantSystemInstruction("base prompt", "");
+    const advertised = advertisedToolNames();
+    expect([...advertised].sort()).toEqual([
+      "create_experiment",
+      "export_portfolio_csv",
+      "export_startup_csv",
+      "get_portfolio_status",
+      "get_portfolio_summary",
+      "get_report_link",
+      "navigate",
+      "run_validation",
+      "save_memory",
+      "update_experiment",
+    ]);
+    for (const name of advertised) {
+      expect(s).toContain(`"${name}"`);
+    }
+    expect(s).not.toContain("compare_projects");
+  });
+
   it("adaptCitedRows maps startup+evidence rows", () => {
     const out = adaptCitedRows([
       { claim: "CAC < LTV", source_url: "https://x/1" },
@@ -132,9 +265,93 @@ describe("assistant-model", () => {
       { value: "ميزانية المشروع 5000 ريال" },
     ]);
     expect(out).toEqual([
-      { claim: "CAC < LTV", source_url: "https://x/1" },
-      { claim: "Stealth fintech", source_url: "https://x/2" },
-      { claim: "ميزانية المشروع 5000 ريال", source_url: undefined },
+      { claim: "CAC < LTV", source_url: "https://x/1", grounding_status: null },
+      { claim: "Stealth fintech", source_url: "https://x/2", grounding_status: null },
+      { claim: "ميزانية المشروع 5000 ريال", source_url: undefined, grounding_status: null },
     ]);
+  });
+
+  it("6c-ownedpath: unverified owned row cannot back a verbatim claim", () => {
+    // F6 hole: criticScan built ownedRows as {claim} only, so an unverified
+    // evidence claim matching verbatim passed via the status-blind owned path
+    // although the URL path rejects it. The row below carries no URL (owned
+    // pool shape) with the same tokens + number, so only the owned path
+    // could back it — and it must not.
+    const adapted = adaptCitedRows([
+      { claim: "Acme budget is 5000 riyals", grounding_status: "unverified" },
+    ]);
+    const r = criticScan("Acme budget is 5000 riyals.", adapted);
+    expect(r.blocked).toBe(true);
+    expect(r.unsupported.length).toBeGreaterThan(0);
+  });
+
+  it("6c-ownedpath: grounded + legacy owned rows still back synthesis", () => {
+    // Anti-regression for the 2026-10-09 live gap the owned path exists to
+    // prevent (valid synthesis critic-blocked): URL-less startup/memory rows
+    // arrive with grounding_status null (legacy grounded), and grounded
+    // evidence rows carry "grounded" — both must keep passing.
+    const grounded = adaptCitedRows([
+      { claim: "Acme budget is 5000 riyals", grounding_status: "grounded" },
+    ]);
+    expect(
+      criticScan("Acme budget is 5000 riyals.", grounded)
+    ).toEqual({ blocked: false, unsupported: [] });
+    const legacy = adaptCitedRows([
+      { claim: "Acme budget is 5000 riyals" },
+    ]);
+    expect(
+      criticScan("Acme budget is 5000 riyals.", legacy)
+    ).toEqual({ blocked: false, unsupported: [] });
+  });
+
+  it("I6 update_experiment patch rejects typos fail-closed (Task B RED-first)", () => {
+    // Status/design typos previously passed z.record straight to the DAL/DB.
+    // The strict patch shape must throw on invalid enum values and on
+    // unknown keys (misspelled field names), never forward them.
+    const experiment_id = "123e4567-e89b-12d3-a456-426614174000";
+    expect(() =>
+      parseAssistantToolCall("update_experiment", {
+        experiment_id,
+        patch: { status: "runing" },
+      })
+    ).toThrow();
+    expect(() =>
+      parseAssistantToolCall("update_experiment", {
+        experiment_id,
+        patch: { statuss: "running" },
+      })
+    ).toThrow();
+  });
+
+  it("I6 update_experiment patch still accepts the advertised contract", () => {
+    // Strict shape mirrors the gateway update_experiment contract
+    // (schemas.ts: status enum + design unknown) plus assumption_id (Task 6b
+    // chain — the DAL ExperimentPatch persists it).
+    const experiment_id = "123e4567-e89b-12d3-a456-426614174000";
+    const assumption_id = "223e4567-e89b-12d3-a456-426614174000";
+    expect(
+      parseAssistantToolCall("update_experiment", {
+        experiment_id,
+        patch: { status: "running" },
+      })
+    ).toEqual({ name: "update_experiment", args: { experiment_id, patch: { status: "running" } } });
+    expect(
+      parseAssistantToolCall("update_experiment", {
+        experiment_id,
+        patch: { design: { title: "t" } },
+      })
+    ).toEqual({
+      name: "update_experiment",
+      args: { experiment_id, patch: { design: { title: "t" } } },
+    });
+    expect(
+      parseAssistantToolCall("update_experiment", {
+        experiment_id,
+        patch: { assumption_id },
+      })
+    ).toEqual({
+      name: "update_experiment",
+      args: { experiment_id, patch: { assumption_id } },
+    });
   });
 });
