@@ -47,3 +47,24 @@ export function buildSitemapEntries(siteUrl: string, extraPaths: string[] = []):
     priority: i < 2 ? 1 : 0.8,
   }));
 }
+
+// llms.txt: machine-readable site summary for answer engines. Absolute
+// URLs only, regenerated per request so the domain can never rot.
+export function buildLlmsTxt(siteUrl: string): string {
+  const origin = siteUrl.trim().replace(/\/+$/, "");
+  return `# Validation Copilot
+
+> Stop building the wrong thing. Validate your startup idea with AI-powered evidence: risk-ranked assumption maps, grounded market research, and bias-free validation experiments.
+
+## Entry points
+
+- English: ${origin}/en
+- Arabic: ${origin}/ar
+- Sitemap: ${origin}/sitemap.xml
+
+## Notes
+
+- App routes under /validate, /dashboard, and /admin require sign-in.
+- Evidence collection is PDPL-compliant; idea text is never shared.
+`;
+}

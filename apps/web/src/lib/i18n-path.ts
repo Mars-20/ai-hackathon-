@@ -19,6 +19,10 @@ const LOCALE_EXEMPT_FILES = new Set([
   "/sitemap.xml",
   "/llms.txt",
   "/manifest.webmanifest",
+  // Next.js generated metadata files: locale-redirecting them 404s the
+  // favicon and social cards.
+  "/icon",
+  "/opengraph-image",
 ]);
 export function isLocaleExemptPath(pathname: string): boolean {
   if (LOCALE_EXEMPT_FILES.has(pathname)) return true;

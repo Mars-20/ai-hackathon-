@@ -1,6 +1,6 @@
 // apps/web/src/lib/__tests__/seo-crawl.test.ts
 import { describe, it, expect } from "vitest";
-import { buildRobots, buildSitemapEntries } from "@/lib/seo-crawl";
+import { buildRobots, buildSitemapEntries, buildLlmsTxt } from "@/lib/seo-crawl";
 
 describe("buildRobots", () => {
   it("points sitemap at the real domain, never a placeholder", () => {
@@ -22,6 +22,19 @@ describe("buildRobots", () => {
     for (const bot of ["GPTBot", "ClaudeBot", "PerplexityBot", "Google-Extended"]) {
       expect(agents).toContain(bot);
     }
+  });
+});
+
+describe("buildLlmsTxt", () => {
+  it("names the product and links absolute locale entry points", () => {
+    const txt = buildLlmsTxt("https://example.com");
+    expect(txt).toContain("Validation Copilot");
+    expect(txt).toContain("https://example.com/en");
+    expect(txt).toContain("https://example.com/ar");
+    expect(txt).toContain("https://example.com/sitemap.xml");
+  });
+  it("never contains a placeholder domain", () => {
+    expect(buildLlmsTxt("https://example.com")).not.toContain("your-domain");
   });
 });
 

@@ -40,6 +40,10 @@ describe("isLocaleExemptPath", () => {
     expect(isLocaleExemptPath("/llms.txt")).toBe(true);
     expect(isLocaleExemptPath("/manifest.webmanifest")).toBe(true);
   });
+  it("exempts generated metadata files so icons and social cards resolve", () => {
+    expect(isLocaleExemptPath("/icon")).toBe(true);
+    expect(isLocaleExemptPath("/opengraph-image")).toBe(true);
+  });
   it("does not exempt lookalike prefixes", () => {
     expect(isLocaleExemptPath("/author")).toBe(false);
     expect(isLocaleExemptPath("/authcallback")).toBe(false);
