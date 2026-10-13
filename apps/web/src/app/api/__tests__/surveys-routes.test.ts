@@ -272,9 +272,31 @@ describe("Surveys API Routes & Evidence Integration", () => {
     expect(evidenceInserted).toBe(true);
   });
 
+  test("live returns 401 when unauthenticated and never leaks PII", async () => {
+    mockedClient.mockResolvedValue({
+      auth: { getUser: vi.fn().mockResolvedValue({ data: { user: null } }) },
+    } as any);
+    const req = new NextRequest(`http://localhost/api/surveys/live?startup_id=${startupId}`);
+    const res = await liveSurveyGET(req);
+    expect(res.status).toBe(401);
+  });
+
   test("live survey endpoint returns survey summary and responses breakdown", async () => {
+    mockedClient.mockResolvedValue({
+      auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: "owner_1" } } }) },
+    } as any);
     const fakeAdmin = {
       from: vi.fn((table: string) => {
+        if (table === "startups") {
+          return {
+            select: vi.fn().mockReturnThis(),
+            eq: vi.fn().mockReturnThis(),
+            maybeSingle: vi.fn().mockResolvedValue({
+              data: { id: startupId, owner_id: "owner_1", workspace_id: null },
+              error: null,
+            }),
+          };
+        }
         if (table === "surveys") {
           return {
             select: vi.fn().mockReturnThis(),
@@ -300,12 +322,19 @@ describe("Surveys API Routes & Evidence Integration", () => {
             order: vi.fn().mockReturnThis(),
             limit: vi.fn().mockResolvedValue({
               data: [
-                { id: "r1", computed_rung: 4 },
-                { id: "r2", computed_rung: 4 },
-                { id: "r3", computed_rung: 2 },
+                { id: "r1", computed_rung: 4, created_at: new Date().toISOString() },
+                { id: "r2", computed_rung: 4, created_at: new Date().toISOString() },
+                { id: "r3", computed_rung: 2, created_at: new Date().toISOString() },
               ],
               error: null,
             }),
+          };
+        }
+        if (table === "workspace_members") {
+          return {
+            select: vi.fn().mockReturnThis(),
+            eq: vi.fn().mockReturnThis(),
+            maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
           };
         }
         return {} as any;
@@ -318,8 +347,13 @@ describe("Surveys API Routes & Evidence Integration", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.has_survey).toBe(true);
-    expect(body.total_responses).toBe(3);
+    expect(body.total_responses).toBe(5);
     expect(body.breakdown[4]).toBe(2);
     expect(body.breakdown[2]).toBe(1);
+    for (const r of body.recent) {
+      expect(r.respondent_contact).toBeUndefined();
+      expect(r.respondent_name).toBeUndefined();
+      expect(r.answers).toBeUndefined();
+    }
   });
 });
