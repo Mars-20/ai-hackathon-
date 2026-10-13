@@ -296,6 +296,8 @@ function makeCtx(over: Partial<FakeDb & { entitlement: unknown }> = {}): {
       exportPortfolioCsv: async () => { throw new Error("unused in tests"); },
       getPortfolioStatus: async () => { throw new Error("unused in tests"); },
       compareProjects: async () => { throw new Error("unused in tests"); },
+      planTask: async () => ({ id: "task-1" }),
+      updateTaskStep: async () => ({ id: "task-1", status: "completed", progress: 100 }),
     },
     spend: async (key: string, usd: number) => {
       db.spent.push({ key, usd });

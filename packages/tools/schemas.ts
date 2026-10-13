@@ -22,7 +22,12 @@ const runValidationArgs = z.object({
 });
 
 const saveMemoryArgs = z.object({
-  kind: z.enum(["fact", "preference", "style", "episode"]),
+  kind: z.enum([
+    "fact", "preference", "style", "episode",
+    "decision",    // A major decision made during/after a session
+    "insight",     // A key market or business insight to persist
+    "action_item", // A pending task the user committed to
+  ]),
   value: z.string().min(1).max(500),
   startup_id: UUID.optional(),
 });
@@ -64,6 +69,26 @@ const compareProjectsArgs = z.object({
   depth: z.enum(["quick", "deep"]).optional(),
 });
 
+// ---- C) Enterprise Task Planner tools ----
+const planTaskArgs = z.object({
+  title: z.string().min(1).max(300),
+  description: z.string().max(1000).optional(),
+  steps: z.array(
+    z.object({
+      title: z.string().min(1).max(200),
+      description: z.string().max(500).optional(),
+    })
+  ).min(1).max(10),
+  startup_id: UUID.optional(),
+});
+
+const updateTaskStepArgs = z.object({
+  task_id: UUID,
+  step_id: z.string().min(1).max(50),
+  status: z.enum(["pending", "in_progress", "completed", "failed", "skipped"]),
+  result: z.string().max(500).optional(),
+});
+
 export const TOOL_SCHEMAS = {
   run_validation: runValidationArgs,
   save_memory: saveMemoryArgs,
@@ -76,6 +101,9 @@ export const TOOL_SCHEMAS = {
   export_portfolio_csv: exportPortfolioCsvArgs,
   get_portfolio_status: getPortfolioStatusArgs,
   compare_projects: compareProjectsArgs,
+  // Enterprise task planner
+  plan_task: planTaskArgs,
+  update_task_step: updateTaskStepArgs,
 } as const;
 
 export type ToolName = keyof typeof TOOL_SCHEMAS;
@@ -92,6 +120,8 @@ export const TOOL_NAMES: ToolName[] = [
   "export_portfolio_csv",
   "get_portfolio_status",
   "compare_projects",
+  "plan_task",
+  "update_task_step",
 ];
 
 // Const object, NOT enum: enums break isolatedModules (tsconfig:20).
@@ -118,6 +148,9 @@ export const FAMILY_OF: Record<ToolName, ToolFamily> = {
   update_experiment: "plans_write",
   run_validation: "plans_write",
   save_memory: "general",
+  // Enterprise task planner — treated as plans_write (quota-gated)
+  plan_task: "plans_write",
+  update_task_step: "general",
 };
 
 // ---- Shared report row types (Task 3 Step-7 target) ----

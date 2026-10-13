@@ -51,7 +51,7 @@ create policy surveys_workspace_select on public.surveys
     )
     or exists (
       select 1 from public.startups
-      where startups.id = surveys.startup_id and startups.user_id = auth.uid()
+      where startups.id = surveys.startup_id and startups.owner_id = auth.uid()
     )
   );
 
@@ -72,7 +72,7 @@ create policy surveys_workspace_insert on public.surveys
     )
     or exists (
       select 1 from public.startups
-      where startups.id = surveys.startup_id and startups.user_id = auth.uid()
+      where startups.id = surveys.startup_id and startups.owner_id = auth.uid()
     )
   );
 
@@ -86,7 +86,7 @@ create policy surveys_workspace_update on public.surveys
     )
     or exists (
       select 1 from public.startups
-      where startups.id = surveys.startup_id and startups.user_id = auth.uid()
+      where startups.id = surveys.startup_id and startups.owner_id = auth.uid()
     )
   );
 
@@ -110,7 +110,7 @@ create policy survey_responses_workspace_select on public.survey_responses
       )
       or exists (
         select 1 from public.startups st
-        where st.id = s.startup_id and st.user_id = auth.uid()
+        where st.id = s.startup_id and st.owner_id = auth.uid()
       )
     )
   );

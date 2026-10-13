@@ -9,6 +9,12 @@ export const MEMORY_KIND_WEIGHTS = {
 } as const;
 export type MemoryKind = keyof typeof MEMORY_KIND_WEIGHTS;
 
+export const ENTERPRISE_MEMORY_WEIGHTS: Record<string, number> = {
+  decision: 0.9,
+  insight: 0.8,
+  action_item: 0.7,
+};
+
 export const INFER_CONFIDENCE_THRESHOLD = 0.7;
 export const COMPILED_CONTEXT_TOKEN_LIMIT = 300;
 export const MEMORY_RECENCY_HALF_LIFE_DAYS = 30;
@@ -29,7 +35,10 @@ export interface MemoryRow {
 const MS_PER_DAY = 86_400_000;
 
 export function scoreMemory(row: MemoryRow, queryTokens: string[], nowMs: number): number {
-  const weight = (MEMORY_KIND_WEIGHTS as Record<string, number>)[row.kind] ?? 0;
+  const weight =
+    ENTERPRISE_MEMORY_WEIGHTS[row.kind] ??
+    (MEMORY_KIND_WEIGHTS as Record<string, number>)[row.kind] ??
+    0;
   // Unparseable timestamps score as age 0 — never NaN (NaN poisons the
   // sort comparator into nondeterminism). Review minor.
   const parsed = Date.parse(row.created_at);

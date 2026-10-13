@@ -226,7 +226,7 @@ function toolCatalog(): string {
     {
       run_validation: { idea: "string(1..2000)", uploaded_data: "optional" },
       save_memory: {
-        kind: "fact|preference|style|episode",
+        kind: "fact|preference|style|episode|decision|insight|action_item",
         value: "string(1..500)",
         startup_id: "optional uuid",
       },
@@ -247,6 +247,18 @@ function toolCatalog(): string {
       get_portfolio_summary: {},
       export_portfolio_csv: {},
       get_portfolio_status: {},
+      plan_task: {
+        title: "string(1..300)",
+        description: "optional string",
+        steps: "array of {title: string, description?: string} (1..10 steps)",
+        startup_id: "optional uuid",
+      },
+      update_task_step: {
+        task_id: "uuid",
+        step_id: "string(e.g. step_1)",
+        status: "pending|in_progress|completed|failed|skipped",
+        result: "optional string",
+      },
     },
     null,
     2

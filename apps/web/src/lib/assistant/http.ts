@@ -51,6 +51,11 @@ import {
   systemPromptFor,
   type AiLocale,
 } from "@/lib/ai-locale";
+import {
+  planTask,
+  updateTaskStep,
+  autoSaveDecisionMemory,
+} from "./task-planner";
 // Gateway-owned contracts (single source, spec §2): families + executor fns
 // live in packages/tools (repo convention — relative form, no @tools alias,
 // same as model.ts). http.ts owns ONLY the call-site adapter (toGuardDb) and
@@ -149,6 +154,24 @@ export interface AssistantTools {
     args: { startup_ids: string[]; depth?: "quick" | "deep" },
     rawMessage?: string
   ): Promise<{ summary: string }>;
+  planTask(
+    userId: string,
+    args: {
+      title: string;
+      description?: string;
+      steps: Array<{ title: string; description?: string }>;
+      startup_id?: string;
+    }
+  ): Promise<{ id: string; deterministic?: DeterministicPayload }>;
+  updateTaskStep(
+    userId: string,
+    args: {
+      task_id: string;
+      step_id: string;
+      status: "pending" | "in_progress" | "completed" | "failed" | "skipped";
+      result?: string;
+    }
+  ): Promise<{ id: string; status: string; progress: number; deterministic?: DeterministicPayload }>;
 }
 
 export interface AssistantGrounding {
@@ -193,6 +216,8 @@ const TOOL_OWNERS: Record<ToolName, { owner: ToolOwner; advertised: boolean }> =
   export_portfolio_csv: { owner: "tools-gateway", advertised: true },
   get_portfolio_status: { owner: "tools-gateway", advertised: true },
   compare_projects: { owner: "task-7/8", advertised: false },
+  plan_task: { owner: "tools-gateway", advertised: true },
+  update_task_step: { owner: "tools-gateway", advertised: true },
 };
 
 function familyOfTool(name: string): ToolFamily {
@@ -612,6 +637,28 @@ export async function executeAssistantToolCall(
       depth: tc.args.depth as "quick" | "deep" | undefined,
     }, rawMessage);
     return { summary: r.summary };
+  } else if (tc.name === "plan_task") {
+    const r = await tools.planTask(userId, {
+      title: tc.args.title as string,
+      description: tc.args.description as string | undefined,
+      steps: (tc.args.steps ?? []) as Array<{ title: string; description?: string }>,
+      startup_id: tc.args.startup_id as string | undefined,
+    });
+    return {
+      summary: `Task planned: ${tc.args.title} (${r.id})`,
+      ...(r.deterministic ? { deterministic: r.deterministic } : {}),
+    };
+  } else if (tc.name === "update_task_step") {
+    const r = await tools.updateTaskStep(userId, {
+      task_id: tc.args.task_id as string,
+      step_id: tc.args.step_id as string,
+      status: tc.args.status as "pending" | "in_progress" | "completed" | "failed" | "skipped",
+      result: tc.args.result as string | undefined,
+    });
+    return {
+      summary: `Task step updated (${r.progress}% complete, ${r.status})`,
+      ...(r.deterministic ? { deterministic: r.deterministic } : {}),
+    };
   } else {
     // Trailing-else guard (Task 6a): unknown / still-unwired tools NEVER
     // fall through to a wrong card. Callers check advertised-ness BEFORE
@@ -793,6 +840,34 @@ export function defaultTools(db: SupabaseClient, admin: SupabaseClient): Assista
       }
       return { summary: truncated.result_summary };
     },
+    planTask: async (userId, args) => {
+      const t = await planTask(admin, userId, args);
+      return {
+        id: t.id,
+        deterministic: {
+          kind: "table",
+          table: {
+            columns: ["Step", "Title", "Status"],
+            rows: t.steps.map((s, idx) => [`Step ${idx + 1}`, s.title, s.status]),
+          },
+        },
+      };
+    },
+    updateTaskStep: async (userId, args) => {
+      const t = await updateTaskStep(admin, userId, args);
+      return {
+        id: t.id,
+        status: t.status,
+        progress: t.progress,
+        deterministic: {
+          kind: "table",
+          table: {
+            columns: ["Step", "Title", "Status"],
+            rows: t.steps.map((s, idx) => [`Step ${idx + 1}`, s.title, s.status]),
+          },
+        },
+      };
+    },
   };
 }
 
@@ -830,6 +905,38 @@ async function persistAssistantTurn(
     content: redactPii(reply).slice(0, REPLY_MAX),
     citations,
   });
+}
+
+/** Record enterprise assistant action to assistant_audit_log (best-effort, fail-open). */
+async function recordAssistantAudit(
+  admin: SupabaseClient,
+  params: {
+    userId: string;
+    workspaceId?: string | null;
+    actionType: string;
+    toolName?: string;
+    summary?: string;
+    success?: boolean;
+    errorCode?: string;
+    durationMs?: number;
+    conversationId?: string;
+  }
+): Promise<void> {
+  try {
+    await admin.from("assistant_audit_log").insert({
+      user_id: params.userId,
+      workspace_id: params.workspaceId ?? null,
+      action_type: params.actionType,
+      tool_name: params.toolName ?? null,
+      summary: params.summary ? redactPii(params.summary).slice(0, 500) : null,
+      success: params.success ?? true,
+      error_code: params.errorCode ?? null,
+      duration_ms: params.durationMs ?? null,
+      conversation_id: params.conversationId ?? null,
+    });
+  } catch {
+    // Best-effort audit logging
+  }
 }
 
 /** Widened trace detail (Task 6a): every family-gate evaluation records the
@@ -1349,6 +1456,14 @@ export async function handleAssistantPost(
       const summary =
         `Action failed: tool family quota exhausted (${family}) — renews tomorrow, ` +
         `or see /plans?reason=assistant_quota.`;
+      void recordAssistantAudit(ctx.admin, {
+        userId: ctx.userId,
+        conversationId: conversation.id,
+        actionType: "quota_denied",
+        toolName: tc.name,
+        summary,
+        success: false,
+      });
       await traceTool(
         ctx.admin,
         "tool_result",
@@ -1377,6 +1492,14 @@ export async function handleAssistantPost(
         { family, consumed: 1, guard_decision: true }
       );
       const safeSummary = redactPii(summary).slice(0, 2000);
+      void recordAssistantAudit(ctx.admin, {
+        userId: ctx.userId,
+        conversationId: conversation.id,
+        actionType: "tool_call",
+        toolName: tc.name,
+        summary: safeSummary,
+        success: true,
+      });
       const rowId = crypto.randomUUID();
       await ctx.db.from("assistant_messages").insert({
         id: rowId,
@@ -1410,6 +1533,15 @@ export async function handleAssistantPost(
         { family, consumed: 1, guard_decision: true }
       );
       const summary = `Action failed: ${msg.slice(0, 500)} — you can retry this action.`;
+      void recordAssistantAudit(ctx.admin, {
+        userId: ctx.userId,
+        conversationId: conversation.id,
+        actionType: "tool_error",
+        toolName: tc.name,
+        summary,
+        success: false,
+        errorCode: msg.slice(0, 50),
+      });
       const rowId = crypto.randomUUID();
       await ctx.db.from("assistant_messages").insert({
         id: rowId,
@@ -1550,6 +1682,9 @@ export async function handleAssistantPost(
   } catch {
     // best-effort only
   }
+
+  // Cross-session enterprise decision persistence (best-effort async)
+  void autoSaveDecisionMemory(ctx.admin, ctx.userId, reply);
 
   return sse([
     ...chunk(reply).map((text) => ({ type: "token", text })),

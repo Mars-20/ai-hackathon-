@@ -42,6 +42,8 @@ describe("assistant-model", () => {
       "export_portfolio_csv",
       "get_portfolio_status",
       "compare_projects",
+      "plan_task",
+      "update_task_step",
     ]);
   });
 
@@ -74,6 +76,8 @@ describe("assistant-model", () => {
         "update_experiment",
         "run_validation",
         "save_memory",
+        "plan_task",
+        "update_task_step",
       ].sort()
     );
   });
@@ -248,9 +252,11 @@ describe("assistant-model", () => {
       "get_portfolio_summary",
       "get_report_link",
       "navigate",
+      "plan_task",
       "run_validation",
       "save_memory",
       "update_experiment",
+      "update_task_step",
     ]);
     for (const name of advertised) {
       expect(s).toContain(`"${name}"`);

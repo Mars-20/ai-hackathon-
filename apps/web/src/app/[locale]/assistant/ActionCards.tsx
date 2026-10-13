@@ -26,6 +26,8 @@ const ICONS: Record<string, typeof Brain> = {
   update_experiment: FlaskConical,
   run_validation: Brain,
   open_project: Brain,
+  plan_task: CheckCircle2,
+  update_task_step: Clock,
   // Deterministic card statuses (Task 4 wire). `compare` reuses LayoutGrid:
   // compare payloads render as data tables and lucide offers no dedicated
   // compare glyph in the icon set used here.

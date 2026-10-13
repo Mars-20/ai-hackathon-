@@ -33,9 +33,11 @@ const EXPECTED_TOOL_NAMES = [
   "get_portfolio_summary",
   "get_report_link",
   "navigate",
+  "plan_task",
   "run_validation",
   "save_memory",
   "update_experiment",
+  "update_task_step",
 ];
 
 function makeGuardAdmin(families: Record<string, { used: number }>) {
@@ -83,6 +85,8 @@ describe("tool-guard FAMILY_OF", () => {
       update_experiment: "plans_write",
       run_validation: "plans_write",
       save_memory: "general",
+      plan_task: "plans_write",
+      update_task_step: "general",
     });
   });
 

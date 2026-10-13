@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
-import { ArrowLeft, Brain } from "lucide-react";
+import { ArrowLeft, Brain, ShieldCheck } from "lucide-react";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { withLocale, type AppLocale } from "@/lib/i18n-path";
@@ -60,7 +60,14 @@ export default async function AssistantPage({
               {tPage("headerTitle")}
             </span>
           </Link>
-          <div className="ms-auto">
+          <div className="ms-auto flex items-center gap-3">
+            <Link
+              href={withLocale("/assistant/team", appLocale)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-xs font-medium text-slate-300 hover:text-white transition-all border border-white/5"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+              <span>{tPage("teamAuditButton")}</span>
+            </Link>
             <Suspense>
               <LanguageSwitcher locale={appLocale} />
             </Suspense>
