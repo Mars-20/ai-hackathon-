@@ -149,6 +149,27 @@
       "desc": "Describe your idea and get a risk-ranked assumption map, grounded market research, and a bias-free validation experiment — in minutes, not weeks.",
       "title": "Ready to stop guessing?"
     },
+    "faq": {
+      "title": "Frequently asked questions",
+      "items": [
+        {
+          "q": "What does Validation Copilot do?",
+          "a": "It turns a startup idea into a risk-ranked assumption map, gathers grounded market evidence from public sources, and designs a bias-free experiment — ending in a Go, Iterate, Stop, or Test More verdict."
+        },
+        {
+          "q": "How is this different from asking a chatbot?",
+          "a": "Chatbots answer from training data. Validation Copilot collects fresh, cited evidence about your specific market and refuses a Go verdict without real user proof."
+        },
+        {
+          "q": "Do I need to sign up to try it?",
+          "a": "You can describe your idea on the homepage and start validation immediately; an account saves your sessions and evidence."
+        },
+        {
+          "q": "Is my idea kept private?",
+          "a": "Yes. Your idea text never appears in shared logs or exports, and evidence collection follows PDPL-compliant practices."
+        }
+      ]
+    },
     "footer": {
       "brand": "Validation Copilot · AI-OS Hackathon 2026",
       "builtWith": "Built with Gemini + Groq + Supabase",
