@@ -1,37 +1,37 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getLocale, getMessages } from "next-intl/server";
 import { getSiteUrl } from "@/lib/site-url";
 import { GUIDES, type Guide } from "@/lib/guides";
 import type { AppLocale } from "@/lib/i18n-path";
+import enMessages from "../../../../messages/en.json";
+import arMessages from "../../../../messages/ar.json";
 
 interface GuidesCopy {
-  indexTitle?: string;
-  indexDescription?: string;
+  indexTitle: string;
+  indexDescription: string;
 }
 
-async function getCopy(): Promise<{ locale: AppLocale; copy: GuidesCopy }> {
-  const messages = (await getMessages()) as unknown as { guides?: GuidesCopy };
-  // getMessages/getLocale resolve through the middleware-propagated locale
-  // header, so copy always matches the URL locale (see Task 5b ruling).
-  const locale: AppLocale = ((await getLocale()) === "ar" ? "ar" : "en");
-  return { locale, copy: messages.guides ?? {} };
-}
+const COPY: Record<AppLocale, GuidesCopy> = {
+  en: (enMessages as { guides: GuidesCopy }).guides,
+  ar: (arMessages as { guides: GuidesCopy }).guides,
+};
 
 // Guides index: server-rendered link hub so crawlers discover every
-// article without executing JavaScript. Copy comes from messages/*
-// (no hardcoded literals); article titles come from the guides table.
+// article without executing JavaScript. Copy comes from static message
+// imports keyed by URL locale — never getMessages()/getLocale(), which
+// are request-scoped and would push this metadata into <body>.
 export async function generateMetadata({
   params,
 }: {
   params: Promise<{ locale: string }>;
 }): Promise<Metadata> {
-  const { locale } = await params;
+  const { locale: raw } = await params;
+  const locale: AppLocale = raw === "ar" ? "ar" : "en";
   const origin = getSiteUrl().trim().replace(/\/+$/, "");
-  const { copy } = await getCopy();
+  const copy = COPY[locale];
   return {
-    title: copy.indexTitle ?? "Guides",
-    description: copy.indexDescription ?? "",
+    title: copy.indexTitle,
+    description: copy.indexDescription,
     alternates: {
       canonical: `${origin}/${locale}/guides`,
       languages: { en: `${origin}/en/guides`, ar: `${origin}/ar/guides` },
@@ -46,11 +46,11 @@ export default async function GuidesIndexPage({
 }) {
   const { locale: raw } = await params;
   const locale: AppLocale = raw === "ar" ? "ar" : "en";
-  const { copy } = await getCopy();
+  const copy = COPY[locale];
   return (
     <main>
-      <h1>{copy.indexTitle ?? "Guides"}</h1>
-      {copy.indexDescription ? <p>{copy.indexDescription}</p> : null}
+      <h1>{copy.indexTitle}</h1>
+      <p>{copy.indexDescription}</p>
       <ul>
         {GUIDES.map((guide: Guide) => (
           <li key={guide.slug}>

@@ -5,17 +5,18 @@ import { getLocale } from "next-intl/server";
 import { Inter, Cairo } from "next/font/google";
 import { getSiteUrl } from "@/lib/site-url";
 import { buildRootMetadata } from "@/lib/seo-metadata";
-import type { AppLocale } from "@/lib/i18n-path";
 import AssistantFloatProvider from "@/components/AssistantFloatProvider";
 import HtmlLocaleSync from "@/components/HtmlLocaleSync";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-en" });
 const cairo = Cairo({ subsets: ["arabic", "latin"], variable: "--font-ar" });
 
-export async function generateMetadata(): Promise<Metadata> {
-  const locale = (await getLocale()) as AppLocale;
-  return buildRootMetadata({ locale: locale === "ar" ? "ar" : "en", siteUrl: getSiteUrl() });
-}
+// Static export (never generateMetadata): async root metadata awaiting
+// request data streams <title>/<meta> tags into <body>, where crawlers
+// ignore them. Per-locale metadata lives in [locale]/layout.tsx, which
+// resolves the locale from route params. English fallback below only
+// serves non-localized routes.
+export const metadata: Metadata = buildRootMetadata({ locale: "en", siteUrl: getSiteUrl() });
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const locale = await getLocale();
