@@ -34,6 +34,12 @@ describe("isLocaleExemptPath", () => {
     expect(isLocaleExemptPath("/en/dashboard")).toBe(false);
     expect(isLocaleExemptPath("/login")).toBe(false);
   });
+  it("exempts crawler files so they never locale-redirect", () => {
+    expect(isLocaleExemptPath("/robots.txt")).toBe(true);
+    expect(isLocaleExemptPath("/sitemap.xml")).toBe(true);
+    expect(isLocaleExemptPath("/llms.txt")).toBe(true);
+    expect(isLocaleExemptPath("/manifest.webmanifest")).toBe(true);
+  });
   it("does not exempt lookalike prefixes", () => {
     expect(isLocaleExemptPath("/author")).toBe(false);
     expect(isLocaleExemptPath("/authcallback")).toBe(false);
