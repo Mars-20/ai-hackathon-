@@ -4,12 +4,45 @@ import { buildSurveyShareLinks } from "@/lib/surveys";
 
 export async function GET(request: NextRequest) {
   try {
+    const supabase = await createServerSupabaseClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
     const startupId = request.nextUrl.searchParams.get("startup_id");
     if (!startupId) {
       return NextResponse.json({ error: "startup_id query param is required" }, { status: 400 });
     }
 
     const admin = createServiceRoleClient();
+
+    const { data: startup } = await admin
+      .from("startups")
+      .select("id, owner_id, workspace_id")
+      .eq("id", startupId)
+      .maybeSingle();
+
+    const s = startup as unknown as { owner_id: string | null; workspace_id: string | null } | null;
+    if (!s) {
+      return NextResponse.json({ error: "Startup not found" }, { status: 404 });
+    }
+    if (s.owner_id !== user.id) {
+      if (!s.workspace_id) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+      const { data: membership } = await admin
+        .from("workspace_members")
+        .select("id")
+        .eq("workspace_id", s.workspace_id)
+        .eq("user_id", user.id)
+        .maybeSingle();
+      if (!membership) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+    }
 
     // Fetch the latest survey for this startup
     const { data: survey, error } = await admin
@@ -28,32 +61,37 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ has_survey: false });
     }
 
-    // Fetch responses breakdown
+    // Aggregates only — never respondent PII.
     const { data: responses } = await admin
       .from("survey_responses")
-      .select("id, computed_rung, respondent_contact, respondent_name, answers, created_at")
-      .eq("survey_id", survey.id)
+      .select("id, computed_rung, created_at")
+      .eq("survey_id", (survey as { id: string }).id)
       .order("created_at", { ascending: false })
       .limit(50);
 
     const breakdown: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
-    (responses || []).forEach((r: any) => {
+    (responses || []).forEach((r: { computed_rung?: number | null }) => {
       const rung = r.computed_rung || 1;
       breakdown[rung] = (breakdown[rung] || 0) + 1;
     });
 
     const origin = request.nextUrl.origin;
-    const shareLinks = buildSurveyShareLinks(origin, survey.token, survey.title, "ar");
+    const typed = survey as unknown as { token: string; title: string; response_count: number | null };
+    const shareLinks = buildSurveyShareLinks(origin, typed.token, typed.title, "ar");
 
     return NextResponse.json({
       has_survey: true,
       survey: {
-        ...survey,
+        ...(survey as Record<string, unknown>),
         share_links: shareLinks,
       },
-      total_responses: responses?.length || 0,
+      total_responses: typed.response_count ?? (responses?.length || 0),
       breakdown,
-      recent: (responses || []).slice(0, 5),
+      recent: ((responses || []) as { id: string; computed_rung: number; created_at: string }[]).slice(0, 5).map((r) => ({
+        id: r.id,
+        computed_rung: r.computed_rung,
+        created_at: r.created_at,
+      })),
     });
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });

@@ -2,6 +2,50 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient, createServiceRoleClient } from "@/lib/supabase/server";
 import { generateSurveyToken } from "@/lib/surveys";
 
+type Admin = ReturnType<typeof createServiceRoleClient>;
+
+interface StartupGate {
+  owner_id: string | null;
+  workspace_id: string | null;
+  public_id?: string | null;
+  is_public?: boolean | null;
+  published_at?: string | null;
+}
+
+async function requireWriteAccess(
+  admin: Admin,
+  startupId: string,
+  userId: string
+): Promise<{ startup: StartupGate } | { error: "not_found" | "forbidden" }> {
+  const { data: startup, error } = await admin
+    .from("startups")
+    .select("id, public_id, is_public, published_at, owner_id, workspace_id")
+    .eq("id", startupId)
+    .maybeSingle();
+
+  if (error || !startup) return { error: "not_found" as const };
+  const s = startup as unknown as StartupGate;
+  if (s.owner_id === userId) return { startup: s };
+  if (!s.workspace_id) return { error: "forbidden" as const };
+  const { data: membership } = await admin
+    .from("workspace_members")
+    .select("id")
+    .eq("workspace_id", s.workspace_id)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (!membership) return { error: "forbidden" as const };
+  return { startup: s };
+}
+
+function toStatus(e: "not_found" | "forbidden") {
+  return e === "not_found" ? 404 : 403;
+}
+
+function localeFrom(request: NextRequest): "ar" | "en" {
+  const seg = request.nextUrl.pathname.split("/")[1];
+  return seg === "en" ? "en" : "ar";
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -18,18 +62,16 @@ export async function GET(
     }
 
     const admin = createServiceRoleClient();
-    const { data: startup, error } = await admin
-      .from("startups")
-      .select("id, public_id, is_public, published_at, user_id, workspace_id")
-      .eq("id", id)
-      .maybeSingle();
-
-    if (error || !startup) {
-      return NextResponse.json({ error: "Startup not found" }, { status: 404 });
+    const gate = await requireWriteAccess(admin, id, user.id);
+    if ("error" in gate) {
+      const status = toStatus(gate.error);
+      return NextResponse.json({ error: gate.error === "not_found" ? "Startup not found" : "Forbidden" }, { status });
     }
+    const startup = gate.startup as unknown as { public_id: string | null; is_public: boolean | null; published_at: string | null };
 
     const origin = request.nextUrl.origin;
-    const publicUrl = startup.public_id ? `${origin}/ar/m/${startup.public_id}` : null;
+    const locale = localeFrom(request);
+    const publicUrl = startup.public_id ? `${origin}/${locale}/m/${startup.public_id}` : null;
 
     return NextResponse.json({
       is_public: Boolean(startup.is_public),
@@ -58,33 +100,15 @@ export async function POST(
     }
 
     const admin = createServiceRoleClient();
-    const { data: startup, error } = await admin
-      .from("startups")
-      .select("id, public_id, is_public, user_id, workspace_id")
-      .eq("id", id)
-      .maybeSingle();
-
-    if (error || !startup) {
-      return NextResponse.json({ error: "Startup not found" }, { status: 404 });
+    const gate = await requireWriteAccess(admin, id, user.id);
+    if ("error" in gate) {
+      const status = toStatus(gate.error);
+      return NextResponse.json({ error: gate.error === "not_found" ? "Startup not found" : "Forbidden" }, { status });
     }
+    const startup = gate.startup as unknown as { public_id: string | null; is_public: boolean | null };
 
-    // Verify ownership or workspace membership
-    if (startup.user_id && startup.user_id !== user.id) {
-      if (startup.workspace_id) {
-        const { data: membership } = await admin
-          .from("workspace_members")
-          .select("id")
-          .eq("workspace_id", startup.workspace_id)
-          .eq("user_id", user.id)
-          .maybeSingle();
-
-        if (!membership) {
-          return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-        }
-      }
-    }
-
-    const publicId = startup.public_id || generateSurveyToken();
+    const shouldRotate = !startup.public_id || startup.is_public === false;
+    const publicId = shouldRotate ? generateSurveyToken() : (startup.public_id as string);
     const now = new Date().toISOString();
 
     const { error: updateErr } = await admin
@@ -101,7 +125,8 @@ export async function POST(
     }
 
     const origin = request.nextUrl.origin;
-    const publicUrl = `${origin}/ar/m/${publicId}`;
+    const locale = localeFrom(request);
+    const publicUrl = `${origin}/${locale}/m/${publicId}`;
 
     return NextResponse.json({
       success: true,
@@ -116,7 +141,7 @@ export async function POST(
 }
 
 export async function DELETE(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
@@ -131,6 +156,12 @@ export async function DELETE(
     }
 
     const admin = createServiceRoleClient();
+    const gate = await requireWriteAccess(admin, id, user.id);
+    if ("error" in gate) {
+      const status = toStatus(gate.error);
+      return NextResponse.json({ error: gate.error === "not_found" ? "Startup not found" : "Forbidden" }, { status });
+    }
+
     const { error: updateErr } = await admin
       .from("startups")
       .update({ is_public: false })

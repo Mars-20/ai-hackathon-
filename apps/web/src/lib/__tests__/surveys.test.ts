@@ -72,6 +72,12 @@ describe("Surveys Engine & Primary Evidence Helpers", () => {
       );
       expect(rung).toBe(5);
     });
+
+    it("never throws on null/missing answer_text", () => {
+      expect(() => (computeResponseRung as any)([{ question_id: "q1" }], null, 0)).not.toThrow();
+      expect(() => (computeResponseRung as any)(["hi"], null, 0)).not.toThrow();
+      expect(() => (computeResponseRung as any)([{ question_id: "q1", answer_text: null }], null, 0)).not.toThrow();
+    });
   });
 
   describe("buildSurveyShareLinks", () => {

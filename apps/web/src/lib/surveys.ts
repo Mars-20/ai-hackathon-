@@ -68,13 +68,14 @@ export function computeResponseRung(
   contact?: string | null,
   timeSpentSeconds = 0
 ): number {
-  const contactClean = (contact ?? "").trim();
+  const list = Array.isArray(answers) ? answers : [];
+  const contactClean = String(contact ?? "").trim();
   const hasValidContact =
     contactClean.length >= 5 &&
     (contactClean.includes("@") || /^\+?\d{8,15}$/.test(contactClean.replace(/[\s-]/g, "")));
 
-  const totalAnswerLength = answers.reduce((acc, a) => acc + (a.answer_text?.length || 0), 0);
-  const combinedAnswers = answers.map((a) => a.answer_text.toLowerCase()).join(" ");
+  const totalAnswerLength = list.reduce((acc, a: unknown) => acc + String((a as { answer_text?: unknown } | null)?.answer_text ?? "").length, 0);
+  const combinedAnswers = list.map((a: unknown) => String((a as { answer_text?: unknown } | null)?.answer_text ?? "").toLowerCase()).join(" ");
 
   // Check for Rung 5 commitment signals (willing to pay money, signed up for paid pilot)
   const rung5Keywords = [

@@ -19,13 +19,17 @@ export async function POST(request: NextRequest) {
       data: { user },
     } = await supabase.auth.getUser();
 
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
     // Use service role client to ensure reliable insertion across workspace scopes
     const admin = createServiceRoleClient();
 
     // Fetch startup to retrieve workspace_id and verify ownership
     const { data: startup, error: startupErr } = await admin
       .from("startups")
-      .select("id, workspace_id, user_id, name")
+      .select("id, workspace_id, owner_id, name")
       .eq("id", startup_id)
       .maybeSingle();
 
@@ -33,33 +37,36 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Startup not found" }, { status: 404 });
     }
 
-    // If user is authenticated, ensure they own or share the startup
-    if (user && startup.user_id && startup.user_id !== user.id) {
-      // Check workspace membership
-      if (startup.workspace_id) {
-        const { data: membership } = await admin
-          .from("workspace_members")
-          .select("id")
-          .eq("workspace_id", startup.workspace_id)
-          .eq("user_id", user.id)
-          .maybeSingle();
+    const s = startup as unknown as { owner_id: string | null; workspace_id: string | null };
+    if (s.owner_id !== user.id) {
+      if (!s.workspace_id) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+      const { data: membership } = await admin
+        .from("workspace_members")
+        .select("id")
+        .eq("workspace_id", s.workspace_id)
+        .eq("user_id", user.id)
+        .maybeSingle();
 
-        if (!membership) {
-          return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-        }
+      if (!membership) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
     }
 
     const token = generateSurveyToken();
 
-    const formattedQuestions: SurveyQuestion[] = questions.map((q: any, idx: number) => ({
-      id: q.id || `q_${idx + 1}`,
-      text: typeof q === "string" ? q : q.text || "",
-      type: q.type || "open_ended",
-      is_leading: Boolean(q.is_leading),
-      warning: q.warning || undefined,
-      assumption_id: q.assumption_id || undefined,
-    }));
+    const formattedQuestions: SurveyQuestion[] = questions.map((q: unknown, idx: number) => {
+      const obj = (typeof q === "object" && q !== null ? q : {}) as Partial<SurveyQuestion> & { text?: unknown; type?: unknown };
+      return {
+        id: obj.id || `q_${idx + 1}`,
+        text: typeof q === "string" ? q : typeof obj.text === "string" ? obj.text : "",
+        type: typeof obj.type === "string" ? obj.type : "open_ended",
+        is_leading: Boolean(obj.is_leading),
+        warning: obj.warning || undefined,
+        assumption_id: obj.assumption_id || undefined,
+      };
+    });
 
     const { data: survey, error: insertErr } = await admin
       .from("surveys")

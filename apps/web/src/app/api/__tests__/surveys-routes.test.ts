@@ -40,6 +40,66 @@ describe("Surveys API Routes & Evidence Integration", () => {
     expect(body.error).toContain("required");
   });
 
+  test("create survey returns 401 when unauthenticated", async () => {
+    mockedClient.mockResolvedValue({
+      auth: { getUser: vi.fn().mockResolvedValue({ data: { user: null } }) },
+    } as any);
+    mockedService.mockReturnValue({ from: vi.fn() } as any);
+
+    const req = new NextRequest("http://localhost/api/surveys/create", {
+      method: "POST",
+      body: JSON.stringify({
+        startup_id: startupId,
+        title: "T",
+        questions: [{ text: "Q?" }],
+      }),
+    });
+
+    const res = await createSurveyPOST(req);
+    expect(res.status).toBe(401);
+  });
+
+  test("create survey forbids non-owner non-member", async () => {
+    mockedClient.mockResolvedValue({
+      auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: "intruder" } } }) },
+    } as any);
+    const fakeAdmin = {
+      from: vi.fn((table: string) => {
+        if (table === "startups") {
+          return {
+            select: vi.fn().mockReturnThis(),
+            eq: vi.fn().mockReturnThis(),
+            maybeSingle: vi.fn().mockResolvedValue({
+              data: { id: startupId, owner_id: "owner_1", workspace_id: "ws_1", name: "S" },
+              error: null,
+            }),
+          };
+        }
+        if (table === "workspace_members") {
+          return {
+            select: vi.fn().mockReturnThis(),
+            eq: vi.fn().mockReturnThis(),
+            maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+          };
+        }
+        return {} as any;
+      }),
+    };
+    mockedService.mockReturnValue(fakeAdmin as any);
+
+    const req = new NextRequest("http://localhost/api/surveys/create", {
+      method: "POST",
+      body: JSON.stringify({
+        startup_id: startupId,
+        title: "T",
+        questions: [{ text: "Q?" }],
+      }),
+    });
+
+    const res = await createSurveyPOST(req);
+    expect(res.status).toBe(403);
+  });
+
   test("create survey successfully stores survey and returns share links", async () => {
     mockedClient.mockResolvedValue({
       auth: {
@@ -54,7 +114,7 @@ describe("Surveys API Routes & Evidence Integration", () => {
             select: vi.fn().mockReturnThis(),
             eq: vi.fn().mockReturnThis(),
             maybeSingle: vi.fn().mockResolvedValue({
-              data: { id: startupId, workspace_id: "ws_1", user_id: "user_1", name: "Test Startup" },
+              data: { id: startupId, workspace_id: "ws_1", owner_id: "user_1", name: "Test Startup" },
               error: null,
             }),
           };
@@ -141,7 +201,40 @@ describe("Surveys API Routes & Evidence Integration", () => {
     expect(body.survey.startup_name).toBe("Test Startup");
   });
 
-  test("respond survey records response and auto-inserts into primary evidence", async () => {
+  test("respond rejects malformed answers with 400 (no crash)", async () => {
+    const fakeAdmin = {
+      from: vi.fn((table: string) => {
+        if (table === "surveys") {
+          return {
+            select: vi.fn().mockReturnThis(),
+            eq: vi.fn().mockReturnThis(),
+            maybeSingle: vi.fn().mockResolvedValue({
+              data: { id: surveyId, startup_id: startupId, workspace_id: "ws_1", title: "T", status: "active" },
+              error: null,
+            }),
+          };
+        }
+        return {} as any;
+      }),
+    };
+    mockedService.mockReturnValue(fakeAdmin as any);
+
+    const bad1 = new NextRequest(`http://localhost/api/surveys/${testToken}/respond`, {
+      method: "POST",
+      body: JSON.stringify({ answers: [{ question_id: "q1" }, "hi"] }),
+    });
+    const res1 = await respondSurveyPOST(bad1, { params: Promise.resolve({ token: testToken }) });
+    expect(res1.status).toBe(400);
+
+    const bad2 = new NextRequest(`http://localhost/api/surveys/${testToken}/respond`, {
+      method: "POST",
+      body: JSON.stringify({ answers: [{ question_id: "q1", answer_text: "x".repeat(5000) }] }),
+    });
+    const res2 = await respondSurveyPOST(bad2, { params: Promise.resolve({ token: testToken }) });
+    expect(res2.status).toBe(400);
+  });
+
+  test("respond survey records response (trigger owns evidence, single-writer)", async () => {
     let evidenceInserted = false;
     let responseInserted = false;
 
@@ -182,9 +275,6 @@ describe("Surveys API Routes & Evidence Integration", () => {
           return {
             insert: vi.fn().mockImplementation((payload: any) => {
               evidenceInserted = true;
-              expect(payload.evidence_type).toBe("primary");
-              expect(payload.source_type).toBe("survey");
-              expect(payload.strength).toBe("contact_shared"); // because respondent_contact is provided
               return Promise.resolve({ error: null });
             }),
           };
@@ -209,12 +299,35 @@ describe("Surveys API Routes & Evidence Integration", () => {
     expect(body.success).toBe(true);
     expect(body.computed_rung).toBe(4);
     expect(responseInserted).toBe(true);
-    expect(evidenceInserted).toBe(true);
+    // Single-writer: route must NOT insert evidence; DB trigger owns it in prod.
+    expect(evidenceInserted).toBe(false);
+  });
+
+  test("live returns 401 when unauthenticated and never leaks PII", async () => {
+    mockedClient.mockResolvedValue({
+      auth: { getUser: vi.fn().mockResolvedValue({ data: { user: null } }) },
+    } as any);
+    const req = new NextRequest(`http://localhost/api/surveys/live?startup_id=${startupId}`);
+    const res = await liveSurveyGET(req);
+    expect(res.status).toBe(401);
   });
 
   test("live survey endpoint returns survey summary and responses breakdown", async () => {
+    mockedClient.mockResolvedValue({
+      auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: "owner_1" } } }) },
+    } as any);
     const fakeAdmin = {
       from: vi.fn((table: string) => {
+        if (table === "startups") {
+          return {
+            select: vi.fn().mockReturnThis(),
+            eq: vi.fn().mockReturnThis(),
+            maybeSingle: vi.fn().mockResolvedValue({
+              data: { id: startupId, owner_id: "owner_1", workspace_id: null },
+              error: null,
+            }),
+          };
+        }
         if (table === "surveys") {
           return {
             select: vi.fn().mockReturnThis(),
@@ -240,12 +353,19 @@ describe("Surveys API Routes & Evidence Integration", () => {
             order: vi.fn().mockReturnThis(),
             limit: vi.fn().mockResolvedValue({
               data: [
-                { id: "r1", computed_rung: 4 },
-                { id: "r2", computed_rung: 4 },
-                { id: "r3", computed_rung: 2 },
+                { id: "r1", computed_rung: 4, created_at: new Date().toISOString() },
+                { id: "r2", computed_rung: 4, created_at: new Date().toISOString() },
+                { id: "r3", computed_rung: 2, created_at: new Date().toISOString() },
               ],
               error: null,
             }),
+          };
+        }
+        if (table === "workspace_members") {
+          return {
+            select: vi.fn().mockReturnThis(),
+            eq: vi.fn().mockReturnThis(),
+            maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
           };
         }
         return {} as any;
@@ -258,8 +378,13 @@ describe("Surveys API Routes & Evidence Integration", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.has_survey).toBe(true);
-    expect(body.total_responses).toBe(3);
+    expect(body.total_responses).toBe(5);
     expect(body.breakdown[4]).toBe(2);
     expect(body.breakdown[2]).toBe(1);
+    for (const r of body.recent) {
+      expect(r.respondent_contact).toBeUndefined();
+      expect(r.respondent_name).toBeUndefined();
+      expect(r.answers).toBeUndefined();
+    }
   });
 });
