@@ -56,14 +56,17 @@ export async function POST(request: NextRequest) {
 
     const token = generateSurveyToken();
 
-    const formattedQuestions: SurveyQuestion[] = questions.map((q: any, idx: number) => ({
-      id: q.id || `q_${idx + 1}`,
-      text: typeof q === "string" ? q : q.text || "",
-      type: q.type || "open_ended",
-      is_leading: Boolean(q.is_leading),
-      warning: q.warning || undefined,
-      assumption_id: q.assumption_id || undefined,
-    }));
+    const formattedQuestions: SurveyQuestion[] = questions.map((q: unknown, idx: number) => {
+      const obj = (typeof q === "object" && q !== null ? q : {}) as Partial<SurveyQuestion> & { text?: unknown; type?: unknown };
+      return {
+        id: obj.id || `q_${idx + 1}`,
+        text: typeof q === "string" ? q : typeof obj.text === "string" ? obj.text : "",
+        type: typeof obj.type === "string" ? obj.type : "open_ended",
+        is_leading: Boolean(obj.is_leading),
+        warning: obj.warning || undefined,
+        assumption_id: obj.assumption_id || undefined,
+      };
+    });
 
     const { data: survey, error: insertErr } = await admin
       .from("surveys")
