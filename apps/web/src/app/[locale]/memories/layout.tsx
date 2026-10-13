@@ -3,6 +3,8 @@
 // exist during `next build` (dashboard/validate layout precedent).
 export const dynamic = "force-dynamic";
 
+export { noindexMetadata as metadata } from "@/lib/seo-metadata";
+
 export default function MemoriesLayout({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }

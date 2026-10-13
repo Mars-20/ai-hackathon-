@@ -14,6 +14,12 @@ const COPY: Record<AppLocale, { title: string; description: string; ogLocale: st
   },
 };
 
+// Shared by every private app segment layout: authenticated pages must
+// never be indexed, backing the robots.txt Disallow with a meta tag.
+export const noindexMetadata: Metadata = {
+  robots: { index: false, follow: false },
+};
+
 // Root metadata shared by every page: absolute canonical + hreflang
 // alternates (en/ar/x-default), Open Graph and Twitter cards. Pure so it
 // is unit-testable; the root layout delegates to it.
