@@ -3,6 +3,12 @@ import { createServiceRoleClient } from "@/lib/supabase/server";
 import { computeResponseRung, type SurveyResponseItem } from "@/lib/surveys";
 import type { EvidenceStrength } from "@/lib/types";
 
+const clean = (v: unknown, max: number): string | null => {
+  if (typeof v !== "string") return null;
+  const t = v.slice(0, max).trim();
+  return t || null;
+};
+
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ token: string }> }
@@ -12,9 +18,21 @@ export async function POST(
     const body = await request.json();
     const { answers, respondent_name, respondent_contact, time_spent_seconds, session_id } = body;
 
-    if (!Array.isArray(answers) || answers.length === 0) {
-      return NextResponse.json({ error: "Answers array is required" }, { status: 400 });
+    if (!Array.isArray(answers) || answers.length === 0 || answers.length > 50) {
+      return NextResponse.json({ error: "Answers array is required (1-50)" }, { status: 400 });
     }
+    for (const a of answers as unknown[]) {
+      if (!a || typeof a !== "object" || typeof (a as { question_id?: unknown }).question_id !== "string") {
+        return NextResponse.json({ error: "Each answer needs question_id" }, { status: 400 });
+      }
+      const text = (a as { answer_text?: unknown }).answer_text;
+      if (typeof text !== "string" || text.length === 0 || text.length > 2000) {
+        return NextResponse.json({ error: "Each answer_text must be string 1-2000" }, { status: 400 });
+      }
+    }
+
+    const respondentName = clean(respondent_name, 200);
+    const respondentContact = clean(respondent_contact, 320);
 
     const admin = createServiceRoleClient();
 
@@ -28,25 +46,26 @@ export async function POST(
       return NextResponse.json({ error: "Survey not found" }, { status: 404 });
     }
 
-    if (survey.status !== "active") {
+    if ((survey as { status: string }).status !== "active") {
       return NextResponse.json({ error: "Survey is closed" }, { status: 410 });
     }
 
     const computedRung = computeResponseRung(
       answers as SurveyResponseItem[],
-      respondent_contact,
+      respondentContact,
       Number(time_spent_seconds) || 0
     );
 
-    // Insert response
+    // Insert response only — DB trigger trg_survey_response_inserted owns
+    // response_count increment + evidence bridging (single-writer).
     const { data: responseRow, error: respErr } = await admin
       .from("survey_responses")
       .insert({
-        survey_id: survey.id,
-        session_id: session_id || null,
+        survey_id: (survey as { id: string }).id,
+        session_id: typeof session_id === "string" ? session_id.slice(0, 128) : null,
         answers,
-        respondent_name: respondent_name || null,
-        respondent_contact: respondent_contact || null,
+        respondent_name: respondentName,
+        respondent_contact: respondentContact,
         time_spent_seconds: Number(time_spent_seconds) || 0,
         computed_rung: computedRung,
       })
@@ -57,13 +76,7 @@ export async function POST(
       return NextResponse.json({ error: respErr.message }, { status: 500 });
     }
 
-    // Explicitly ensure survey response count increment
-    await admin
-      .from("surveys")
-      .update({ response_count: (survey as any).response_count ? (survey as any).response_count + 1 : 1, updated_at: new Date().toISOString() })
-      .eq("id", survey.id);
-
-    // Map rung to EvidenceStrength
+    // Map rung to EvidenceStrength (for response payload; trigger maps independently for the row).
     const strengthMap: Record<number, EvidenceStrength> = {
       1: "opinion",
       2: "intent",
@@ -73,25 +86,9 @@ export async function POST(
     };
     const strength = strengthMap[computedRung] || "intent";
 
-    // Auto-bridge into primary evidence table if not already inserted by DB trigger
-    const firstAnswer = answers[0]?.answer_text || "Submitted response";
-    const claimSnippet = firstAnswer.length > 110 ? firstAnswer.slice(0, 107) + "..." : firstAnswer;
-    const claim = `Primary survey response (${survey.title}): "${claimSnippet}"`;
-
-    await admin.from("evidence").insert({
-      startup_id: survey.startup_id,
-      workspace_id: survey.workspace_id,
-      evidence_type: "primary",
-      source_type: "survey",
-      claim,
-      strength,
-      sample_size: 1,
-      collected_at: new Date().toISOString(),
-    });
-
     return NextResponse.json({
       success: true,
-      response_id: responseRow.id,
+      response_id: (responseRow as { id: string }).id,
       computed_rung: computedRung,
       strength,
       message: "Response recorded and folded into validation evidence successfully",

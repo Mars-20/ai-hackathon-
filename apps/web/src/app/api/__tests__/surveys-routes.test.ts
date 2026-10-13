@@ -201,7 +201,40 @@ describe("Surveys API Routes & Evidence Integration", () => {
     expect(body.survey.startup_name).toBe("Test Startup");
   });
 
-  test("respond survey records response and auto-inserts into primary evidence", async () => {
+  test("respond rejects malformed answers with 400 (no crash)", async () => {
+    const fakeAdmin = {
+      from: vi.fn((table: string) => {
+        if (table === "surveys") {
+          return {
+            select: vi.fn().mockReturnThis(),
+            eq: vi.fn().mockReturnThis(),
+            maybeSingle: vi.fn().mockResolvedValue({
+              data: { id: surveyId, startup_id: startupId, workspace_id: "ws_1", title: "T", status: "active" },
+              error: null,
+            }),
+          };
+        }
+        return {} as any;
+      }),
+    };
+    mockedService.mockReturnValue(fakeAdmin as any);
+
+    const bad1 = new NextRequest(`http://localhost/api/surveys/${testToken}/respond`, {
+      method: "POST",
+      body: JSON.stringify({ answers: [{ question_id: "q1" }, "hi"] }),
+    });
+    const res1 = await respondSurveyPOST(bad1, { params: Promise.resolve({ token: testToken }) });
+    expect(res1.status).toBe(400);
+
+    const bad2 = new NextRequest(`http://localhost/api/surveys/${testToken}/respond`, {
+      method: "POST",
+      body: JSON.stringify({ answers: [{ question_id: "q1", answer_text: "x".repeat(5000) }] }),
+    });
+    const res2 = await respondSurveyPOST(bad2, { params: Promise.resolve({ token: testToken }) });
+    expect(res2.status).toBe(400);
+  });
+
+  test("respond survey records response (trigger owns evidence, single-writer)", async () => {
     let evidenceInserted = false;
     let responseInserted = false;
 
@@ -242,9 +275,6 @@ describe("Surveys API Routes & Evidence Integration", () => {
           return {
             insert: vi.fn().mockImplementation((payload: any) => {
               evidenceInserted = true;
-              expect(payload.evidence_type).toBe("primary");
-              expect(payload.source_type).toBe("survey");
-              expect(payload.strength).toBe("contact_shared"); // because respondent_contact is provided
               return Promise.resolve({ error: null });
             }),
           };
@@ -269,7 +299,8 @@ describe("Surveys API Routes & Evidence Integration", () => {
     expect(body.success).toBe(true);
     expect(body.computed_rung).toBe(4);
     expect(responseInserted).toBe(true);
-    expect(evidenceInserted).toBe(true);
+    // Single-writer: route must NOT insert evidence; DB trigger owns it in prod.
+    expect(evidenceInserted).toBe(false);
   });
 
   test("live returns 401 when unauthenticated and never leaks PII", async () => {
