@@ -25,7 +25,17 @@ function detectLocale(req: NextRequest): Locale {
 }
 
 export async function middleware(request: NextRequest) {
-  let supabaseResponse = NextResponse.next({ request });
+  // Mirror next-intl's own middleware: expose the path locale to Server
+  // Components via header. The root layout resolves getLocale() before
+  // [locale]/layout calls setRequestLocale — without this header the
+  // early resolution React-caches 'en' for the whole request and /ar
+  // renders English (wrong-language content, canonical, and hreflang).
+  const { locale: pathLocale } = stripLocale(request.nextUrl.pathname);
+  const requestHeaders = new Headers(request.headers);
+  if (pathLocale) requestHeaders.set("x-next-intl-locale", pathLocale);
+  const forwardRequest = { headers: requestHeaders };
+
+  let supabaseResponse = NextResponse.next({ request: forwardRequest });
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -39,7 +49,7 @@ export async function middleware(request: NextRequest) {
           cookiesToSet.forEach(({ name, value }) =>
             request.cookies.set(name, value)
           );
-          supabaseResponse = NextResponse.next({ request });
+          supabaseResponse = NextResponse.next({ request: forwardRequest });
           cookiesToSet.forEach(({ name, value, options }) =>
             supabaseResponse.cookies.set(name, value, options)
           );

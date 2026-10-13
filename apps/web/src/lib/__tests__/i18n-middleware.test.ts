@@ -51,6 +51,18 @@ describe("isLocaleExemptPath", () => {
   });
 });
 
+describe("middleware locale header", () => {
+  const middlewareSrc = () =>
+    fs.readFileSync(path.join(process.cwd(), "src", "middleware.ts"), "utf8");
+
+  it("exposes the path locale via x-next-intl-locale for server components", () => {
+    // The root layout resolves getLocale() before [locale]/layout calls
+    // setRequestLocale; without this header /ar renders English (the
+    // early resolution React-caches 'en' for the whole request).
+    expect(middlewareSrc()).toMatch(/x-next-intl-locale/);
+  });
+});
+
 describe("middleware OAuth callback guard", () => {
   const middlewareSrc = () =>
     fs.readFileSync(path.join(process.cwd(), "src", "middleware.ts"), "utf8");
