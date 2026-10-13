@@ -27,6 +27,7 @@ import {
   ReportScorecardSection,
   ReportShell,
 } from "../ReportSections";
+import { ShareMemoButton } from "../ShareMemoButton";
 
 // Detail child selects mirror history detail mode exactly (history/route.ts
 // detail mode), scorecard included on both decisions embeds.
@@ -98,7 +99,7 @@ export default async function FounderReportPage({
       .from("startups")
       .select(
         `id, name, one_liner, domain, target_customer, stage, stage_track, stage_order, business_model,
-        created_at, updated_at, workspace_id, owner_id, ${detailChildSelectFull}`,
+        created_at, updated_at, workspace_id, owner_id, public_id, is_public, ${detailChildSelectFull}`,
       )
       .eq("id", startupId)
       .in("workspace_id", workspaceIds)
@@ -111,7 +112,7 @@ export default async function FounderReportPage({
       .from("startups")
       .select(
         `id, name, one_liner, domain, target_customer, stage, business_model,
-        created_at, updated_at, workspace_id, owner_id, ${detailChildSelectFull}`,
+        created_at, updated_at, workspace_id, owner_id, public_id, is_public, ${detailChildSelectFull}`,
       )
       .eq("id", startupId)
       .in("workspace_id", workspaceIds)
@@ -124,7 +125,7 @@ export default async function FounderReportPage({
       .from("startups")
       .select(
         `id, name, one_liner, domain, target_customer, stage, business_model,
-        created_at, updated_at, workspace_id, owner_id, ${detailChildSelectLegacy}`,
+        created_at, updated_at, workspace_id, owner_id, public_id, is_public, ${detailChildSelectLegacy}`,
       )
       .eq("id", startupId)
       .in("workspace_id", workspaceIds)
@@ -148,9 +149,22 @@ export default async function FounderReportPage({
 
   const backHref = withLocale(`/validate?startup_id=${detail.id}`, appLocale);
   const generatedAt = new Date().toISOString();
+  const anyDetail = detail as any;
+  const initialPublicId: string | null = anyDetail.public_id ?? null;
+  const initialIsPublic: boolean = Boolean(anyDetail.is_public);
 
   return (
-    <ReportShell backHref={backHref} locale={appLocale}>
+    <ReportShell
+      backHref={backHref}
+      locale={appLocale}
+      shareMemoSlot={
+        <ShareMemoButton
+          startupId={detail.id}
+          initialPublicId={initialPublicId}
+          initialIsPublic={initialIsPublic}
+        />
+      }
+    >
       <style>{PRINT_CSS}</style>
       <ReportHeaderSection startup={detail} locale={appLocale} />
       <ReportMemoSection decision={latestDecision} validateHref={backHref} />

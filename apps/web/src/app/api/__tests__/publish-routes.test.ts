@@ -1,0 +1,103 @@
+import { describe, test, expect, vi, beforeEach } from "vitest";
+import { NextRequest } from "next/server";
+
+vi.mock("@/lib/supabase/server", () => ({
+  createServerSupabaseClient: vi.fn(),
+  createServiceRoleClient: vi.fn(),
+}));
+
+import {
+  createServerSupabaseClient,
+  createServiceRoleClient,
+} from "@/lib/supabase/server";
+
+import {
+  POST as publishPOST,
+  GET as publishGET,
+  DELETE as publishDELETE,
+} from "@/app/api/startups/[id]/publish/route";
+
+const mockedClient = vi.mocked(createServerSupabaseClient);
+const mockedService = vi.mocked(createServiceRoleClient);
+
+describe("Startup Publish & Shareable Memo API", () => {
+  const startupId = "33333333-3333-3333-3333-333333333333";
+  const userId = "user_owner_1";
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  test("GET returns 401 when unauthenticated", async () => {
+    mockedClient.mockResolvedValue({
+      auth: { getUser: vi.fn().mockResolvedValue({ data: { user: null } }) },
+    } as any);
+
+    const req = new NextRequest(`http://localhost/api/startups/${startupId}/publish`);
+    const res = await publishGET(req, { params: Promise.resolve({ id: startupId }) });
+    expect(res.status).toBe(401);
+  });
+
+  test("POST publishes memo and generates public_id", async () => {
+    mockedClient.mockResolvedValue({
+      auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: userId } } }) },
+    } as any);
+
+    let updatedPayload: any = null;
+    const fakeAdmin = {
+      from: vi.fn(() => ({
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn().mockResolvedValue({
+          data: { id: startupId, user_id: userId, is_public: false, public_id: null },
+          error: null,
+        }),
+        update: vi.fn().mockImplementation((p: any) => {
+          updatedPayload = p;
+          return { eq: vi.fn().mockResolvedValue({ error: null }) };
+        }),
+      })),
+    };
+    mockedService.mockReturnValue(fakeAdmin as any);
+
+    const req = new NextRequest(`http://localhost/api/startups/${startupId}/publish`, {
+      method: "POST",
+    });
+
+    const res = await publishPOST(req, { params: Promise.resolve({ id: startupId }) });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.success).toBe(true);
+    expect(body.is_public).toBe(true);
+    expect(body.public_id).toBeDefined();
+    expect(updatedPayload.is_public).toBe(true);
+    expect(updatedPayload.public_id).toBeDefined();
+  });
+
+  test("DELETE revokes public access", async () => {
+    mockedClient.mockResolvedValue({
+      auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: userId } } }) },
+    } as any);
+
+    let revoked = false;
+    const fakeAdmin = {
+      from: vi.fn(() => ({
+        update: vi.fn().mockImplementation((p: any) => {
+          if (p.is_public === false) revoked = true;
+          return { eq: vi.fn().mockResolvedValue({ error: null }) };
+        }),
+      })),
+    };
+    mockedService.mockReturnValue(fakeAdmin as any);
+
+    const req = new NextRequest(`http://localhost/api/startups/${startupId}/publish`, {
+      method: "DELETE",
+    });
+
+    const res = await publishDELETE(req, { params: Promise.resolve({ id: startupId }) });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.is_public).toBe(false);
+    expect(revoked).toBe(true);
+  });
+});

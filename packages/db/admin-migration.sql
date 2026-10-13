@@ -439,20 +439,26 @@ begin
         update public.audit_log set result = 'denied' where id = v_audit_id;
         return jsonb_build_object('ok', false, 'error', 'workspace_id_and_user_id_required', 'audit_id', v_audit_id);
       end if;
-      -- C2a: caller must be owner/admin of the target workspace.
-      select wm.role into v_caller_role from public.workspace_members wm
-      where wm.workspace_id = v_workspace_id and wm.user_id = v_caller;
-      if not found or v_caller_role not in ('owner', 'admin') then
-        update public.audit_log set result = 'denied' where id = v_audit_id;
-        return jsonb_build_object('ok', false, 'error', 'forbidden', 'audit_id', v_audit_id);
-      end if;
-      -- C2b: ROLE_RANK anti-escalation (viewer1 member2 admin3 owner4:
-      -- new role rank must be <= caller rank).
-      v_caller_rank := case v_caller_role when 'viewer' then 1 when 'member' then 2 when 'admin' then 3 when 'owner' then 4 else 0 end;
-      v_new_rank := case v_role when 'viewer' then 1 when 'member' then 2 when 'admin' then 3 when 'owner' then 4 else 0 end;
-      if v_new_rank > v_caller_rank then
-        update public.audit_log set result = 'denied' where id = v_audit_id;
-        return jsonb_build_object('ok', false, 'error', 'forbidden', 'audit_id', v_audit_id);
+      -- C2a+C2b: platform admins bypass membership + rank checks (parity with
+      -- revoke_membership; spec §2 goal: platform manages everything
+      -- cross-workspace). Workspace tier still requires owner/admin +
+      -- anti-escalation.
+      if not public.is_platform_admin(v_caller) then
+        -- C2a: caller must be owner/admin of the target workspace.
+        select wm.role into v_caller_role from public.workspace_members wm
+        where wm.workspace_id = v_workspace_id and wm.user_id = v_caller;
+        if not found or v_caller_role not in ('owner', 'admin') then
+          update public.audit_log set result = 'denied' where id = v_audit_id;
+          return jsonb_build_object('ok', false, 'error', 'forbidden', 'audit_id', v_audit_id);
+        end if;
+        -- C2b: ROLE_RANK anti-escalation (viewer1 member2 admin3 owner4:
+        -- new role rank must be <= caller rank).
+        v_caller_rank := case v_caller_role when 'viewer' then 1 when 'member' then 2 when 'admin' then 3 when 'owner' then 4 else 0 end;
+        v_new_rank := case v_role when 'viewer' then 1 when 'member' then 2 when 'admin' then 3 when 'owner' then 4 else 0 end;
+        if v_new_rank > v_caller_rank then
+          update public.audit_log set result = 'denied' where id = v_audit_id;
+          return jsonb_build_object('ok', false, 'error', 'forbidden', 'audit_id', v_audit_id);
+        end if;
       end if;
       -- Target must already be a member (M4 analogue for workspaces).
       select wm.role into v_target_role from public.workspace_members wm

@@ -33,6 +33,9 @@ import {
   Users,
   XCircle,
   Zap,
+  Share2,
+  Copy,
+  Check,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { createSseParser } from "@/lib/sse-client";
@@ -40,6 +43,7 @@ import { redactTracePayload } from "@/lib/skills-helpers";
 import { isGroundedSourceType } from "@/lib/research-label";
 import { StageProgressSection } from "@/components/StageProgressSection";
 import { ProductLinkChip } from "@/components/ProductLinkChip";
+import { ShareMemoButton } from "../reports/ShareMemoButton";
 import { MarketSizingNote } from "@/components/MarketSizingNote";
 import { CompetitorTeardown } from "@/components/CompetitorTeardown";
 import type {
@@ -319,11 +323,100 @@ function EvidenceCard({ e, idx }: { e: Evidence; idx: number }) {
   );
 }
 
-function ExperimentPanel({ exp }: { exp: Experiment }) {
+function ExperimentPanel({
+  exp,
+  startupId,
+  locale = "ar",
+}: {
+  exp: Experiment;
+  startupId?: string;
+  locale?: string;
+}) {
   const tVal = useTranslations("validate");
+  const tSurvey = useTranslations("survey");
+  const isAr = locale === "ar";
   const [showQuestions, setShowQuestions] = useState(true);
+
+  // Live survey state
+  const [surveyToken, setSurveyToken] = useState<string | null>(null);
+  const [shareLinks, setShareLinks] = useState<{
+    publicUrl: string;
+    whatsappUrl: string;
+    telegramUrl: string;
+  } | null>(null);
+  const [isCreating, setIsCreating] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [liveStats, setLiveStats] = useState<{
+    total: number;
+    breakdown: Record<number, number>;
+  } | null>(null);
+
+  // Check for existing survey for this startup
+  useEffect(() => {
+    if (!startupId) return;
+    let isMounted = true;
+    async function checkExistingSurvey() {
+      try {
+        const res = await fetch(`/api/surveys/live?startup_id=${encodeURIComponent(startupId!)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.has_survey && isMounted) {
+          setSurveyToken(data.survey.token);
+          setShareLinks(data.survey.share_links);
+          setLiveStats({ total: data.total_responses, breakdown: data.breakdown });
+        }
+      } catch {
+        // non-blocking
+      }
+    }
+    checkExistingSurvey();
+    return () => {
+      isMounted = false;
+    };
+  }, [startupId]);
+
+  const handleLaunchSurvey = async () => {
+    if (!startupId || isCreating) return;
+    try {
+      setIsCreating(true);
+      const res = await fetch("/api/surveys/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          startup_id: startupId,
+          experiment_id: exp.id,
+          title: exp.design.title,
+          description: exp.design.description,
+          questions: exp.design.questions || [],
+        }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || tSurvey("notFound"));
+      }
+
+      const data = await res.json();
+      setSurveyToken(data.token);
+      setShareLinks(data.share_links);
+      setLiveStats({ total: 0, breakdown: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } });
+    } catch (err: any) {
+      alert(err.message || String(err));
+    } finally {
+      setIsCreating(false);
+    }
+  };
+
+  const handleCopy = () => {
+    if (!shareLinks?.publicUrl) return;
+    navigator.clipboard.writeText(shareLinks.publicUrl);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
   return (
     <div className="space-y-4">
+      {/* Experiment Core Design Card */}
       <div className="glass rounded-xl p-5 border border-white/5">
         <div className="flex items-start justify-between gap-4 mb-3">
           <div>
@@ -360,6 +453,136 @@ function ExperimentPanel({ exp }: { exp: Experiment }) {
         )}
       </div>
 
+      {/* ── Conversational Survey Launch & Live Primary Evidence Hub ── */}
+      {startupId && (
+        <div className="glass rounded-2xl p-5 border border-brand-500/30 bg-gradient-to-br from-brand-500/10 via-transparent to-accent-500/5 animate-fade-in">
+          {!surveyToken ? (
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="w-2 h-2 rounded-full bg-green-400 animate-pulse" />
+                  <h4 className="text-sm font-bold text-slate-100">
+                    {tSurvey("engineTitle")}
+                  </h4>
+                </div>
+                <p className="text-xs text-slate-400 max-w-lg">
+                  {tSurvey("engineDesc")}
+                </p>
+              </div>
+              <button
+                onClick={handleLaunchSurvey}
+                disabled={isCreating}
+                className="btn-primary py-2.5 px-4 rounded-xl text-xs font-semibold flex items-center gap-2 shrink-0 shadow-lg shadow-brand-500/20"
+              >
+                {isCreating ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <>
+                    <Share2 className="w-3.5 h-3.5" />
+                    <span>{tSurvey("launchCta")}</span>
+                  </>
+                )}
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-green-400 animate-pulse" />
+                  <span className="text-sm font-bold text-slate-100">
+                    {tSurvey("activeTitle")}
+                  </span>
+                </div>
+                <div className="text-xs text-slate-400">
+                  {tSurvey("evidenceNote")}
+                </div>
+              </div>
+
+              {/* Public link input & buttons */}
+              {shareLinks && (
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <div className="flex-1 glass rounded-xl px-3 py-2 flex items-center justify-between gap-2 border border-white/10 bg-slate-950/60">
+                    <span className="text-xs text-slate-300 font-mono truncate select-all">
+                      {shareLinks.publicUrl}
+                    </span>
+                    <button
+                      onClick={handleCopy}
+                      className="px-2.5 py-1 rounded-lg text-xs font-medium glass hover:text-white flex items-center gap-1 shrink-0 transition-colors"
+                      title={tSurvey("copyLink")}
+                    >
+                      {copied ? (
+                        <>
+                          <Check className="w-3 h-3 text-green-400" />
+                          <span className="text-green-400">{tSurvey("copied")}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3" />
+                          <span>{tSurvey("copyLink")}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <a
+                      href={shareLinks.whatsappUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-2 rounded-xl text-xs font-medium bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-600/30 transition-colors flex items-center gap-1.5"
+                    >
+                      <span>{tSurvey("whatsapp")}</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                    <a
+                      href={shareLinks.telegramUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-2 rounded-xl text-xs font-medium bg-sky-600/20 text-sky-300 border border-sky-500/30 hover:bg-sky-600/30 transition-colors flex items-center gap-1.5"
+                    >
+                      <span>{tSurvey("telegram")}</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                    <a
+                      href={shareLinks.publicUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-2 rounded-xl text-xs font-medium glass text-slate-300 hover:text-white transition-colors flex items-center gap-1.5"
+                    >
+                      <span>{tSurvey("preview")}</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                </div>
+              )}
+
+              {/* Live response stats breakdown */}
+              {liveStats && (
+                <div className="pt-2 border-t border-white/5 flex flex-wrap items-center gap-2.5">
+                  <span className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-slate-200">
+                    {tSurvey("totalResponses", { count: liveStats.total })}
+                  </span>
+                  {liveStats.breakdown[4] + liveStats.breakdown[5] > 0 && (
+                    <span className="text-xs px-2.5 py-1 rounded-lg bg-green-500/10 border border-green-500/30 text-green-400 font-semibold">
+                      {tSurvey("commitmentCount", { count: liveStats.breakdown[4] + liveStats.breakdown[5] })}
+                    </span>
+                  )}
+                  {liveStats.breakdown[3] > 0 && (
+                    <span className="text-xs px-2.5 py-1 rounded-lg bg-yellow-500/10 border border-yellow-500/30 text-yellow-400">
+                      {tSurvey("timeGivenCount", { count: liveStats.breakdown[3] })}
+                    </span>
+                  )}
+                  <span className="text-xs text-slate-500 ms-auto">
+                    {tSurvey("realtimeBadge")}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── Collapsible Bias-Approved Questions ── */}
       {exp.design.questions && exp.design.questions.length > 0 && (
         <div>
           <button
@@ -1539,7 +1762,7 @@ function ValidateDashboard() {
                     <FlaskConical className="w-4 h-4 text-brand-400" />
                     <h3 className="font-bold text-slate-200 text-sm">{tVal("results.experimentTitle")}</h3>
                   </div>
-                  <ExperimentPanel exp={experiment} />
+                  <ExperimentPanel exp={experiment} startupId={startup?.id} locale={locale} />
                 </section>
               )}
 
@@ -1595,17 +1818,24 @@ function ValidateDashboard() {
                   <div className="flex items-center gap-2 mb-3">
                     <LineChart className="w-4 h-4 text-brand-400" />
                     <h3 className="font-bold text-slate-200 text-sm">{tVal("results.memoTitle")}</h3>
-                    {startup?.id && (
-                      <Link
-                        href={withLocale(`/reports/${startup.id}`, locale)}
-                        className="ms-auto flex items-center gap-1 text-xs text-brand-400 hover:underline"
-                        title={tR("links.openReportTitle")}
-                        aria-label={tR("links.openReportTitle")}
-                      >
-                        <FileText className="w-3.5 h-3.5" />
-                        {tR("links.openReport")}
-                      </Link>
-                    )}
+                    <div className="ms-auto flex items-center gap-2 flex-wrap">
+                      {startup?.id && (
+                        <ShareMemoButton
+                          startupId={startup.id}
+                        />
+                      )}
+                      {startup?.id && (
+                        <Link
+                          href={withLocale(`/reports/${startup.id}`, locale)}
+                          className="flex items-center gap-1 text-xs text-brand-400 hover:underline"
+                          title={tR("links.openReportTitle")}
+                          aria-label={tR("links.openReportTitle")}
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          {tR("links.openReport")}
+                        </Link>
+                      )}
+                    </div>
                   </div>
                   <DecisionMemoPanel decision={decision} market={icpProfile} />
                 </section>
