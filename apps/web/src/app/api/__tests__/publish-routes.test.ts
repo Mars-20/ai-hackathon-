@@ -38,6 +38,75 @@ describe("Startup Publish & Shareable Memo API", () => {
     expect(res.status).toBe(401);
   });
 
+  test("GET returns 403 for non-owner non-member", async () => {
+    mockedClient.mockResolvedValue({
+      auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: "intruder" } } }) },
+    } as any);
+    const fakeAdmin = {
+      from: vi.fn((table: string) => {
+        if (table === "startups") {
+          return {
+            select: vi.fn().mockReturnThis(),
+            eq: vi.fn().mockReturnThis(),
+            maybeSingle: vi.fn().mockResolvedValue({
+              data: { id: startupId, owner_id: userId, workspace_id: "ws_1", public_id: "pub1", is_public: true, published_at: new Date().toISOString() },
+              error: null,
+            }),
+          };
+        }
+        if (table === "workspace_members") {
+          return {
+            select: vi.fn().mockReturnThis(),
+            eq: vi.fn().mockReturnThis(),
+            maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+          };
+        }
+        return {} as any;
+      }),
+    };
+    mockedService.mockReturnValue(fakeAdmin as any);
+
+    const req = new NextRequest(`http://localhost/api/startups/${startupId}/publish`);
+    const res = await publishGET(req, { params: Promise.resolve({ id: startupId }) });
+    expect([403, 404]).toContain(res.status);
+  });
+
+  test("DELETE returns 403 for non-owner", async () => {
+    mockedClient.mockResolvedValue({
+      auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: "intruder" } } }) },
+    } as any);
+    const fakeAdmin = {
+      from: vi.fn((table: string) => {
+        if (table === "startups") {
+          return {
+            select: vi.fn().mockReturnThis(),
+            eq: vi.fn().mockReturnThis(),
+            maybeSingle: vi.fn().mockResolvedValue({
+              data: { id: startupId, owner_id: userId, workspace_id: "ws_1" },
+              error: null,
+            }),
+            update: vi.fn().mockReturnThis(),
+          };
+        }
+        if (table === "workspace_members") {
+          return {
+            select: vi.fn().mockReturnThis(),
+            eq: vi.fn().mockReturnThis(),
+            maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+          };
+        }
+        return { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }), update: vi.fn().mockReturnThis() } as any;
+      }),
+    };
+    mockedService.mockReturnValue(fakeAdmin as any);
+
+    const req = new NextRequest(`http://localhost/api/startups/${startupId}/publish`, {
+      method: "DELETE",
+    });
+    const res = await publishDELETE(req, { params: Promise.resolve({ id: startupId }) });
+    expect([403, 404]).toContain(res.status);
+  });
+
   test("POST publishes memo and generates public_id", async () => {
     mockedClient.mockResolvedValue({
       auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: userId } } }) },
@@ -49,7 +118,7 @@ describe("Startup Publish & Shareable Memo API", () => {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
         maybeSingle: vi.fn().mockResolvedValue({
-          data: { id: startupId, user_id: userId, is_public: false, public_id: null },
+          data: { id: startupId, owner_id: userId, workspace_id: null, is_public: false, public_id: null },
           error: null,
         }),
         update: vi.fn().mockImplementation((p: any) => {
@@ -82,6 +151,12 @@ describe("Startup Publish & Shareable Memo API", () => {
     let revoked = false;
     const fakeAdmin = {
       from: vi.fn(() => ({
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn().mockResolvedValue({
+          data: { id: startupId, owner_id: userId, workspace_id: null, public_id: "pub1", is_public: true },
+          error: null,
+        }),
         update: vi.fn().mockImplementation((p: any) => {
           if (p.is_public === false) revoked = true;
           return { eq: vi.fn().mockResolvedValue({ error: null }) };
