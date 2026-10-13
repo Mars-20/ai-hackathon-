@@ -40,6 +40,66 @@ describe("Surveys API Routes & Evidence Integration", () => {
     expect(body.error).toContain("required");
   });
 
+  test("create survey returns 401 when unauthenticated", async () => {
+    mockedClient.mockResolvedValue({
+      auth: { getUser: vi.fn().mockResolvedValue({ data: { user: null } }) },
+    } as any);
+    mockedService.mockReturnValue({ from: vi.fn() } as any);
+
+    const req = new NextRequest("http://localhost/api/surveys/create", {
+      method: "POST",
+      body: JSON.stringify({
+        startup_id: startupId,
+        title: "T",
+        questions: [{ text: "Q?" }],
+      }),
+    });
+
+    const res = await createSurveyPOST(req);
+    expect(res.status).toBe(401);
+  });
+
+  test("create survey forbids non-owner non-member", async () => {
+    mockedClient.mockResolvedValue({
+      auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: "intruder" } } }) },
+    } as any);
+    const fakeAdmin = {
+      from: vi.fn((table: string) => {
+        if (table === "startups") {
+          return {
+            select: vi.fn().mockReturnThis(),
+            eq: vi.fn().mockReturnThis(),
+            maybeSingle: vi.fn().mockResolvedValue({
+              data: { id: startupId, owner_id: "owner_1", workspace_id: "ws_1", name: "S" },
+              error: null,
+            }),
+          };
+        }
+        if (table === "workspace_members") {
+          return {
+            select: vi.fn().mockReturnThis(),
+            eq: vi.fn().mockReturnThis(),
+            maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+          };
+        }
+        return {} as any;
+      }),
+    };
+    mockedService.mockReturnValue(fakeAdmin as any);
+
+    const req = new NextRequest("http://localhost/api/surveys/create", {
+      method: "POST",
+      body: JSON.stringify({
+        startup_id: startupId,
+        title: "T",
+        questions: [{ text: "Q?" }],
+      }),
+    });
+
+    const res = await createSurveyPOST(req);
+    expect(res.status).toBe(403);
+  });
+
   test("create survey successfully stores survey and returns share links", async () => {
     mockedClient.mockResolvedValue({
       auth: {
@@ -54,7 +114,7 @@ describe("Surveys API Routes & Evidence Integration", () => {
             select: vi.fn().mockReturnThis(),
             eq: vi.fn().mockReturnThis(),
             maybeSingle: vi.fn().mockResolvedValue({
-              data: { id: startupId, workspace_id: "ws_1", user_id: "user_1", name: "Test Startup" },
+              data: { id: startupId, workspace_id: "ws_1", owner_id: "user_1", name: "Test Startup" },
               error: null,
             }),
           };

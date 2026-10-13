@@ -19,13 +19,17 @@ export async function POST(request: NextRequest) {
       data: { user },
     } = await supabase.auth.getUser();
 
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
     // Use service role client to ensure reliable insertion across workspace scopes
     const admin = createServiceRoleClient();
 
     // Fetch startup to retrieve workspace_id and verify ownership
     const { data: startup, error: startupErr } = await admin
       .from("startups")
-      .select("id, workspace_id, user_id, name")
+      .select("id, workspace_id, owner_id, name")
       .eq("id", startup_id)
       .maybeSingle();
 
@@ -33,20 +37,20 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Startup not found" }, { status: 404 });
     }
 
-    // If user is authenticated, ensure they own or share the startup
-    if (user && startup.user_id && startup.user_id !== user.id) {
-      // Check workspace membership
-      if (startup.workspace_id) {
-        const { data: membership } = await admin
-          .from("workspace_members")
-          .select("id")
-          .eq("workspace_id", startup.workspace_id)
-          .eq("user_id", user.id)
-          .maybeSingle();
+    const s = startup as unknown as { owner_id: string | null; workspace_id: string | null };
+    if (s.owner_id !== user.id) {
+      if (!s.workspace_id) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+      const { data: membership } = await admin
+        .from("workspace_members")
+        .select("id")
+        .eq("workspace_id", s.workspace_id)
+        .eq("user_id", user.id)
+        .maybeSingle();
 
-        if (!membership) {
-          return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-        }
+      if (!membership) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
     }
 
