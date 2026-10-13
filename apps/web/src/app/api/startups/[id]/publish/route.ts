@@ -4,7 +4,19 @@ import { generateSurveyToken } from "@/lib/surveys";
 
 type Admin = ReturnType<typeof createServiceRoleClient>;
 
-async function requireWriteAccess(admin: Admin, startupId: string, userId: string) {
+interface StartupGate {
+  owner_id: string | null;
+  workspace_id: string | null;
+  public_id?: string | null;
+  is_public?: boolean | null;
+  published_at?: string | null;
+}
+
+async function requireWriteAccess(
+  admin: Admin,
+  startupId: string,
+  userId: string
+): Promise<{ startup: StartupGate } | { error: "not_found" | "forbidden" }> {
   const { data: startup, error } = await admin
     .from("startups")
     .select("id, public_id, is_public, published_at, owner_id, workspace_id")
@@ -12,14 +24,8 @@ async function requireWriteAccess(admin: Admin, startupId: string, userId: strin
     .maybeSingle();
 
   if (error || !startup) return { error: "not_found" as const };
-  const s = startup as unknown as {
-    owner_id: string | null;
-    workspace_id: string | null;
-    public_id?: string | null;
-    is_public?: boolean | null;
-    published_at?: string | null;
-  };
-  if (s.owner_id === userId) return { startup: startup as Record<string, unknown> & typeof s };
+  const s = startup as unknown as StartupGate;
+  if (s.owner_id === userId) return { startup: s };
   if (!s.workspace_id) return { error: "forbidden" as const };
   const { data: membership } = await admin
     .from("workspace_members")
@@ -28,7 +34,7 @@ async function requireWriteAccess(admin: Admin, startupId: string, userId: strin
     .eq("user_id", userId)
     .maybeSingle();
   if (!membership) return { error: "forbidden" as const };
-  return { startup: startup as Record<string, unknown> & typeof s };
+  return { startup: s };
 }
 
 function toStatus(e: "not_found" | "forbidden") {
