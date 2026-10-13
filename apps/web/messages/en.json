@@ -285,7 +285,11 @@
         "desc": "Insufficient evidence to conclude either way",
         "name": "Test More"
       }
-    ]
+    ],
+    "guides": {
+      "title": "Validation guides",
+      "blurb": "Practical guides to validating ideas and researching markets."
+    }
   },
   "nav": {
     "assistant": "Assistant",
@@ -1151,5 +1155,9 @@
       "openReport": "Founder report",
       "openReportTitle": "Open founder report"
     }
+  },
+  "guides": {
+    "indexTitle": "Validation guides",
+    "indexDescription": "Practical bilingual guides to validating startup ideas and researching markets."
   }
 }

@@ -59,3 +59,30 @@ export function buildLandingJsonLd({ locale, siteUrl, faqs }: { locale: AppLocal
     },
   ];
 }
+
+// Article block for guide pages. Author is the publisher Organization;
+// datePublished comes from the guide content table so structured data
+// and visible bylines always agree.
+export interface ArticleInput {
+  locale: AppLocale;
+  siteUrl: string;
+  slug: string;
+  headline: string;
+  description: string;
+  datePublished: string;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function buildArticleJsonLd({ locale, siteUrl, slug, headline, description, datePublished }: ArticleInput): Record<string, any> {
+  const origin = siteUrl.trim().replace(/\/+$/, "");
+  return {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    headline,
+    description,
+    url: `${origin}/${locale}/guides/${slug}`,
+    inLanguage: locale,
+    datePublished,
+    author: { "@type": "Organization", name: NAME[locale], url: origin },
+  };
+}

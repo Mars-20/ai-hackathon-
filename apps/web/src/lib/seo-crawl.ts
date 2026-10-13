@@ -60,6 +60,7 @@ export function buildLlmsTxt(siteUrl: string): string {
 
 - English: ${origin}/en
 - Arabic: ${origin}/ar
+- Guides: ${origin}/en/guides
 - Sitemap: ${origin}/sitemap.xml
 
 ## Notes
