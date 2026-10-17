@@ -3220,6 +3220,7 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
           investorScorecard = null;
         }
       } else {
+        await send({ type: "phase_skipped", phase: "investor_readiness" });
         trace.push(makeTrace("executor", "tool_result", { investor_readiness: "skipped", reason: `verdict=${String(decision.verdict)}` }));
       }
       if (investorScorecard) {
