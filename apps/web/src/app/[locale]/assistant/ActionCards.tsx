@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { FlaskConical, ArrowRight, Brain, BookmarkPlus, AlertTriangle, RotateCcw, Check, Undo2, LayoutGrid, Download, CheckCircle2, Clock, Ban, Loader2 } from "lucide-react";
+import { FlaskConical, ArrowRight, Brain, BookmarkPlus, AlertTriangle, RotateCcw, Check, Undo2, LayoutGrid, Download, CheckCircle2, Clock, Ban, Loader2, ShieldAlert, Globe, Users } from "lucide-react";
 import { stripLocale, withLocale } from "@/lib/i18n-path";
 import { UNDONE_SUFFIX, shapePersistedToolCard, deterministicTableOf, DETERMINISTIC_TABLE_ROW_CAP } from "@/lib/assistant/cards";
 import type { DeterministicPayload } from "@/lib/assistant/cards";
@@ -28,6 +28,9 @@ const ICONS: Record<string, typeof Brain> = {
   open_project: Brain,
   plan_task: CheckCircle2,
   update_task_step: Clock,
+  stress_test_thesis: ShieldAlert,
+  audit_landing_page: Globe,
+  simulate_customer_panel: Users,
   // Deterministic card statuses (Task 4 wire). `compare` reuses LayoutGrid:
   // compare payloads render as data tables and lucide offers no dedicated
   // compare glyph in the icon set used here.

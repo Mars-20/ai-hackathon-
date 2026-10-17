@@ -77,6 +77,11 @@ import {
   getPortfolioStatus,
   truncateAnalysisContext,
 } from "../../../../../packages/tools/analysis.ts";
+import {
+  stressTestThesis,
+  auditLandingPage,
+  simulateCustomerPanel,
+} from "../../../../../packages/tools/adversarial.ts";
 import type { GuardDb, GuardQuery } from "../../../../../packages/tools/tool-guard.ts";
 // Task 6c Step-3: single composition point for user-content→prompt
 // insertions (sanitize → 500-char cap → <untrusted> boundary).
@@ -172,6 +177,28 @@ export interface AssistantTools {
       result?: string;
     }
   ): Promise<{ id: string; status: string; progress: number; deterministic?: DeterministicPayload }>;
+  stressTestThesis(
+    userId: string,
+    args: {
+      startup_id: string;
+      attack_vectors?: Array<"status_quo_inertia" | "unit_economics_fragility" | "distribution_bottleneck" | "regulatory_pdpl_kill" | "big_tech_commoditization">;
+      intensity?: "rigorous" | "brutal";
+    }
+  ): Promise<{ summary: string; deterministic?: DeterministicPayload }>;
+  auditLandingPage(
+    args: {
+      url: string;
+      focus_elements?: Array<"5_second_clarity" | "value_prop_sharpness" | "social_proof_audit" | "cta_friction_check" | "copy_credibility">;
+    }
+  ): Promise<{ summary: string; deterministic?: DeterministicPayload }>;
+  simulateCustomerPanel(
+    userId: string,
+    args: {
+      startup_id: string;
+      panel_size?: number;
+      simulation_scenario: "pricing_pushback" | "switching_inertia" | "feature_prioritization" | "pitch_reaction";
+    }
+  ): Promise<{ summary: string; deterministic?: DeterministicPayload }>;
 }
 
 export interface AssistantGrounding {
@@ -216,6 +243,9 @@ const TOOL_OWNERS: Record<ToolName, { owner: ToolOwner; advertised: boolean }> =
   export_portfolio_csv: { owner: "tools-gateway", advertised: true },
   get_portfolio_status: { owner: "tools-gateway", advertised: true },
   compare_projects: { owner: "task-7/8", advertised: false },
+  stress_test_thesis: { owner: "tools-gateway", advertised: true },
+  audit_landing_page: { owner: "tools-gateway", advertised: true },
+  simulate_customer_panel: { owner: "tools-gateway", advertised: true },
   plan_task: { owner: "tools-gateway", advertised: true },
   update_task_step: { owner: "tools-gateway", advertised: true },
 };
@@ -659,6 +689,35 @@ export async function executeAssistantToolCall(
       summary: `Task step updated (${r.progress}% complete, ${r.status})`,
       ...(r.deterministic ? { deterministic: r.deterministic } : {}),
     };
+  } else if (tc.name === "stress_test_thesis") {
+    const r = await tools.stressTestThesis(userId, {
+      startup_id: tc.args.startup_id as string,
+      attack_vectors: tc.args.attack_vectors as any,
+      intensity: tc.args.intensity as any,
+    });
+    return {
+      summary: r.summary,
+      ...(r.deterministic ? { deterministic: r.deterministic } : {}),
+    };
+  } else if (tc.name === "audit_landing_page") {
+    const r = await tools.auditLandingPage({
+      url: tc.args.url as string,
+      focus_elements: tc.args.focus_elements as any,
+    });
+    return {
+      summary: r.summary,
+      ...(r.deterministic ? { deterministic: r.deterministic } : {}),
+    };
+  } else if (tc.name === "simulate_customer_panel") {
+    const r = await tools.simulateCustomerPanel(userId, {
+      startup_id: tc.args.startup_id as string,
+      panel_size: tc.args.panel_size as number | undefined,
+      simulation_scenario: tc.args.simulation_scenario as any,
+    });
+    return {
+      summary: r.summary,
+      ...(r.deterministic ? { deterministic: r.deterministic } : {}),
+    };
   } else {
     // Trailing-else guard (Task 6a): unknown / still-unwired tools NEVER
     // fall through to a wrong card. Callers check advertised-ness BEFORE
@@ -866,6 +925,27 @@ export function defaultTools(db: SupabaseClient, admin: SupabaseClient): Assista
             rows: t.steps.map((s, idx) => [`Step ${idx + 1}`, s.title, s.status]),
           },
         },
+      };
+    },
+    stressTestThesis: async (userId, args) => {
+      const r = await stressTestThesis(guard, userId, args);
+      return {
+        summary: r.summary,
+        deterministic: r.deterministic as DeterministicPayload,
+      };
+    },
+    auditLandingPage: async (args) => {
+      const r = await auditLandingPage(args);
+      return {
+        summary: r.summary,
+        deterministic: r.deterministic as DeterministicPayload,
+      };
+    },
+    simulateCustomerPanel: async (userId, args) => {
+      const r = await simulateCustomerPanel(guard, userId, args);
+      return {
+        summary: r.summary,
+        deterministic: r.deterministic as DeterministicPayload,
       };
     },
   };

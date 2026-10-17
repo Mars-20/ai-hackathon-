@@ -247,6 +247,20 @@ function toolCatalog(): string {
       get_portfolio_summary: {},
       export_portfolio_csv: {},
       get_portfolio_status: {},
+      stress_test_thesis: {
+        startup_id: "uuid",
+        attack_vectors: "optional array of status_quo_inertia|unit_economics_fragility|distribution_bottleneck|regulatory_pdpl_kill|big_tech_commoditization",
+        intensity: "optional rigorous|brutal",
+      },
+      audit_landing_page: {
+        url: "url",
+        focus_elements: "optional array of 5_second_clarity|value_prop_sharpness|social_proof_audit|cta_friction_check|copy_credibility",
+      },
+      simulate_customer_panel: {
+        startup_id: "uuid",
+        panel_size: "optional number(3..5)",
+        simulation_scenario: "pricing_pushback|switching_inertia|feature_prioritization|pitch_reaction",
+      },
       plan_task: {
         title: "string(1..300)",
         description: "optional string",

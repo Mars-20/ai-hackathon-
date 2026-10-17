@@ -570,6 +570,7 @@
       "stopLabel": "Stop",
       "thinking": "Thinking…"
     },
+    "groundingRadar": "100% Grounded · Zero Hallucinations",
     "list": {
       "titlePattern": "Conversations ({count})",
       "newCta": "New chat",
@@ -1230,6 +1231,7 @@
         "ltv": "Target LTV",
         "grossMargin": "Gross Margin",
         "payback": "Payback Period",
+        "months": "months",
         "magicNumber": "Magic Number",
         "moat": "Defensibility & Structural Moat",
         "risks": "Existential Risks & Active Mitigations",

@@ -563,9 +563,13 @@ export default function AssistantPanel({
                 {m.content}
               </div>
             ) : m.role === "assistant" ? (
-              <div key={m.id} data-assistant-message className="glass rounded-2xl px-4 py-3 text-sm text-slate-200 border border-white/5">
+              <div key={m.id} data-assistant-message className="glass rounded-2xl px-4 py-3 text-sm text-slate-200 border border-white/5 space-y-2">
                 <div className="whitespace-pre-wrap leading-relaxed">
                   {renderSegments(m.content, m.id)}
+                </div>
+                <div className="flex items-center gap-1.5 pt-1 text-[11px] text-emerald-400/90 font-medium select-none">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span>{tAsst("groundingRadar")}</span>
                 </div>
                 {m.cards && m.cards.length > 0 && (
                   <ActionCards

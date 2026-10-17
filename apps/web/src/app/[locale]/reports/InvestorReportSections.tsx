@@ -386,7 +386,7 @@ export async function ReportIcMemoSection({
             <div className="glass rounded-xl p-3 border border-white/5">
               <span className="text-slate-400 block mb-1">{t("payback")}</span>
               <span className="text-sm font-bold text-slate-100">
-                {memo.unit_economics.payback_months} {locale === "ar" ? "أشهر" : "months"}
+                {memo.unit_economics.payback_months} {t("months")}
               </span>
             </div>
           </div>

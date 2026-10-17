@@ -60,13 +60,59 @@ const exportStartupCsvArgs = z.object({ startup_id: UUID });
 const getPortfolioSummaryArgs = z.object({});
 const exportPortfolioCsvArgs = z.object({});
 
-// ---- B) Analysis tools (spec §4) ----
+// ---- B) Analysis tools (spec §4 + AI Venture Partner tools) ----
 const getPortfolioStatusArgs = z.object({});
 const compareProjectsArgs = z.object({
   startup_ids: z.array(UUID).min(2).max(10),
   // Server DEFAULTS depth=quick; deep requires an explicit-ask match
   // (/بعمق|deeply|مقارنة معمقة/i) and is clamp-traced (Task 7).
   depth: z.enum(["quick", "deep"]).optional(),
+});
+
+// Adversarial VC Stress Test schema
+export const attackVectorEnum = z.enum([
+  "status_quo_inertia",      // Why customers prefer Excel/WhatsApp/existing habit
+  "unit_economics_fragility", // CAC > LTV or payback period risk
+  "distribution_bottleneck",  // Inability to acquire customers sustainably
+  "regulatory_pdpl_kill",     // Regulatory/PDPL/licensing hurdles
+  "big_tech_commoditization", // Incumbents or Big Tech replicating the feature
+]);
+export type AttackVector = z.infer<typeof attackVectorEnum>;
+
+const stressTestThesisArgs = z.object({
+  startup_id: UUID,
+  attack_vectors: z.array(attackVectorEnum).optional(),
+  intensity: z.enum(["rigorous", "brutal"]).optional(),
+});
+
+// Live Landing Page Teardown schema
+export const landingPageFocusEnum = z.enum([
+  "5_second_clarity",
+  "value_prop_sharpness",
+  "social_proof_audit",
+  "cta_friction_check",
+  "copy_credibility",
+]);
+export type LandingPageFocus = z.infer<typeof landingPageFocusEnum>;
+
+const auditLandingPageArgs = z.object({
+  url: z.string().url(),
+  focus_elements: z.array(landingPageFocusEnum).optional(),
+});
+
+// Synthetic Customer Panel Simulation schema
+export const simulationScenarioEnum = z.enum([
+  "pricing_pushback",
+  "switching_inertia",
+  "feature_prioritization",
+  "pitch_reaction",
+]);
+export type SimulationScenario = z.infer<typeof simulationScenarioEnum>;
+
+const simulateCustomerPanelArgs = z.object({
+  startup_id: UUID,
+  panel_size: z.number().min(3).max(5).optional(),
+  simulation_scenario: simulationScenarioEnum,
 });
 
 // ---- C) Enterprise Task Planner tools ----
@@ -101,6 +147,9 @@ export const TOOL_SCHEMAS = {
   export_portfolio_csv: exportPortfolioCsvArgs,
   get_portfolio_status: getPortfolioStatusArgs,
   compare_projects: compareProjectsArgs,
+  stress_test_thesis: stressTestThesisArgs,
+  audit_landing_page: auditLandingPageArgs,
+  simulate_customer_panel: simulateCustomerPanelArgs,
   // Enterprise task planner
   plan_task: planTaskArgs,
   update_task_step: updateTaskStepArgs,
@@ -120,6 +169,9 @@ export const TOOL_NAMES: ToolName[] = [
   "export_portfolio_csv",
   "get_portfolio_status",
   "compare_projects",
+  "stress_test_thesis",
+  "audit_landing_page",
+  "simulate_customer_panel",
   "plan_task",
   "update_task_step",
 ];
@@ -144,6 +196,9 @@ export const FAMILY_OF: Record<ToolName, ToolFamily> = {
   navigate: "reports",
   get_portfolio_status: "analysis",
   compare_projects: "analysis",
+  stress_test_thesis: "analysis",
+  audit_landing_page: "analysis",
+  simulate_customer_panel: "analysis",
   create_experiment: "plans_write",
   update_experiment: "plans_write",
   run_validation: "plans_write",

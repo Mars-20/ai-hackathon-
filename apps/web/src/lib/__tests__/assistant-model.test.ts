@@ -42,6 +42,9 @@ describe("assistant-model", () => {
       "export_portfolio_csv",
       "get_portfolio_status",
       "compare_projects",
+      "stress_test_thesis",
+      "audit_landing_page",
+      "simulate_customer_panel",
       "plan_task",
       "update_task_step",
     ]);
@@ -62,21 +65,24 @@ describe("assistant-model", () => {
     ).toThrow();
   });
 
-  it("TOOL_SCHEMAS holds exactly the 11 gateway tools (R12)", () => {
+  it("TOOL_SCHEMAS holds exactly the gateway tools (R12)", () => {
     expect(Object.keys(TOOL_SCHEMAS).sort()).toEqual(
       [
-        "get_report_link",
-        "export_startup_csv",
-        "get_portfolio_summary",
-        "export_portfolio_csv",
-        "navigate",
-        "get_portfolio_status",
+        "audit_landing_page",
         "compare_projects",
         "create_experiment",
-        "update_experiment",
+        "export_portfolio_csv",
+        "export_startup_csv",
+        "get_portfolio_status",
+        "get_portfolio_summary",
+        "get_report_link",
+        "navigate",
+        "plan_task",
         "run_validation",
         "save_memory",
-        "plan_task",
+        "simulate_customer_panel",
+        "stress_test_thesis",
+        "update_experiment",
         "update_task_step",
       ].sort()
     );
@@ -245,6 +251,7 @@ describe("assistant-model", () => {
     const s = buildAssistantSystemInstruction("base prompt", "");
     const advertised = advertisedToolNames();
     expect([...advertised].sort()).toEqual([
+      "audit_landing_page",
       "create_experiment",
       "export_portfolio_csv",
       "export_startup_csv",
@@ -255,6 +262,8 @@ describe("assistant-model", () => {
       "plan_task",
       "run_validation",
       "save_memory",
+      "simulate_customer_panel",
+      "stress_test_thesis",
       "update_experiment",
       "update_task_step",
     ]);

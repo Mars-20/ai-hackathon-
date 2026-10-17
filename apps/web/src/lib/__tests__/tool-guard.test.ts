@@ -25,6 +25,7 @@ import { familyBudgetExceededMessage } from "@/lib/assistant/quota";
 // Spec v3 §2 family table: the 11 unique tool names in default-sort order
 // (Array.sort: "get_portfolio_status" < "get_portfolio_summary", 't' < 'u').
 const EXPECTED_TOOL_NAMES = [
+  "audit_landing_page",
   "compare_projects",
   "create_experiment",
   "export_portfolio_csv",
@@ -36,6 +37,8 @@ const EXPECTED_TOOL_NAMES = [
   "plan_task",
   "run_validation",
   "save_memory",
+  "simulate_customer_panel",
+  "stress_test_thesis",
   "update_experiment",
   "update_task_step",
 ];
@@ -81,6 +84,9 @@ describe("tool-guard FAMILY_OF", () => {
       navigate: "reports",
       get_portfolio_status: "analysis",
       compare_projects: "analysis",
+      stress_test_thesis: "analysis",
+      audit_landing_page: "analysis",
+      simulate_customer_panel: "analysis",
       create_experiment: "plans_write",
       update_experiment: "plans_write",
       run_validation: "plans_write",

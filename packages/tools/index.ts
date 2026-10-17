@@ -11,4 +11,5 @@ export * from "./tool-guard.ts";
 export * from "./reporting.ts";
 export * from "./analysis.ts";
 export * from "./plans.ts";
+export * from "./adversarial.ts";
 export * from "./market-data";

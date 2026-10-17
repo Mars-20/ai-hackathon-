@@ -298,6 +298,9 @@ function makeCtx(over: Partial<FakeDb & { entitlement: unknown }> = {}): {
       compareProjects: async () => { throw new Error("unused in tests"); },
       planTask: async () => ({ id: "task-1" }),
       updateTaskStep: async () => ({ id: "task-1", status: "completed", progress: 100 }),
+      stressTestThesis: async () => ({ summary: "mock stress test" }),
+      auditLandingPage: async () => ({ summary: "mock landing page audit" }),
+      simulateCustomerPanel: async () => ({ summary: "mock customer panel" }),
     },
     spend: async (key: string, usd: number) => {
       db.spent.push({ key, usd });
