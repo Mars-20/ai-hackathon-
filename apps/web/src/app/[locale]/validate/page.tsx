@@ -41,6 +41,7 @@ import { createClient } from "@/lib/supabase/client";
 import { createSseParser } from "@/lib/sse-client";
 import { redactTracePayload } from "@/lib/skills-helpers";
 import { isGroundedSourceType } from "@/lib/research-label";
+import { computePhaseStatuses, type PhaseStatus, type PipelinePhase } from "@/lib/validate-phases";
 import { StageProgressSection } from "@/components/StageProgressSection";
 import { ProductLinkChip } from "@/components/ProductLinkChip";
 import { ShareMemoButton } from "../reports/ShareMemoButton";
@@ -68,7 +69,7 @@ import {
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 
-function PhaseIndicator({ phase }: { phase: SessionPhase }) {
+function PhaseIndicator({ phase, skippedPhases }: { phase: SessionPhase; skippedPhases?: readonly SessionPhase[] }) {
   const tVal = useTranslations("validate");
   const phases: { id: SessionPhase; icon: React.ReactNode }[] = [
     { id: "intake", icon: <Brain className="w-3.5 h-3.5" /> },
@@ -84,30 +85,36 @@ function PhaseIndicator({ phase }: { phase: SessionPhase }) {
   ];
 
   const activeIdx = phases.findIndex((p) => p.id === phase);
+  const statuses = computePhaseStatuses(phase, skippedPhases ?? []);
 
   return (
     <div className="flex items-center gap-0">
       {phases.map((p, i) => {
-        const isDone = i < activeIdx;
-        const isActive = p.id === phase;
+        const status: PhaseStatus | undefined = (p.id as string) in statuses
+          ? statuses[p.id as PipelinePhase]
+          : "pending";
         return (
           <div key={p.id} className="flex items-center">
             <div
               className={cn(
                 "flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all",
-                isDone && "text-green-400",
-                isActive && "bg-brand-500/20 text-brand-400 border border-brand-500/30",
-                !isDone && !isActive && "text-slate-500"
+                status === "done" && "text-green-400",
+                status === "active" && "bg-brand-500/20 text-brand-400 border border-brand-500/30",
+                status === "skipped" && "text-amber-400/70 line-through decoration-amber-500/50",
+                status === "pending" && "text-slate-500"
               )}
             >
-              {isDone ? (
+              {status === "done" ? (
                 <CheckCircle2 className="w-3.5 h-3.5 text-green-400" />
-              ) : isActive ? (
+              ) : status === "active" ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
                 p.icon
               )}
               <span className="hidden sm:inline">{tVal(`phases.${p.id}`)}</span>
+              {status === "skipped" && (
+                <span className="text-[10px]">{tVal("phases.skipped")}</span>
+              )}
             </div>
             {i < phases.length - 1 && (
               <div
@@ -926,6 +933,7 @@ function ValidateDashboard() {
   const [idea, setIdea] = useState(initialIdea);
   const [uploadedData, setUploadedData] = useState("");
   const [phase, setPhase] = useState<SessionPhase>("idle");
+  const [skippedPhases, setSkippedPhases] = useState<SessionPhase[]>([]);
   const [startup, setStartup] = useState<Startup | null>(null);
   // Task 7: intake clarifying_questions (<=3) streamed on the startup frame.
   const [questions, setQuestions] = useState<string[]>([]);
@@ -1327,7 +1335,7 @@ function ValidateDashboard() {
 
           <div className="flex-1 overflow-x-auto">
             {isLoading || phase !== "idle" ? (
-              <PhaseIndicator phase={phase} />
+              <PhaseIndicator phase={phase} skippedPhases={skippedPhases} />
             ) : (
               <span className="text-xs text-slate-500">{tVal("header.readyTitle")}</span>
             )}
