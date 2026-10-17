@@ -482,6 +482,7 @@
       "mapping": "Mapping",
       "memo": "Decision",
       "research": "Research",
+      "skipped": "Skipped for this run",
       "verifying": "Verifying"
     },
     "results": {
