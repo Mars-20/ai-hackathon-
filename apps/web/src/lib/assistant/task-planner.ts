@@ -155,6 +155,15 @@ export async function updateTaskStep(
     );
   }
 
+  // Verify step exists
+  const stepExists = taskRow.steps.some((s) => s.id === args.step_id);
+  if (!stepExists) {
+    throw new TaskPlannerError(
+      "STEP_NOT_FOUND",
+      `Step ${args.step_id} not found in task ${args.task_id}`
+    );
+  }
+
   // Update the specific step
   const now = new Date().toISOString();
   const updatedSteps = taskRow.steps.map((s) => {
@@ -288,7 +297,7 @@ export async function autoSaveDecisionMemory(
       value: conversationSummary.slice(0, 500),
       startup_id: startupId ?? null,
       status: "approved",
-      source: "auto_conversation",
+      source_ref: "auto_conversation",
     })
     .select("id")
     .single();

@@ -233,7 +233,9 @@ export function deriveInvestorUpdate(
   }
   if (groundedEvidence.length > 0) {
     const topClaim = groundedEvidence[0]?.claim;
-    highlights.push(`Validated primary market signal: "${topClaim.slice(0, 90)}..."`);
+    if (topClaim) {
+      highlights.push(`Validated primary market signal: "${topClaim.slice(0, 90)}..."`);
+    }
   }
   if (experiments.filter((x) => x.status === "completed").length > 0) {
     highlights.push(
@@ -256,9 +258,12 @@ export function deriveInvestorUpdate(
     (a) => a.risk_level === "high" || a.risk_level === "critical",
   );
   if (riskyAssumptions.length > 0) {
-    lowlights.push(
-      `Key critical assumption undergoing testing: "${riskyAssumptions[0].statement.slice(0, 85)}..."`,
-    );
+    const stmt = riskyAssumptions[0]?.statement;
+    if (stmt) {
+      lowlights.push(
+        `Key critical assumption undergoing testing: "${stmt.slice(0, 85)}..."`,
+      );
+    }
   }
   if (lowlights.length === 0) {
     lowlights.push(`Customer conversion cycle remains longer than benchmark target; testing automated onboarding.`);

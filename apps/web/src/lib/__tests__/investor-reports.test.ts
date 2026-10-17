@@ -143,5 +143,18 @@ describe("Investor Reports Suite Pure Helpers", () => {
       expect(suite.ic_memo).toBeDefined();
       expect(suite.one_pager).toBeDefined();
     });
+
+    test("handles sparse startup data with null/undefined fields without throwing", () => {
+      const sparseStartup: ReportStartup = {
+        id: "sparse-1",
+        name: "Sparse Startup",
+        stage: "",
+        created_at: new Date().toISOString(),
+        evidence: [{ id: "e1", claim: "", grounding_status: "verified" }],
+        assumptions: [{ id: "a1", statement: "", risk_level: "high" }],
+        decisions: [],
+      };
+      expect(() => deriveCompleteInvestorSuite(sparseStartup, null)).not.toThrow();
+    });
   });
 });

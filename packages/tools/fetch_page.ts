@@ -75,11 +75,25 @@ export async function fetchPage(url: string, timeoutMs = 10000): Promise<FetchPa
   if (!["http:", "https:"].includes(parsed.protocol)) {
     return { url, fetched_at, text: "", error: "Only http(s) URLs allowed" };
   }
-  const host = parsed.hostname.toLowerCase();
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (
-    host === "localhost" || host === "127.0.0.1" || host === "::1" ||
-    host === "169.254.169.254" || host.endsWith(".internal") ||
-    host.startsWith("10.") || host.startsWith("192.168.") || /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host === "127.0.0.1" ||
+    host.startsWith("127.") ||
+    host === "0.0.0.0" ||
+    host.startsWith("0.") ||
+    host === "::1" ||
+    host === "::" ||
+    host.startsWith("fe80:") ||
+    host.startsWith("fc00:") ||
+    host.startsWith("fd00:") ||
+    host.startsWith("169.254.") ||
+    host.startsWith("10.") ||
+    host.startsWith("192.168.") ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host)
   ) {
     return { url, fetched_at, text: "", error: "Blocked private/internal host (SSRF guard)" };
   }

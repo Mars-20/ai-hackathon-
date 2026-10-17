@@ -98,7 +98,7 @@ export default function TeamAssistantDashboard() {
       const res = await fetch("/api/assistant/team");
       if (res.ok) {
         const data = await res.json();
-        setMetrics(data.metrics);
+        if (data.metrics) setMetrics(data.metrics);
         setAuditLogs(data.audit_logs || []);
         setTasks(data.tasks || []);
         setTeamMembers(data.team_members || []);

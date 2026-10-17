@@ -19,15 +19,29 @@ export async function GET() {
     const workspaceId = await resolveEffectiveWorkspaceId(supabase, user.id, "");
     const admin = createServiceRoleClient();
 
-    // 1. Fetch Audit Logs for this user/workspace (most recent 50)
+    // Check workspace admin/owner role to mirror RLS audit_log_workspace_read policy
+    let isWorkspaceAdmin = false;
+    if (workspaceId) {
+      const { data: member } = await admin
+        .from("workspace_members")
+        .select("role")
+        .eq("workspace_id", workspaceId)
+        .eq("user_id", user.id)
+        .maybeSingle();
+      if (member && (member.role === "admin" || member.role === "owner")) {
+        isWorkspaceAdmin = true;
+      }
+    }
+
+    // 1. Fetch Audit Logs: workspace-wide only if admin/owner, otherwise restrict to own logs
     let auditQuery = admin
       .from("assistant_audit_log")
       .select("id, user_id, action_type, tool_name, summary, success, error_code, duration_ms, created_at")
       .order("created_at", { ascending: false })
       .limit(50);
 
-    if (workspaceId) {
-      auditQuery = auditQuery.or(`workspace_id.eq.${workspaceId},user_id.eq.${user.id}`);
+    if (workspaceId && isWorkspaceAdmin) {
+      auditQuery = auditQuery.eq("workspace_id", workspaceId);
     } else {
       auditQuery = auditQuery.eq("user_id", user.id);
     }
@@ -67,7 +81,7 @@ export async function GET() {
       last_active_at?: string | null;
     }> = [];
 
-    if (workspaceId) {
+    if (workspaceId && isWorkspaceAdmin) {
       const { data: activityRows } = await admin
         .from("assistant_team_activity")
         .select("*")

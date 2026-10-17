@@ -513,7 +513,7 @@ export async function ReportOnePagerSection({
             <div className="flex items-center gap-2 mb-1">
               <h1 className="text-2xl font-black text-slate-100">{startup.name}</h1>
               <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-brand-500/20 text-brand-300 border border-brand-500/30">
-                {startup.stage.toUpperCase()}
+                {(startup.stage || "ideation").toUpperCase()}
               </span>
             </div>
             <p className="text-xs text-slate-300 max-w-xl">{onePager.headline}</p>

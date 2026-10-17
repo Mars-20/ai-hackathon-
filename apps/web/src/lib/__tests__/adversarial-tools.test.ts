@@ -166,7 +166,23 @@ describe("auditLandingPage (Live Teardown & Conversion Audit)", () => {
     ).rejects.toThrow(/Blocked private\/internal host/);
 
     await expect(
+      auditLandingPage({ url: "http://127.0.0.2:8000/probe" })
+    ).rejects.toThrow(/Blocked private\/internal host/);
+
+    await expect(
+      auditLandingPage({ url: "http://0.0.0.0:9000/probe" })
+    ).rejects.toThrow(/Blocked private\/internal host/);
+
+    await expect(
       auditLandingPage({ url: "http://169.254.169.254/latest/meta-data/" })
+    ).rejects.toThrow(/Blocked private\/internal host/);
+
+    await expect(
+      auditLandingPage({ url: "http://169.254.170.2/v2/metadata" })
+    ).rejects.toThrow(/Blocked private\/internal host/);
+
+    await expect(
+      auditLandingPage({ url: "http://admin.localhost:3000" })
     ).rejects.toThrow(/Blocked private\/internal host/);
   });
 

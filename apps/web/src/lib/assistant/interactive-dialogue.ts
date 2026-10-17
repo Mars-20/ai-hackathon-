@@ -39,13 +39,6 @@ export function detectInputAmbiguities(
   const lower = text.toLowerCase();
 
   // 1. Check for vague ICP
-  const vagueIcpWords = [
-    "everyone", "anyone", "businesses", "companies", "people",
-    "users", "الناس", "الشركات", "العملاء", "المستخدمين",
-  ];
-  const hasVagueIcp = vagueIcpWords.some((w) =>
-    new RegExp(`\\b${w}\\b`, "i").test(text)
-  );
   const mentionsSpecificIcp =
     lower.includes("restaurant") ||
     lower.includes("clinic") ||
