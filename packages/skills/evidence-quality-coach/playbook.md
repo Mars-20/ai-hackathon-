@@ -1,4 +1,4 @@
-﻿---
+---
 name: evidence-quality-coach
 description: >
   Deep guidance on evidence quality, the commitment ladder, anti-hallucination rules, and how to distinguish real validation signals from false positives. Use this skill when analyzing founder-submitted evidence, when the response-analyzer skill needs to classify signals, when the decision-memo skill is computing confidence levels, or when coaching a founder on what counts as real validation. Triggers on: evidence quality, commitment ladder, validation, primary evidence, secondary evidence, false positive, compliment vs commitment, Mom Test, Sean Ellis, RACS score, confidence level.
@@ -156,6 +156,62 @@ Score Interpretation:
 
 ---
 
+## 9. Interactive Socratic Dialogue & Ambiguity Halt Protocol
+
+When the agent receives a prompt, idea, or plan with underspecified requirements, it **MUST NOT guess or hallucinate parameters**. It halts and triggers the Socratic Clarification Protocol:
+
+### Ambiguity Halt Triggers:
+1. **Vague ICP:** e.g. "for companies", "for people", "for users" with no narrow industry, company size, or buyer persona.
+2. **Missing Geography/Regulatory Boundary:** e.g. Unspecified jurisdiction (Saudi PDPL vs Egypt EGP vs US HIPAA).
+3. **Missing Pricing/Monetization Mechanism:** e.g. No stated price point or revenue model.
+4. **Universal Praise Claims:** e.g. "Everyone loves this", "No one has rejected us" (Triggers Mom Test Probe).
+
+### The Mom Test Diagnostic Probes:
+- "How does your target customer solve this exact problem today, and how much time/money does it cost them right now?"
+- "When was the last time they encountered this friction, and what specific action did they take?"
+- "What tools or manual workarounds (Excel, WhatsApp) are they currently paying for?"
+- "Has any prospective client agreed to a pilot, shared proprietary data, or signed an LOI?"
+
+---
+
+## 10. Anti-Drift Context Lock & Zero-Tolerance Hallucination Interception
+
+To guarantee that the agent never drifts off-course or fabricates data:
+
+### Context Anchor Lock:
+Every validation run must bind to a pinned `ContextAnchor`:
+```json
+{
+  "name": "Startup Name",
+  "domain": "Target Industry Vertical",
+  "target_customer": "Narrow ICP with qualification criteria",
+  "geography": "Primary Jurisdiction / Market",
+  "stage": "Validation Stage (Ideation / Discovery / Validation / MVP)"
+}
+```
+**Drift Interception Rules:**
+- **Geographic Drift:** Flagged if analysis jumps to foreign regulatory regimes (e.g., US FDA/HIPAA for a Saudi clinic play).
+- **Stage Drift:** Flagged if late-stage scaling activities (e.g. Series B expansion, ERP migration) are suggested for an early-stage startup.
+- **Vertical Drift:** Flagged if unrelated domain concepts (e.g., crypto tokenomics, heavy machinery) bleed into a SaaS/vertical play.
+
+### Zero-Tolerance Hallucination Gate:
+1. **Numbers Require Evidence:** Every market size figure ($B, $M), growth percentage, competitor price, or customer conversion metric MUST cite a verified source URL or stored primary interview row.
+2. **Ungrounded Claims Become Hypotheses:** Any factual claim lacking proof cannot be asserted as truth. It is automatically converted into an explicit label:  
+   `⚠️ [فرضية تتطلب التحقق التجريبي / Unverified Hypothesis]: [Claim]`
+
+---
+
+## 11. Type 1 vs Type 2 Decision Governance Protocol
+
+The agent classifies all proposed actions into Jeff Bezos' decision framework:
+
+| Decision Type | Definition | Threshold Required | Agent Execution Mode |
+|---------------|------------|-------------------|----------------------|
+| **Type 1 (Irreversible / High-Stakes)** | One-way door: Stopping startup, pivoting core ICP, signing vendor contracts, allocating major capital | High Confidence (RACS ≥ 0.75) + 0 Fatal Flaws | **MUST HALT & Require User Confirmation** |
+| **Type 2 (Reversible / Two-Way Door)** | Two-way door: Running a 5-question survey, testing landing page headline, conducting competitor teardown, drafting copy | Low-to-Medium Confidence (RACS ≥ 0.25) | **Autonomous Execution Permitted** |
+
+---
+
 *This skill maps directly to the response-analyzer and decision-memo skills in the Validation Copilot. Reference spec Section 5.3 (Evidence Model) and Section 12 (Anti-Hallucination) for enforcement details.*
 
 ## Grounding persistence rule
@@ -164,3 +220,4 @@ http(s) URL persist only as `grounding_status='unverified'`, are withheld
 from the decision memo and the verifier support set, and render as
 "Unverified — not evidence". A numeric market claim without a cited URL is
 dropped from grounding, never softened.
+

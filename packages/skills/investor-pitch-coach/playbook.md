@@ -1,4 +1,4 @@
-﻿---
+---
 name: investor-pitch-coach
 description: >
   Comprehensive guidance on investor pitching, pitch deck structure, investment readiness assessment, financial planning for startups, and the 8 signals investors look for. Use this skill when a founder asks about pitching to investors, when reviewing a pitch deck, when assessing investment readiness, or when preparing financial projections. Triggers on: investor pitch, pitch deck, funding, seed round, investment, business plan, financial projections, burn rate, runway, unit economics, CAC, LTV, PMF, go-to-market, competitive advantage, moat, hackathon pitch, demo day.
@@ -277,4 +277,179 @@ For the AI-OS Validation Copilot demo specifically:
 
 ---
 
+## 7. The 3 Global Investor Report Systems (Standards & Architecture)
+
+To meet institutional global venture standards (Y Combinator, Sequoia Capital, Bessemer, Carta, Athar), the system codifies 3 complementary investor report formats:
+
+### System 1: Monthly/Quarterly Investor Update (YC & Carta Standard)
+**Target Audience:** Existing angel investors, board members, prospective follow-on VCs.  
+**Philosophy:** Radical transparency, operational rigor, concise readability (under 3 minutes scan time).
+
+**Core Structure:**
+1. **Executive Summary & TL;DR:** 3 bullet points summarizing the period (North star progress, primary win, primary challenge).
+2. **Vital Signs (Financial Health Dashboard):**
+   - **Cash in Bank:** Actual balance at period close.
+   - **Monthly Net Burn:** (Cash Outflows - Cash Inflows).
+   - **Runway (Months):** `Cash in Bank / Monthly Net Burn`.
+   - **Zero Cash Date (ZCD):** Expected calendar month if no additional capital is raised.
+   - **Status Indicator:** Green (>18 months), Amber (6–18 months), Red (<6 months — trigger fundraising or burn reduction).
+3. **Core Performance Metrics & KPIs:**
+   - **MRR / ARR:** Month-over-month (MoM) growth percentage.
+   - **Net Revenue Retention (NRR):** Expansion vs churn.
+   - **CAC & LTV:** Blended customer acquisition cost vs lifetime value.
+   - **AI Compute / Inference Margin:** (For AI-native startups) token & compute cost per transaction.
+4. **Highlights (Wins):** Key customer logos, closed partnerships, product releases, significant team additions.
+5. **Lowlights & Roadblocks:** Critical bugs, missed targets, churned accounts, operational bottlenecks (builds deep investor trust).
+6. **Product & Engineering Milestones:** What was shipped during the period; what is committed for next period.
+7. **The Asks (Strategic Requests):** High-leverage, concrete requests (e.g., "Warm intro to VP Procurement at X", "Referrals for Senior DevOps Engineer", "Introductions to Series A funds specializing in MENA B2B SaaS").
+
+---
+
+### System 2: Investment Committee (IC) Memo & Due Diligence Dossier (Sequoia Standard)
+**Target Audience:** Investment Committees, lead check writers, institutional venture funds.  
+**Philosophy:** Rigorous evidence-first defense of thesis, bottom-up market sizing, defensible moats, risk mitigation.
+
+**Core Structure (10 Essential Sections):**
+1. **Investment Thesis & Summary:** Concise 1-pager on why this company will generate a 10x-100x return.
+2. **Problem Statement & Customer Pain:** Verified with primary evidence (customer interviews, survey quotes, verified willingness-to-pay).
+3. **Product Teardown & Value Architecture:** Frictionless user journey, proprietary technical edge, demo verification.
+4. **Market Sizing (Bottom-up TAM / SAM / SOM):**
+   - **TAM:** Total customer count x annual contract value (ACV).
+   - **SAM:** Addressable segment matching current ICP and geography.
+   - **SOM:** Realistic share achievable within 18–36 months based on GTM bandwidth.
+5. **Defensibility & Moat:** Network effects, data flywheel, high switching costs, or IP.
+6. **Unit Economics & Financial Projections:**
+   - Gross Margin (>70% standard SaaS, >50% AI with compute costs).
+   - CAC Payback Period (<12 months).
+   - LTV/CAC ratio (>3.0x).
+7. **Competitive Matrix (2x2):** Explicit positioning against direct incumbents, indirect tools, and the #1 competitor: **Status Quo (Excel/WhatsApp/Manual)**.
+8. **8-Signal Investment Readiness Scorecard:** Athar/Sequoia weighted scorecard (Team 30%, Market 25%, Product 20%, Business Model 10%, Brand 5%, Traction 5%, Plan 3%, Persuasion 2%).
+9. **Financing Round & Use of Proceeds:** Target check, valuation cap / instrument (SAFE / Priced Equity), percentage allocation (Talent, GTM, Infrastructure, Reserves).
+10. **Risk & Mitigation Matrix:** Top 4 existential risks (Regulatory/PDPL, Execution, Competitive, Concentration) paired with active mitigations.
+
+---
+
+### System 3: Executive One-Pager / Teaser Sheet (Institutional Standard)
+**Target Audience:** Angel syndicates, busy VC partners, demo day attendees.  
+**Philosophy:** 60-second comprehension. High information density, beautiful print/PDF aesthetics, zero fluff.
+
+**Layout Grid (Single-Page Strict):**
+- **Top Bar:** Startup Logo, Name, One-Liner, Domain, Stage, Location, Date.
+- **Hero Metrics Band (4 Cards):**
+  1. Primary Traction Metric (MRR / Users / LOIs).
+  2. Growth Rate (MoM % or YoY %).
+  3. Market Size (SAM/SOM).
+  4. Investment Target ($ Ask & Instrument).
+- **Core Narrative Grid (3 Columns):**
+  - **The Problem:** 2-3 bullet points with grounded statistics.
+  - **The Solution:** Outcome-focused proposition + primary capability.
+  - **The Unfair Advantage (Moat):** Proprietary tech or structural advantage.
+- **Bottom Bar:** Founding Team Pedigree, Current Round Highlights (Target $ + Use of Funds), QR Code / Direct URL to live verified validation memo.
+
+---
+
+## 8. JSON Schemas for Automated Investor Report Generation
+
+When the agent synthesizes reports from validated workspace data, it adheres to these deterministic schemas:
+
+```json
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "InvestorReportSuite",
+  "type": "object",
+  "properties": {
+    "update": {
+      "type": "object",
+      "required": ["period", "vital_signs", "highlights", "lowlights", "asks"],
+      "properties": {
+        "period": { "type": "string" },
+        "vital_signs": {
+          "type": "object",
+          "properties": {
+            "cash_in_bank": { "type": "number" },
+            "monthly_burn": { "type": "number" },
+            "runway_months": { "type": "number" },
+            "zero_cash_date": { "type": "string" },
+            "mrr": { "type": "number" },
+            "mom_growth_pct": { "type": "number" }
+          }
+        },
+        "highlights": { "type": "array", "items": { "type": "string" } },
+        "lowlights": { "type": "array", "items": { "type": "string" } },
+        "roadmap_updates": { "type": "array", "items": { "type": "string" } },
+        "asks": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "ic_memo": {
+      "type": "object",
+      "required": ["thesis", "problem_statement", "market_sizing", "unit_economics", "risks_mitigations", "financing_ask"],
+      "properties": {
+        "thesis": { "type": "string" },
+        "problem_statement": { "type": "string" },
+        "market_sizing": {
+          "type": "object",
+          "properties": {
+            "tam": { "type": "string" },
+            "sam": { "type": "string" },
+            "som": { "type": "string" },
+            "methodology": { "type": "string" }
+          }
+        },
+        "unit_economics": {
+          "type": "object",
+          "properties": {
+            "cac": { "type": "number" },
+            "ltv": { "type": "number" },
+            "gross_margin_pct": { "type": "number" },
+            "payback_months": { "type": "number" }
+          }
+        },
+        "moat": { "type": "string" },
+        "risks_mitigations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "risk": { "type": "string" },
+              "mitigation": { "type": "string" }
+            }
+          }
+        },
+        "financing_ask": {
+          "type": "object",
+          "properties": {
+            "target_amount": { "type": "number" },
+            "currency": { "type": "string" },
+            "instrument": { "type": "string" },
+            "use_of_proceeds": {
+              "type": "array",
+              "items": { "type": "object", "properties": { "category": { "type": "string" }, "pct": { "type": "number" } } }
+            }
+          }
+        }
+      }
+    },
+    "one_pager": {
+      "type": "object",
+      "required": ["headline", "metrics_band", "problem", "solution", "moat", "ask"],
+      "properties": {
+        "headline": { "type": "string" },
+        "metrics_band": {
+          "type": "array",
+          "items": { "type": "object", "properties": { "label": { "type": "string" }, "value": { "type": "string" }, "subtext": { "type": "string" } } }
+        },
+        "problem": { "type": "string" },
+        "solution": { "type": "string" },
+        "moat": { "type": "string" },
+        "team_highlights": { "type": "array", "items": { "type": "string" } },
+        "ask": { "type": "string" }
+      }
+    }
+  }
+}
+```
+
+---
+
 *This skill maps to the startup-intake, assumption-mapping, and decision-memo skills in the Validation Copilot. Reference spec Section 3 (Golden Demo Path), Section 17 (Demo Script), and Section 19 (Definition of Done) for pitch preparation details.*
+

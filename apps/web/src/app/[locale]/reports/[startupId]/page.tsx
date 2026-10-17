@@ -15,6 +15,7 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { withLocale, type AppLocale } from "@/lib/i18n-path";
 import { workspaceIdSchema } from "@/lib/validation";
 import {
+  deriveCompleteInvestorSuite,
   shapeReportSections,
   type ReportStartup,
 } from "@/lib/reports";
@@ -27,6 +28,12 @@ import {
   ReportScorecardSection,
   ReportShell,
 } from "../ReportSections";
+import {
+  ReportInvestorUpdateSection,
+  ReportIcMemoSection,
+  ReportOnePagerSection,
+} from "../InvestorReportSections";
+import { ReportViewTabs } from "../ReportViewTabs";
 import { ShareMemoButton } from "../ShareMemoButton";
 
 // Detail child selects mirror history detail mode exactly (history/route.ts
@@ -146,6 +153,7 @@ export default async function FounderReportPage({
   });
   const latestDecision = shaped.latestDecision;
   const scoredDecision = shaped.scoredDecision;
+  const suite = deriveCompleteInvestorSuite(detail, latestDecision);
 
   const backHref = withLocale(`/validate?startup_id=${detail.id}`, appLocale);
   const generatedAt = new Date().toISOString();
@@ -167,13 +175,34 @@ export default async function FounderReportPage({
     >
       <style>{PRINT_CSS}</style>
       <ReportHeaderSection startup={detail} locale={appLocale} />
-      <ReportMemoSection decision={latestDecision} validateHref={backHref} />
-      <ReportAssumptionsEvidenceSection
-        assumptions={detail.assumptions ?? []}
-        evidence={detail.evidence ?? []}
+
+      <ReportViewTabs
+        consolidatedSlot={
+          <>
+            <ReportMemoSection decision={latestDecision} validateHref={backHref} />
+            <ReportAssumptionsEvidenceSection
+              assumptions={detail.assumptions ?? []}
+              evidence={detail.evidence ?? []}
+            />
+            <ReportExperimentsSection experiments={detail.experiments ?? []} />
+            <ReportScorecardSection scored={scoredDecision} locale={appLocale} />
+          </>
+        }
+        updateSlot={
+          <ReportInvestorUpdateSection update={suite.update} locale={appLocale} />
+        }
+        icMemoSlot={
+          <ReportIcMemoSection memo={suite.ic_memo} locale={appLocale} />
+        }
+        onePagerSlot={
+          <ReportOnePagerSection
+            onePager={suite.one_pager}
+            startup={detail}
+            locale={appLocale}
+          />
+        }
       />
-      <ReportExperimentsSection experiments={detail.experiments ?? []} />
-      <ReportScorecardSection scored={scoredDecision} locale={appLocale} />
+
       <ReportFooterSection
         grounding={shaped.grounding}
         generatedAt={generatedAt}

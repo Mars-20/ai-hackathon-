@@ -239,6 +239,89 @@ export interface InvestorScorecard {
   top_gaps: string[];
 }
 
+// ── Global Investor Report Systems (YC / Sequoia / One-Pager Suite) ─────────
+export interface InvestorVitalSigns {
+  cash_in_bank?: number;
+  monthly_burn?: number;
+  runway_months?: number;
+  zero_cash_date?: string;
+  mrr?: number;
+  arr?: number;
+  mom_growth_pct?: number;
+  nrr_pct?: number;
+}
+
+export interface InvestorUpdateReport {
+  period: string;
+  vital_signs: InvestorVitalSigns;
+  highlights: string[];
+  lowlights: string[];
+  roadmap_updates: string[];
+  asks: string[];
+}
+
+export interface InvestorUnitEconomics {
+  cac?: number;
+  ltv?: number;
+  gross_margin_pct?: number;
+  payback_months?: number;
+  magic_number?: number;
+}
+
+export interface InvestorFinancingAsk {
+  target_amount?: number;
+  currency?: string;
+  instrument?: string;
+  valuation_cap?: number;
+  use_of_proceeds?: { category: string; pct: number }[];
+}
+
+export interface InvestorRiskMitigation {
+  risk: string;
+  mitigation: string;
+}
+
+export interface InvestorIcMemoReport {
+  thesis: string;
+  problem_statement: string;
+  customer_evidence_quotes: string[];
+  market_sizing: {
+    tam: string;
+    sam: string;
+    som: string;
+    methodology?: string;
+  };
+  unit_economics: InvestorUnitEconomics;
+  moat: string;
+  risks_mitigations: InvestorRiskMitigation[];
+  financing_ask: InvestorFinancingAsk;
+}
+
+export interface InvestorOnePagerMetric {
+  label: string;
+  value: string;
+  subtext?: string;
+  trend?: "up" | "down" | "neutral";
+}
+
+export interface InvestorOnePagerReport {
+  headline: string;
+  metrics_band: InvestorOnePagerMetric[];
+  problem: string;
+  solution: string;
+  moat: string;
+  target_market: string;
+  team_highlights: string[];
+  ask_summary: string;
+}
+
+export interface CompleteInvestorSuite {
+  update: InvestorUpdateReport;
+  ic_memo: InvestorIcMemoReport;
+  one_pager: InvestorOnePagerReport;
+}
+
+
 // ── Trace Event ───────────────────────────────────────────────────────────────
 export type TraceActor = "router" | "planner" | "executor" | "verifier" | "companion" | `skill:${string}` | "tool";
 export type TraceEventType = "tool_call" | "tool_result" | "verification" | "decision" | "error" | "skill_start" | "skill_end" | "companion_inject" | "companion_infer" | "companion_decide" | "guard_decision" | "guard_blocked";

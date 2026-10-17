@@ -1182,6 +1182,76 @@
     "links": {
       "openReport": "Founder report",
       "openReportTitle": "Open founder report"
+    },
+    "suite": {
+      "tabs": {
+        "consolidated": "Consolidated Memo",
+        "update": "YC Investor Update",
+        "icMemo": "Sequoia IC Memo",
+        "onePager": "Executive One-Pager"
+      },
+      "update": {
+        "title": "Monthly / Quarterly Investor Update",
+        "subtitle": "Radical transparency & operational metrics for angels & board members",
+        "vitalSigns": "Vital Signs & Cash Health",
+        "cashInBank": "Cash in Bank",
+        "monthlyBurn": "Net Monthly Burn",
+        "runway": "Runway",
+        "months": "months",
+        "zeroCashDate": "Zero Cash Date",
+        "mrr": "MRR",
+        "momGrowth": "MoM Growth",
+        "nrr": "Net Retention (NRR)",
+        "healthyRunway": "Healthy Runway (>18m)",
+        "moderateRunway": "Moderate Runway (6-18m)",
+        "urgentRunway": "Fundraising Alert (<6m)",
+        "highlights": "Highlights & Key Wins",
+        "lowlights": "Lowlights & Execution Bottlenecks",
+        "roadmap": "Product & Engineering Milestones",
+        "asks": "The Asks (How Investors Can Help)",
+        "emptyHighlights": "No highlights recorded for this period.",
+        "emptyLowlights": "No lowlights recorded for this period.",
+        "emptyRoadmap": "No roadmap items recorded.",
+        "emptyAsks": "No current asks."
+      },
+      "icMemo": {
+        "title": "Investment Committee (IC) Due Diligence Memo",
+        "subtitle": "Institutional thesis, bottom-up market sizing & risk mitigation matrix",
+        "thesis": "Investment Thesis",
+        "problem": "Problem & Validated Customer Pain",
+        "customerEvidence": "Primary Customer Evidence & Quotes",
+        "marketSizing": "Bottom-up Market Sizing",
+        "tam": "TAM",
+        "sam": "SAM",
+        "som": "SOM",
+        "methodology": "Sizing Methodology",
+        "unitEconomics": "Unit Economics & Financial Projections",
+        "cac": "Target CAC",
+        "ltv": "Target LTV",
+        "grossMargin": "Gross Margin",
+        "payback": "Payback Period",
+        "magicNumber": "Magic Number",
+        "moat": "Defensibility & Structural Moat",
+        "risks": "Existential Risks & Active Mitigations",
+        "risk": "Risk Factor",
+        "mitigation": "Mitigation Strategy",
+        "financing": "Financing Round & Capital Allocation",
+        "targetAmount": "Target Check",
+        "instrument": "Instrument",
+        "valuationCap": "Valuation Cap",
+        "useOfProceeds": "Use of Proceeds"
+      },
+      "onePager": {
+        "title": "Executive One-Pager",
+        "subtitle": "High-impact 60-second institutional brief & fact sheet",
+        "problem": "The Problem",
+        "solution": "The Solution",
+        "moat": "Unfair Advantage",
+        "market": "Target Market & Segment",
+        "team": "Team Pedigree",
+        "round": "Financing Round Summary",
+        "verifiedBadge": "Empirically Verified by AI-OS Copilot"
+      }
     }
   },
   "survey": {
