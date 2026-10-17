@@ -42,6 +42,7 @@ import { createSseParser } from "@/lib/sse-client";
 import { redactTracePayload } from "@/lib/skills-helpers";
 import { isGroundedSourceType } from "@/lib/research-label";
 import { computePhaseStatuses, type PhaseStatus, type PipelinePhase } from "@/lib/validate-phases";
+import { mergeSkips } from "@/lib/validate-skips";
 import { StageProgressSection } from "@/components/StageProgressSection";
 import { ProductLinkChip } from "@/components/ProductLinkChip";
 import { ShareMemoButton } from "../reports/ShareMemoButton";
@@ -1088,6 +1089,7 @@ function ValidateDashboard() {
     setCompetitors([]);
     setScorecard(null);
     setTrace([]);
+    setSkippedPhases([]);
     setPhase("intake");
     setStats({});
 
@@ -1194,6 +1196,9 @@ function ValidateDashboard() {
               case "phase":
                 if (data.phase) setPhase(data.phase);
                 if (data.trace) setTrace([...data.trace]);
+                break;
+              case "phase_skipped":
+                setSkippedPhases((prev) => mergeSkips(prev, data.phase as SessionPhase));
                 break;
               case "startup":
                 setStartup(data.startup ?? null);
