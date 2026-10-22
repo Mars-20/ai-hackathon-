@@ -1,0 +1,17 @@
+{
+  "id": "customer-communication",
+  "name": "Customer Communication",
+  "version": "1.0.0",
+  "apiVersion": "2.3",
+  "description": "Founder-voice customer reply drafting grounded in approved facts, with a style match score and an L3 approval gate",
+  "capabilities": [
+    "reply_drafting",
+    "style_matching",
+    "fact_grounding",
+    "approval_workflow"
+  ],
+  "requiredTools": ["save_artifact"],
+  "autonomyLevel": "L1",
+  "locale": ["ar", "en"],
+  "author": "Validation Copilot Core Team"
+}

@@ -1,0 +1,17 @@
+{
+  "id": "brand-identity",
+  "name": "Brand & Identity",
+  "version": "1.0.0",
+  "apiVersion": "2.3",
+  "description": "Systematic brand identity guidance grounded in evidenced competitive research",
+  "capabilities": [
+    "brand_naming",
+    "positioning_strategy",
+    "competitor_differentiation",
+    "trademark_conflict_review"
+  ],
+  "requiredTools": ["grounded_search", "save_artifact"],
+  "autonomyLevel": "L1",
+  "locale": ["ar", "en"],
+  "author": "Validation Copilot Core Team"
+}

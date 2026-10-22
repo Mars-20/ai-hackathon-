@@ -1,0 +1,50 @@
+{
+  "packId": "business-health",
+  "version": "1.0.0",
+  "apiVersion": "2.3",
+  "description": "Self-verification criteria for the Business Health Pack. A proposed playbook update that conflicts with any criterion here MUST be rejected and escalated for manual review.",
+  "criteria": [
+    {
+      "id": "AC-BH-01",
+      "requirement": "8.1",
+      "statement": "Only connected data (sales, engagement, churn rates) is analysed. No estimated or inferred number is produced.",
+      "check": "no-unsourced-number assertion",
+      "critical": true
+    },
+    {
+      "id": "AC-BH-02",
+      "requirement": "8.2",
+      "statement": "The 'what needs attention' list is ordered by potential impact and each item names the metric that triggered it and the threshold it crossed.",
+      "check": "attention-item-schema assertion",
+      "critical": true
+    },
+    {
+      "id": "AC-BH-03",
+      "requirement": "8.3",
+      "statement": "A periodic health report is produced (weekly by default) with a configurable cadence from daily to monthly.",
+      "check": "report-cadence assertion",
+      "critical": true
+    },
+    {
+      "id": "AC-BH-04",
+      "requirement": "8.4",
+      "statement": "Every commercial risk names a numeric metric and the defined threshold crossed. Vague warnings such as 'growth looks slow' are rejected.",
+      "check": "vague-warning-rejection assertion",
+      "critical": true
+    },
+    {
+      "id": "AC-BH-05",
+      "requirement": "8.5",
+      "statement": "Every flagged risk is paired with the cheapest next experiment that could test it, delegating to the Validation Copilot Pack.",
+      "check": "experiment-pairing assertion",
+      "critical": true
+    },
+    {
+      "id": "AC-BH-06",
+      "requirement": "8.1",
+      "statement": "All rates and rankings are computed by the stats tool, never estimated in prose.",
+      "check": "deterministic-math assertion",
+      "critical": true
+    }
+  ]
+}

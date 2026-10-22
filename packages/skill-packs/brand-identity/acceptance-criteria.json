@@ -1,0 +1,43 @@
+{
+  "packId": "brand-identity",
+  "version": "1.0.0",
+  "apiVersion": "2.3",
+  "description": "Self-verification criteria for the Brand & Identity Pack. A proposed playbook update that conflicts with any criterion here MUST be rejected and escalated for manual review.",
+  "criteria": [
+    {
+      "id": "AC-BI-01",
+      "requirement": "9.1",
+      "statement": "Every naming or positioning recommendation is presented as at least three distinct options, each with its own rationale. A single 'the answer' option is not an admissible output.",
+      "check": "three-distinct-options assertion",
+      "critical": true
+    },
+    {
+      "id": "AC-BI-02",
+      "requirement": "9.2",
+      "statement": "Every differentiation-from-competitors claim is backed by competitive research grounded through grounded_search, with the URL cited.",
+      "check": "grounded-differentiation assertion",
+      "critical": true
+    },
+    {
+      "id": "AC-BI-03",
+      "requirement": "9.3",
+      "statement": "The pack never emits a final logo, an exclusive/closed legal name, or a closed decision. The output is always options for the founder to choose.",
+      "check": "no-closed-decision assertion",
+      "critical": true
+    },
+    {
+      "id": "AC-BI-04",
+      "requirement": "9.4",
+      "statement": "A potential conflict with a registered trademark is flagged with the likelihood and the nature of the possible conflict, and the output states that legal verification is outside the platform's scope.",
+      "check": "trademark-disclaimer assertion",
+      "critical": true
+    },
+    {
+      "id": "AC-BI-05",
+      "requirement": "9.2",
+      "statement": "Differentiation claims with no grounded source are labelled 'insufficient evidence' rather than asserted.",
+      "check": "insufficient-evidence-label assertion",
+      "critical": true
+    }
+  ]
+}

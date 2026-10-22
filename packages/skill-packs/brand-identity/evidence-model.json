@@ -1,0 +1,43 @@
+{
+  "packId": "brand-identity",
+  "version": "1.0.0",
+  "apiVersion": "2.3",
+  "description": "Evidence taxonomy for the Brand & Identity Pack. Differentiation claims require a grounded competitive source; trademark statements are advisory only.",
+  "evidenceTypes": [
+    {
+      "id": "competitive_source",
+      "label": "Competitive source",
+      "description": "A URL returned by grounded_search in this run that evidences a competitor's positioning, pricing or naming. Required for every differentiation claim.",
+      "requiresSourceUrl": true,
+      "requiresFounderAttribution": false
+    },
+    {
+      "id": "founder_input",
+      "label": "Founder input",
+      "description": "The founder's own positioning, audience and constraint statements. Used as the raw material the options are derived from.",
+      "requiresSourceUrl": false,
+      "requiresFounderAttribution": true
+    },
+    {
+      "id": "trademark_signal",
+      "label": "Trademark signal",
+      "description": "A potential conflict surfaced by grounded_search. Advisory only — legal verification is explicitly out of the platform's scope.",
+      "requiresSourceUrl": true,
+      "requiresFounderAttribution": false
+    },
+    {
+      "id": "insufficient",
+      "label": "Insufficient evidence",
+      "description": "The mandatory label for any differentiation claim that no grounded source supports.",
+      "requiresSourceUrl": false,
+      "requiresFounderAttribution": false
+    }
+  ],
+  "requiredFields": ["option_id", "rationale", "evidence_ids"],
+  "rules": [
+    "Every differentiation claim MUST cite a URL returned by grounded_search in the same run, or be labelled 'insufficient evidence'.",
+    "Every recommendation MUST be one of at least three distinct options, each with its own rationale. A single 'the answer' option is not an admissible output.",
+    "The pack never emits a final logo, a final legal name, or a closed decision. The output is always options for the founder to choose.",
+    "Any trademark statement MUST describe the possible conflict and state that legal verification is outside the platform's scope."
+  ]
+}

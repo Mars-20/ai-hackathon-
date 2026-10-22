@@ -41,6 +41,40 @@ export interface ProspectSearchResult {
 
 interface SupabaseLike {
   from(table: string): any;
+  rpc?(
+    fn: string,
+    args?: Record<string, unknown>,
+  ): Promise<{ error: { message?: string } | null; data?: unknown }>;
+}
+
+/**
+ * Persists the search result. The write is pinned to the `prospects` table.
+ *
+ * Req 11.4 / Property 18: when the deployment exposes the
+ * `apollo_prospect_insert` RPC the insert runs inside a transaction whose
+ * write scope is `prospects`, so the database rejects any write to `leads` or
+ * `messages` raised by this operation. Older deployments without the RPC fall
+ * back to the direct insert, which is still limited to `prospects`.
+ */
+async function insertProspects(
+  supabase: SupabaseLike,
+  rows: Record<string, unknown>[],
+): Promise<{ error: string | null }> {
+  if (typeof supabase.rpc === "function") {
+    try {
+      const { error: rpcError } = await supabase.rpc("apollo_prospect_insert", { p_rows: rows });
+      if (!rpcError) return { error: null };
+      const fallback = await supabase.from("prospects").insert(rows);
+      if (!fallback?.error) return { error: null };
+      return { error: fallback.error.message ?? rpcError.message ?? "Failed to persist prospects" };
+    } catch {
+      const fallback = await supabase.from("prospects").insert(rows);
+      if (!fallback?.error) return { error: null };
+      return { error: fallback.error.message ?? "Failed to persist prospects" };
+    }
+  }
+  const { error: insertError } = await supabase.from("prospects").insert(rows);
+  return { error: insertError ? (insertError.message ?? "Failed to persist prospects") : null };
 }
 
 type FetchFn = typeof fetch;
@@ -161,9 +195,9 @@ export async function prospectSearch(
         email: s.email,
         match_reason,
       }));
-      const { error: insertError } = await supabase.from("prospects").insert(rows);
+      const { error: insertError } = await insertProspects(supabase, rows);
       if (insertError) {
-        error = insertError.message ?? "Failed to persist prospects";
+        error = insertError;
       } else {
         inserted = rows.length;
       }

@@ -1,0 +1,21 @@
+{
+  "id": "validation-copilot",
+  "name": "Validation Copilot",
+  "version": "1.0.0",
+  "apiVersion": "2.3",
+  "description": "AI co-founder for startup idea validation",
+  "capabilities": [
+    "startup_validation",
+    "assumption_mapping",
+    "market_research",
+    "icp_targeting",
+    "experiment_design",
+    "survey_design",
+    "response_analysis",
+    "decision_memo"
+  ],
+  "requiredTools": ["grounded_search", "stats", "save_artifact"],
+  "autonomyLevel": "L2",
+  "locale": ["ar", "en"],
+  "author": "Validation Copilot Core Team"
+}

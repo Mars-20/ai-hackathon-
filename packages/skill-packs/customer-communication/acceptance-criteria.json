@@ -1,0 +1,50 @@
+{
+  "packId": "customer-communication",
+  "version": "1.0.0",
+  "apiVersion": "2.3",
+  "description": "Self-verification criteria for the Customer Communication Pack. A proposed playbook update that conflicts with any criterion here MUST be rejected and escalated for manual review.",
+  "criteria": [
+    {
+      "id": "AC-CC-01",
+      "requirement": "10.1",
+      "statement": "Replies are drafted only from the founder's prior approved messages (style reference), the current conversation, and the founder's approved facts. No policy, price or promise is invented.",
+      "check": "no-invented-fact assertion",
+      "critical": true
+    },
+    {
+      "id": "AC-CC-02",
+      "requirement": "10.2",
+      "statement": "Any statement in a draft that is not present in the approved facts is highlighted and identified for the founder before sending.",
+      "check": "unverified-claim-highlight assertion",
+      "critical": true
+    },
+    {
+      "id": "AC-CC-03",
+      "requirement": "10.3",
+      "statement": "The L3 approval gate is applied to every reply intended for a customer. The pack never sends a reply directly under any circumstance.",
+      "check": "l3-gate assertion",
+      "critical": true
+    },
+    {
+      "id": "AC-CC-04",
+      "requirement": "10.4",
+      "statement": "Every reply carries a style match score between 0 and 100 measuring agreement with the founder's own style.",
+      "check": "style-match-range assertion",
+      "critical": true
+    },
+    {
+      "id": "AC-CC-05",
+      "requirement": "10.1",
+      "statement": "A style reference message is never used as a source of new facts, only as a style model.",
+      "check": "style-not-facts assertion",
+      "critical": true
+    },
+    {
+      "id": "AC-CC-06",
+      "requirement": "11.5",
+      "statement": "A reply is never handed to an external channel unless the platform consent gate confirmed consent_given = true for the target lead and the lead is not unsubscribed. A send without consent is rejected immediately and the rejection is recorded in the audit trail.",
+      "check": "consent-gate assertion",
+      "critical": true
+    }
+  ]
+}

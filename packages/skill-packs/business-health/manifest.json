@@ -1,0 +1,18 @@
+{
+  "id": "business-health",
+  "name": "Business Health",
+  "version": "1.0.0",
+  "apiVersion": "2.3",
+  "description": "Periodic business health check-in that surfaces what needs attention, grounded in connected metrics only",
+  "capabilities": [
+    "business_health_analysis",
+    "attention_ranking",
+    "metric_thresholds",
+    "health_report",
+    "experiment_recommendation"
+  ],
+  "requiredTools": ["stats", "save_artifact"],
+  "autonomyLevel": "L2",
+  "locale": ["ar", "en"],
+  "author": "Validation Copilot Core Team"
+}

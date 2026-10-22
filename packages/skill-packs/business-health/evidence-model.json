@@ -1,0 +1,43 @@
+{
+  "packId": "business-health",
+  "version": "1.0.0",
+  "apiVersion": "2.3",
+  "description": "Evidence taxonomy for the Business Health Pack. Only data actually connected to the workspace is admissible; nothing may be estimated or inferred.",
+  "evidenceTypes": [
+    {
+      "id": "connected_metric",
+      "label": "Connected metric",
+      "description": "A numeric value read from a connected data source (sales, engagement, churn) in this run. Carries the metric id, the window it covers and the value.",
+      "requiresSourceUrl": false,
+      "requiresFounderAttribution": false
+    },
+    {
+      "id": "threshold",
+      "label": "Threshold",
+      "description": "The defined limit a connected metric crossed. Every alert MUST carry the metric that fired and the threshold value it exceeded.",
+      "requiresSourceUrl": false,
+      "requiresFounderAttribution": false
+    },
+    {
+      "id": "computed",
+      "label": "Computed evidence",
+      "description": "Rates, deltas and rankings produced by the stats tool from connected metrics. Never estimated in prose.",
+      "requiresSourceUrl": false,
+      "requiresFounderAttribution": false
+    },
+    {
+      "id": "insufficient",
+      "label": "Insufficient evidence",
+      "description": "The mandatory label for any judgement that no connected metric supports. A vague warning such as 'growth looks slow' is NOT admissible.",
+      "requiresSourceUrl": false,
+      "requiresFounderAttribution": false
+    }
+  ],
+  "requiredFields": ["metric_id", "value", "window", "source"],
+  "rules": [
+    "No estimated, inferred or extrapolated number may appear in the output. If the metric is not connected, the finding is 'insufficient evidence'.",
+    "Every attention item MUST name the metric that triggered it and the threshold that was crossed.",
+    "Attention items MUST be ordered by potential impact, and the ordering MUST be computed by the stats tool.",
+    "Every flagged risk MUST be paired with the cheapest next experiment that could test it."
+  ]
+}

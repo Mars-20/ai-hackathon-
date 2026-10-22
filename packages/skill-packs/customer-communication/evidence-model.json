@@ -1,0 +1,43 @@
+{
+  "packId": "customer-communication",
+  "version": "1.0.0",
+  "apiVersion": "2.3",
+  "description": "Evidence taxonomy for the Customer Communication Pack. A reply may only rest on the founder's approved facts, the current conversation, and the founder's prior approved messages as a style reference.",
+  "evidenceTypes": [
+    {
+      "id": "approved_fact",
+      "label": "Approved fact",
+      "description": "A policy, price, promise or commitment the founder has explicitly approved. The only admissible source for factual content in a reply.",
+      "requiresSourceUrl": false,
+      "requiresFounderAttribution": true
+    },
+    {
+      "id": "conversation",
+      "label": "Current conversation",
+      "description": "The message being replied to and the surrounding thread.",
+      "requiresSourceUrl": false,
+      "requiresFounderAttribution": false
+    },
+    {
+      "id": "style_reference",
+      "label": "Style reference",
+      "description": "A prior message the founder approved and sent. Used to match tone and structure — never as a source of new facts.",
+      "requiresSourceUrl": false,
+      "requiresFounderAttribution": true
+    },
+    {
+      "id": "unverified_claim",
+      "label": "Unverified claim",
+      "description": "Any statement in a draft that is not traceable to an approved fact. It MUST be highlighted for the founder before the draft can be sent.",
+      "requiresSourceUrl": false,
+      "requiresFounderAttribution": false
+    }
+  ],
+  "requiredFields": ["fact_id", "statement", "approved_by"],
+  "rules": [
+    "The pack never invents a policy, a price, a date, or a promise. Anything not in the approved facts is flagged as an unverified claim.",
+    "Every unverified claim MUST be highlighted and identified before the reply is handed to the approval gate.",
+    "The pack never sends. Any reply intended for a customer passes the L3 approval gate first.",
+    "Every reply MUST carry a style match score between 0 and 100."
+  ]
+}

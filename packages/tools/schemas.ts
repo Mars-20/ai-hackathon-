@@ -275,6 +275,7 @@ export interface StartupDetail {
   id: string;
   name: string;
   domain: string | null;
+  one_liner?: string | null;
   stage: string;
   created_at: string;
   decisions?: DecisionRow[] | null;
