@@ -24,7 +24,7 @@ import type { NextRequest } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { workspaceIdSchema } from "@/lib/validation";
 import { toCsvLine } from "@/lib/csv";
-import { resolveLocale, buildRows, FILENAME_PREFIX } from "@/lib/reports-csv";
+import { resolveLocale, buildRows, buildTabularCsv, generateReportHtml, FILENAME_PREFIX } from "@/lib/reports-csv";
 import type { StartupDetail } from "@/lib/reports-csv";
 
 // Detail child selects mirror history detail mode exactly, plus the persisted
@@ -56,7 +56,8 @@ export async function GET(
     return NextResponse.json({ error: "Invalid startupId" }, { status: 400 });
   }
   const { searchParams } = new URL(request.url);
-  if (searchParams.get("format") !== "csv") {
+  const format = searchParams.get("format");
+  if (format !== "csv" && format !== "pdf" && format !== "html") {
     return NextResponse.json({ error: "Invalid format" }, { status: 400 });
   }
 
@@ -72,9 +73,7 @@ export async function GET(
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  // Workspace-scoped detail read — same three-generation ladder as history
-  // detail mode; requires `decisions.scorecard` (apply
-  // `20261010_decisions_scorecard.sql` before deploy).
+  // Workspace-scoped detail read — 4-generation ladder with resilient fallback.
   let startup: unknown = null;
   let detailError: unknown = null;
   {
@@ -111,6 +110,45 @@ export async function GET(
     detailError = legacy.error;
   }
   if (detailError) {
+    // Attempt 4: Independent table queries fallback (resilient to PostgREST relationship schema cache drift)
+    const { data: baseStartup, error: baseErr } = await supabase
+      .from("startups")
+      .select("id, name, one_liner, domain, target_customer, stage, business_model, created_at, updated_at, workspace_id, owner_id")
+      .eq("id", startupId)
+      .in("workspace_id", workspaceIds)
+      .maybeSingle();
+
+    if (!baseErr && baseStartup) {
+      const [decisionsRes, assumptionsRes, evidenceRes, experimentsRes] = await Promise.all([
+        supabase.from("decisions").select("id, verdict, confidence, rationale, next_experiment, sample_size, created_at, scorecard").eq("startup_id", startupId).order("created_at", { ascending: false }),
+        supabase.from("assumptions").select("id, statement, category, risk_level, status, reasoning, created_at").eq("startup_id", startupId),
+        supabase.from("evidence").select("id, assumption_id, evidence_type, source_type, source_url, claim, strength, sample_size, collected_at, grounding_status, quarantined_at").eq("startup_id", startupId),
+        supabase.from("experiments").select("id, type, status, design, created_at").eq("startup_id", startupId),
+      ]);
+      // A child query that failed must not be turned into an empty section: a
+      // silently incomplete report is worse than an explicit error.
+      const childError =
+        decisionsRes.error ??
+        assumptionsRes.error ??
+        evidenceRes.error ??
+        experimentsRes.error ??
+        null;
+      if (childError) {
+        detailError = childError;
+      } else {
+        startup = {
+          ...baseStartup,
+          decisions: decisionsRes.data ?? [],
+          assumptions: assumptionsRes.data ?? [],
+          evidence: evidenceRes.data ?? [],
+          experiments: experimentsRes.data ?? [],
+        };
+        detailError = null;
+      }
+    }
+  }
+
+  if (detailError) {
     console.error("[Reports Export API] Detail error:", detailError);
     return NextResponse.json({ error: "Failed to fetch startup" }, { status: 500 });
   }
@@ -119,6 +157,33 @@ export async function GET(
   }
 
   const locale = resolveLocale(request);
+
+  // PDF or Standalone Printable HTML export
+  if (format === "pdf" || format === "html") {
+    const html = generateReportHtml(startup as StartupDetail, locale);
+    return new NextResponse(html, {
+      status: 200,
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store, max-age=0",
+      },
+    });
+  }
+
+  // Tabular Excel CSV export mode
+  const layout = searchParams.get("layout");
+  if (layout === "tabular" || layout === "table") {
+    const body = buildTabularCsv(startup as StartupDetail, locale);
+    return new NextResponse(body, {
+      status: 200,
+      headers: {
+        "content-type": "text/csv; charset=utf-8",
+        "content-disposition": `attachment; filename=${FILENAME_PREFIX}${startupId.slice(0, 8)}-tabular.csv`,
+      },
+    });
+  }
+
+  // Canonical EAV CSV export (exact spec & test parity)
   const lines = ["section,item,field,value", ...buildRows(startup as StartupDetail, locale).map((r) => toCsvLine(r))];
   const body = "\uFEFF" + lines.join("\n") + "\n";
 

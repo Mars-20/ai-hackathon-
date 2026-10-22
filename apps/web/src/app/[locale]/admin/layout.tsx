@@ -19,7 +19,15 @@ import { withLocale, type AppLocale } from "@/lib/i18n-path";
 
 interface NavItem {
   href: string;
-  labelKey: "overview" | "users" | "workspaces" | "content" | "analytics" | "ops" | "requests";
+  labelKey:
+    | "overview"
+    | "users"
+    | "workspaces"
+    | "content"
+    | "analytics"
+    | "improvement"
+    | "ops"
+    | "requests";
   platformOnly: boolean;
 }
 
@@ -29,6 +37,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/admin/workspaces", labelKey: "workspaces", platformOnly: false },
   { href: "/admin/content", labelKey: "content", platformOnly: false },
   { href: "/admin/analytics", labelKey: "analytics", platformOnly: false },
+  { href: "/admin/improvement", labelKey: "improvement", platformOnly: false },
   { href: "/admin/ops", labelKey: "ops", platformOnly: true },
   { href: "/admin/requests", labelKey: "requests", platformOnly: true },
 ];

@@ -34,6 +34,7 @@ import {
   ReportOnePagerSection,
 } from "../InvestorReportSections";
 import { ReportViewTabs } from "../ReportViewTabs";
+import { ReportExportActions } from "../ReportExportActions";
 import { ShareMemoButton } from "../ShareMemoButton";
 
 // Detail child selects mirror history detail mode exactly (history/route.ts
@@ -67,6 +68,8 @@ const PRINT_CSS = `
   .founder-report .text-slate-600 { color: #475569 !important; }
   .founder-report .report-section { break-inside: avoid-page; }
   .founder-report a[href^="http"]::after { content: " (" attr(href) ")"; font-size: 0.75em; word-break: break-all; }
+  body.print-all-tabs .founder-report .report-tab-panel { display: block !important; }
+  body.print-all-tabs .founder-report .report-tab-heading { display: inline-flex !important; }
 }
 `;
 
@@ -170,6 +173,17 @@ export default async function FounderReportPage({
           startupId={detail.id}
           initialPublicId={initialPublicId}
           initialIsPublic={initialIsPublic}
+        />
+      }
+      exportActionsSlot={
+        <ReportExportActions
+          startupId={detail.id}
+          startupName={detail.name}
+          locale={appLocale}
+          oneLiner={detail.one_liner ?? null}
+          domain={detail.domain ?? null}
+          stage={detail.stage ?? null}
+          verdict={shaped.verdict}
         />
       }
     >

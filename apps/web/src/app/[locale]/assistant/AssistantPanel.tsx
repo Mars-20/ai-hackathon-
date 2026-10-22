@@ -12,7 +12,19 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Send, Square, Plus, Trash2, Pencil, MessageCircle, X } from "lucide-react";
+import {
+  Send,
+  Square,
+  Plus,
+  Trash2,
+  Pencil,
+  MessageCircle,
+  X,
+  Brain,
+  ListChecks,
+  ThumbsUp,
+  ThumbsDown,
+} from "lucide-react";
 import { createSseParser } from "@/lib/sse-client";
 import { stripLocale, withLocale } from "@/lib/i18n-path";
 import {
@@ -31,10 +43,36 @@ import type {
   SseAssistantEvent,
   ToolCard,
 } from "@/lib/assistant/types";
+import type {
+  SessionContextPoint,
+  SessionSummary,
+} from "@/lib/hermas/wiring";
 
 interface ClientMsg extends AssistantMessageRow {
   cards?: ToolCard[];
 }
+
+/** The label of a context point type (Req 5.5). */
+function contextTypeLabel(
+  type: SessionContextPoint["type"],
+  t: (key: string) => string
+): string {
+  switch (type) {
+    case "decision":
+      return t("context.typeDecision");
+    case "assumption":
+      return t("context.typeAssumption");
+    case "experiment":
+      return t("context.typeExperiment");
+    case "context":
+      return t("context.typeContext");
+    case "summary":
+      return t("context.typeSummary");
+    default:
+      return t("context.typeContext");
+  }
+}
+
 
 /** Attach persisted `tool` rows to the preceding assistant message. */
 function groupRows(rows: AssistantMessageRow[]): ClientMsg[] {
@@ -76,6 +114,13 @@ export default function AssistantPanel({
   const [quota, setQuota] = useState<AssistantQuota | null>(null);
   const [prefs, setPrefs] = useState<AssistantPrefs | null>(null);
   const [showThreads, setShowThreads] = useState(false);
+  // Req 5.5 — the continuity context a new session resumes with.
+  const [contextPoints, setContextPoints] = useState<SessionContextPoint[]>([]);
+  // Req 5.7 — the connected decisions of the session.
+  const [sessionSummary, setSessionSummary] = useState<SessionSummary | null>(null);
+  // Req 6.3 — the rating of every answered message.
+  const [ratings, setRatings] = useState<Record<string, "positive" | "negative">>({});
+  const [feedbackNote, setFeedbackNote] = useState<string | null>(null);
   // Locale for hrefs: this panel renders both inside [locale] pages AND in
   // the root-level float widget (no NextIntl provider there), so derive it
   // from the pathname (Task 2 stripLocale) instead of useLocale().
@@ -89,6 +134,8 @@ export default function AssistantPanel({
   const abortRef = useRef<AbortController | null>(null);
   const deleteConfirmRef = useRef<HTMLButtonElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  // The conversation id of the live turn — available before React re-renders.
+  const conversationIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -138,6 +185,7 @@ export default function AssistantPanel({
 
   const openThread = useCallback(async (id: string) => {
     setActiveId(id);
+    conversationIdRef.current = id;
     setMessages([]);
     setLiveText("");
     setLiveCards([]);
@@ -145,6 +193,10 @@ export default function AssistantPanel({
     setPlansUrl(null);
     setThreadFull(false);
     setShowThreads(false);
+    setContextPoints([]);
+    setSessionSummary(null);
+    setRatings({});
+    setFeedbackNote(null);
     try {
       const res = await fetch(
         `/api/assistant/conversations/${encodeURIComponent(id)}/messages`
@@ -272,6 +324,13 @@ export default function AssistantPanel({
             }
             case "done":
               conversationId = data.conversation_id;
+              conversationIdRef.current = data.conversation_id;
+              // Req 5.5 — the context the session resumed with.
+              if (Array.isArray(data.context_points) && data.context_points.length > 0) {
+                setContextPoints(data.context_points);
+              }
+              // Req 5.7 — the connected decisions of the session.
+              if (data.session_summary) setSessionSummary(data.session_summary);
               break;
             case "error":
               setError(
@@ -334,6 +393,7 @@ export default function AssistantPanel({
   const newChat = () => {
     stop();
     setActiveId(null);
+    conversationIdRef.current = null;
     setMessages([]);
     setLiveText("");
     setLiveCards([]);
@@ -341,7 +401,44 @@ export default function AssistantPanel({
     setPlansUrl(null);
     setThreadFull(false);
     setShowThreads(false);
+    setContextPoints([]);
+    setSessionSummary(null);
+    setRatings({});
+    setFeedbackNote(null);
   };
+
+  /**
+   * Records the rating of an answer (Req 6.3).
+   *
+   * Only the rating, the conversation id and the id of the rated message
+   * leave the browser — the answer itself never travels to the feedback
+   * endpoint.
+   */
+  const sendFeedback = useCallback(
+    async (messageId: string, rating: "positive" | "negative") => {
+      const sessionId = conversationIdRef.current ?? activeId;
+      if (!sessionId) return;
+      setRatings((prev) => ({ ...prev, [messageId]: rating }));
+      setFeedbackNote(null);
+      try {
+        const res = await fetch("/api/assistant/feedback", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId, messageId, rating }),
+        });
+        if (!res.ok) throw new Error(`feedback ${res.status}`);
+        setFeedbackNote(tAsst("feedback.recorded"));
+      } catch {
+        setRatings((prev) => {
+          const next = { ...prev };
+          delete next[messageId];
+          return next;
+        });
+        setFeedbackNote(tAsst("feedback.failed"));
+      }
+    },
+    [activeId, tAsst]
+  );
 
   const commitRename = async (id: string) => {
     const title = renameValue.trim().slice(0, 80);
@@ -518,6 +615,70 @@ export default function AssistantPanel({
           )}
         </div>
 
+        {/* ── Session context (Req 5.5) ── */}
+        {contextPoints.length > 0 && (
+          <section
+            data-assistant-context
+            aria-label={tAsst("context.title")}
+            className="glass rounded-xl border border-white/5 p-3"
+          >
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-brand-400">
+              <Brain className="w-3.5 h-3.5" />
+              <span>{tAsst("context.title")}</span>
+              <span className="text-slate-600 font-normal">· {tAsst("context.count", { count: contextPoints.length })}</span>
+            </div>
+            <p className="text-[11px] text-slate-500 mt-1">{tAsst("context.subtitle")}</p>
+            <ul className="mt-2 flex flex-col gap-1.5">
+              {contextPoints.map((point) => (
+                <li
+                  key={point.id}
+                  className="flex items-start gap-2 text-[11px] text-slate-400"
+                >
+                  <span className="shrink-0 rounded-md bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-300">
+                    {contextTypeLabel(point.type, tAsst)}
+                  </span>
+                  <span className="flex-1 min-w-0 break-words">{point.content}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {/* ── Session summary (Req 5.7) ── */}
+        {sessionSummary && sessionSummary.count > 0 && (
+          <section
+            data-assistant-summary
+            aria-label={tAsst("summary.title")}
+            className="glass rounded-xl border border-white/5 p-3"
+          >
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-400/90">
+              <ListChecks className="w-3.5 h-3.5" />
+              <span>{tAsst("summary.title")}</span>
+              <span className="text-slate-600 font-normal">· {tAsst("summary.count", { count: sessionSummary.count })}</span>
+            </div>
+            <ul className="mt-2 flex flex-col gap-1.5">
+              {sessionSummary.decisions.map((decision) => (
+                <li key={decision.id} className="text-[11px] text-slate-400 break-words">
+                  <span className="me-1.5 text-slate-600" aria-hidden="true">
+                    •
+                  </span>
+                  {decision.content}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {feedbackNote && (
+          <p
+            data-assistant-feedback-note
+            role="status"
+            className="text-[11px] text-slate-500"
+          >
+            {feedbackNote}
+          </p>
+        )}
+
         {/* Errors */}
         {error && (
           <div className="glass rounded-xl p-3 border border-red-500/20 text-xs text-red-300 flex items-start gap-2">
@@ -585,6 +746,35 @@ export default function AssistantPanel({
                     }
                   />
                 )}
+                {/* Rating of the answer (Req 6.3). */}
+                <div className="flex items-center gap-1 pt-1">
+                  <button
+                    onClick={() => void sendFeedback(m.id, "positive")}
+                    disabled={ratings[m.id] !== undefined}
+                    aria-label={tAsst("feedback.upAria")}
+                    title={tAsst("feedback.upAria")}
+                    className={`rounded-md p-1 transition-colors ${
+                      ratings[m.id] === "positive"
+                        ? "text-emerald-400 bg-emerald-400/10"
+                        : "text-slate-600 hover:text-slate-300"
+                    }`}
+                  >
+                    <ThumbsUp className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => void sendFeedback(m.id, "negative")}
+                    disabled={ratings[m.id] !== undefined}
+                    aria-label={tAsst("feedback.downAria")}
+                    title={tAsst("feedback.downAria")}
+                    className={`rounded-md p-1 transition-colors ${
+                      ratings[m.id] === "negative"
+                        ? "text-red-400 bg-red-400/10"
+                        : "text-slate-600 hover:text-slate-300"
+                    }`}
+                  >
+                    <ThumbsDown className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             ) : null
           )}

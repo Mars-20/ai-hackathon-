@@ -31,6 +31,7 @@ interface DashboardData {
 const ROLE_BADGE_STYLE: Record<MemberRole, string> = {
   owner:  "bg-yellow-500/20 text-yellow-400 border-yellow-500/30",
   admin:  "bg-brand-500/20 text-brand-400 border-brand-500/30",
+  manager: "bg-violet-500/20 text-violet-400 border-violet-500/30",
   member: "bg-slate-500/20 text-slate-400 border-slate-500/30",
   viewer: "bg-slate-700/20 text-slate-500 border-slate-700/30",
 };

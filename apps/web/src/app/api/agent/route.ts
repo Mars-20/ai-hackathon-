@@ -86,6 +86,12 @@ import { composePrompt } from "@/lib/companion/prompt";
 import type { PostSessionCapture } from "@/lib/companion/hook";
 import { normalizeIntakeStage } from "@/lib/progress/tracks";
 import {
+  composePackSystemInstruction,
+  getActivePackPlaybookScope,
+  resolvePackPlaybookScope,
+  runWithPackPlaybookScope,
+} from "@/lib/hermas/playbook";
+import {
   agentFamilyBreach,
   agentFamilyFallbackCost,
   assertAgentFamilyBudget,
@@ -424,6 +430,7 @@ async function callAIWithFallback({
   enableGrounding,
   groundingStatus,
   usageAcc,
+  usePackPlaybook = false,
 }: {
   prompt: string;
   systemPrompt?: string;
@@ -434,13 +441,24 @@ async function callAIWithFallback({
   enableGrounding?: boolean;
   groundingStatus?: { grounded: boolean; error?: string };
   usageAcc?: AiUsage[];
+  /**
+   * Opts this call into the active Skill Pack playbook (requirement 1.3).
+   * Only the pack's own skills set it: the Verifier and the tool/search calls
+   * keep their platform-controlled instructions, so a pack can never loosen the
+   * anti-hallucination gate.
+   */
+  usePackPlaybook?: boolean;
 }): Promise<string> {
   const geminiKeys = getGeminiKeys();
   const groqKey = process.env.GROQ_API_KEY?.trim();
   // Split system/user prompts: instructions travel as systemInstruction (or
   // the system role on Groq), never concatenated into the user content where
   // untrusted data could blur the boundary.
-  const systemInstruction = systemPrompt?.trim() ? systemPrompt : undefined;
+  const systemInstruction = usePackPlaybook
+    ? composePackSystemInstruction(systemPrompt, getActivePackPlaybookScope())
+    : systemPrompt?.trim()
+      ? systemPrompt
+      : undefined;
   const fullPrompt = prompt;
   const pushUsage = (r: unknown) => {
     const um = (r as { usageMetadata?: AiUsage } | null | undefined)?.usageMetadata;
@@ -936,6 +954,7 @@ instead of inventing. If nothing is ambiguous, return an empty list.`;
   const rawText = await callAIWithFallback({
     prompt: composePrompt(prompt, companionCtx),
     systemPrompt: "You are the startup-intake skill for a Validation Copilot. Respond ONLY with valid JSON.",
+    usePackPlaybook: true,
     responseSchema: schema,
     trace,
     skillName: "startup-intake",
@@ -1053,6 +1072,7 @@ Return assumptions sorted by risk_level: critical first, then high, medium, low.
   const rawText = await callAIWithFallback({
     prompt: composePrompt(prompt, companionCtx),
     systemPrompt: "You are the assumption-mapping skill for a Validation Copilot. Respond ONLY with valid JSON.",
+    usePackPlaybook: true,
     responseSchema: schema,
     trace,
     skillName: "assumption-mapping",
@@ -1142,6 +1162,7 @@ Return ONLY the profile as JSON (preliminary is set by code, not the model).`;
     const rawText = await callAIWithFallback({
       prompt: composePrompt(prompt, companionCtx),
       systemPrompt: "You are the icp-sizing skill for a Validation Copilot. Respond ONLY with valid JSON.",
+      usePackPlaybook: true,
       responseSchema: schema,
       trace,
       skillName: "icp-sizing",
@@ -1352,6 +1373,7 @@ Rules: anchor on SOM, never present TAM as the relevant market; prefer MENA/segm
     const synthText = await callAIWithFallback({
       prompt: composePrompt(synthPrompt, ""),
       systemPrompt: "You are the market-sizing synthesizer for a Validation Copilot. Respond ONLY with valid JSON.",
+      usePackPlaybook: true,
       responseSchema: synthSchema,
       trace,
       skillName: "market-sizing",
@@ -1650,6 +1672,7 @@ async function runLeadFinderSkill(
     const raw = await callAIWithFallback({
       prompt: `Judge each candidate against the target audience. Reply with exactly one verdict per line, in order: "pass" or "drop", nothing else.\n${toUntrusted(truncateField(sanitizeForPrompt(redactPiiString(batch))))}`,
       systemPrompt: "You are the lead-gate relevance judge for a Validation Copilot. Reply ONLY with one pass/drop verdict per line.",
+      usePackPlaybook: true,
       trace,
       skillName: "lead-finder",
       usageAcc: judgeUsage,
@@ -1924,6 +1947,7 @@ Design 4-7 interview/survey questions. Make them open-ended and past-behavior fo
   const rawText = await callAIWithFallback({
     prompt: composePrompt(prompt, companionCtx),
     systemPrompt: "You are the experiment-designer and survey-designer skill for a Validation Copilot. Respond ONLY with valid JSON.",
+    usePackPlaybook: true,
     responseSchema: schema,
     trace,
     skillName: "experiment-designer",
@@ -2083,6 +2107,7 @@ Write a summary of what the data actually shows.`;
   const rawText = await callAIWithFallback({
     prompt: composePrompt(prompt, companionCtx),
     systemPrompt: "You are the response-analyzer skill for a Validation Copilot. Respond ONLY with valid JSON.",
+    usePackPlaybook: true,
     responseSchema: schema,
     trace,
     skillName: "response-analyzer",
@@ -2199,6 +2224,7 @@ Be honest. If evidence is thin, say "test_more". Never inflate.`;
   const rawText = await callAIWithFallback({
     prompt: composePrompt(prompt, companionCtx),
     systemPrompt: "You are the decision-memo skill for a Validation Copilot. Respond ONLY with valid JSON.",
+    usePackPlaybook: true,
     responseSchema: schema,
     trace,
     skillName: "decision-memo",
@@ -2379,6 +2405,7 @@ Return ONLY the scorecard as JSON.`;
   const rawText = await callAIWithFallback({
     prompt: composePrompt(prompt, companionCtx),
     systemPrompt: "You are the investor-readiness skill for a Validation Copilot. Respond ONLY with valid JSON.",
+    usePackPlaybook: true,
     responseSchema: schema,
     trace,
     skillName: "investor-readiness",
@@ -2515,6 +2542,21 @@ export async function POST(req: NextRequest) {
   // Parse ONCE here; every consumer below (peek, companion, executor)
   // shares `rawBody` and never touches the request stream again.
   const rawBody = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  // ── Skill Pack playbook (requirement 1.3) ────────────────────────────
+  // HERMAS names the pack whose playbook governs this run. The reference is
+  // resolved to a pack id, and the playbook is read from the packs directory
+  // using that id — the reference itself never becomes a filesystem path.
+  // Absent or invalid → no pack playbook, i.e. exactly the previous behaviour.
+  const packPlaybookScope = await resolvePackPlaybookScope(rawBody.packPlaybookPath);
+  return runWithPackPlaybookScope(packPlaybookScope, () =>
+    handleAgentRequest(req, rawBody)
+  );
+}
+
+async function handleAgentRequest(
+  req: NextRequest,
+  rawBody: Record<string, unknown>
+) {
   // ── Pre-flight: workspace peek (from the single parsed body) ────────
   // Peeked first so the rate-limit key can prefer user_id, else workspace_id,
   // else ip+route (never trust body.user_id for identity — only for bucketing).

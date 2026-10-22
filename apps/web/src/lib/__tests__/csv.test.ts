@@ -27,6 +27,27 @@ describe("csvEscape", () => {
   test("number without specials untouched", () => {
     expect(csvEscape(0)).toBe("0");
   });
+
+  test("a formula is neutralised", () => {
+    // Excel, LibreOffice and Google Sheets execute a cell that starts with one
+    // of these characters.
+    expect(csvEscape("=1+1")).toBe("'=1+1");
+    expect(csvEscape("+1")).toBe("'+1");
+    expect(csvEscape("-1")).toBe("'-1");
+    expect(csvEscape("@SUM(A1)")).toBe("'@SUM(A1)");
+    expect(csvEscape(" =cmd|'/c calc'!A1")).toBe("' =cmd|'/c calc'!A1");
+    expect(csvEscape("\t=1+1")).toBe("'\t=1+1");
+    // A carriage return is also a CSV special, so the cell is quoted on top.
+    expect(csvEscape("\r=1+1")).toBe('"\'\r=1+1"');
+  });
+
+  test("a formula inside a quoted cell keeps the quotes", () => {
+    expect(csvEscape("=1,2")).toBe('"\'=1,2"');
+  });
+
+  test("a negative number stays a number", () => {
+    expect(csvEscape(-42)).toBe("-42");
+  });
 });
 
 describe("toCsvLine", () => {

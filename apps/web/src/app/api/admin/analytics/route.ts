@@ -1,4 +1,4 @@
-﻿// ─────────────────────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────────────
 // GET /api/admin/analytics → { window, distribution, trends, costPerRun,
 // signups, unsupportedClaimRate, truncated }. Delegates to queryAnalytics
 // (same helper the /admin/analytics page reads directly).

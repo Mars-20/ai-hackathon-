@@ -75,11 +75,13 @@ export async function ReportShell({
   locale,
   children,
   shareMemoSlot,
+  exportActionsSlot,
 }: {
   backHref: string;
   locale: AppLocale;
   children: ReactNode;
   shareMemoSlot?: ReactNode;
+  exportActionsSlot?: ReactNode;
 }) {
   const t = await getTranslations("reports");
   return (
@@ -106,7 +108,7 @@ export async function ReportShell({
               <LanguageSwitcher locale={locale} />
             </Suspense>
             {shareMemoSlot}
-            <PrintButton />
+            {exportActionsSlot ? exportActionsSlot : <PrintButton />}
           </div>
         </div>
       </header>

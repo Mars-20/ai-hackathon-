@@ -53,6 +53,8 @@ class FQ {
   private rowsToInsert: Row[] | null = null;
   private isUpsert = false;
   private limitN: number | null = null;
+  private orderCol: string | null = null;
+  private orderAsc = true;
   constructor(
     private db: FakeDb,
     private table: string,
@@ -66,6 +68,11 @@ class FQ {
   }
   limit(n: number): this {
     this.limitN = n;
+    return this;
+  }
+  order(col: string, opts?: { ascending?: boolean }): this {
+    this.orderCol = col;
+    this.orderAsc = opts?.ascending ?? true;
     return this;
   }
   insert(rows: Row | Row[]): this {
@@ -85,7 +92,17 @@ class FQ {
     else if (this.table === "workspace_members") rows = this.db.memberships;
     else if (this.table === "workspaces") rows = this.db.workspaces;
     else rows = [];
-    return rows.filter((r) => this.filters.every((f) => r[f.col] === f.val));
+    const filtered = rows.filter((r) => this.filters.every((f) => r[f.col] === f.val));
+    if (!this.orderCol) return filtered;
+    const direction = this.orderAsc ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      const left = a[this.orderCol as string];
+      const right = b[this.orderCol as string];
+      if (left === right) return 0;
+      if (left === undefined || left === null) return 1;
+      if (right === undefined || right === null) return -1;
+      return (left < right ? -1 : 1) * direction;
+    });
   }
   async maybeSingle(): Promise<{ data: Row | null; error: null }> {
     if (this.table === "user_entitlements") {

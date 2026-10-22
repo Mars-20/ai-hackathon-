@@ -12,7 +12,7 @@ export interface AuthUser {
 }
 
 // ── Workspace (multi-tenant root entity) ─────────────────────────────────────
-export type MemberRole = "owner" | "admin" | "member" | "viewer";
+export type MemberRole = "owner" | "admin" | "manager" | "member" | "viewer";
 export type InviteStatus = "pending" | "accepted" | "declined" | "expired" | "revoked";
 
 export interface Workspace {
@@ -62,6 +62,7 @@ export const ROLE_PERMISSIONS: Record<MemberRole, {
 }> = {
   owner:  { canEdit: true,  canInvite: true,  canDelete: true,  canApproveExperiments: true  },
   admin:  { canEdit: true,  canInvite: true,  canDelete: false, canApproveExperiments: true  },
+  manager: { canEdit: true,  canInvite: false, canDelete: false, canApproveExperiments: true  },
   member: { canEdit: true,  canInvite: false, canDelete: false, canApproveExperiments: false },
   viewer: { canEdit: false, canInvite: false, canDelete: false, canApproveExperiments: false },
 };
@@ -324,7 +325,7 @@ export interface CompleteInvestorSuite {
 
 // ── Trace Event ───────────────────────────────────────────────────────────────
 export type TraceActor = "router" | "planner" | "executor" | "verifier" | "companion" | `skill:${string}` | "tool";
-export type TraceEventType = "tool_call" | "tool_result" | "verification" | "decision" | "error" | "skill_start" | "skill_end" | "companion_inject" | "companion_infer" | "companion_decide" | "guard_decision" | "guard_blocked";
+export type TraceEventType = "tool_call" | "tool_result" | "verification" | "decision" | "error" | "skill_start" | "skill_end" | "companion_inject" | "companion_infer" | "companion_decide" | "guard_decision" | "guard_blocked" | "hermas:no_pack_match" | "hermas:dispatch_timeout" | "hermas:health_alert";
 
 export interface TraceEvent {
   id: string;

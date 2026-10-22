@@ -56,6 +56,12 @@ import {
   updateTaskStep,
   autoSaveDecisionMemory,
 } from "./task-planner";
+import { buildAssistantSessionSummary } from "./session-context";
+import type {
+  ImprovementRecorder,
+  SessionContextLoader,
+  SessionContextPoint,
+} from "@/lib/hermas/wiring";
 // Gateway-owned contracts (single source, spec §2): families + executor fns
 // live in packages/tools (repo convention — relative form, no @tools alias,
 // same as model.ts). http.ts owns ONLY the call-site adapter (toGuardDb) and
@@ -111,6 +117,18 @@ const CITATION_KINDS = new Set([
   "decision",
   "memory",
 ]);
+
+/**
+ * The Pack the assistant belongs to.
+ *
+ * The assistant is the Validation Copilot surface, so its signals are recorded
+ * against that Pack — `improvement_signals.pack_id` references a registered
+ * Pack.
+ */
+const ASSISTANT_PACK_ID = "validation-copilot";
+
+/** The tool name recorded for an assistant turn. */
+const ASSISTANT_TOOL_NAME = "assistant_chat";
 
 export interface StartupBrief {
   id: string;
@@ -385,6 +403,17 @@ export interface AssistantHttpContext {
   grounding?: AssistantGrounding;
   tools?: AssistantTools;
   spend?: (key: string, usd: number) => Promise<unknown>;
+  /**
+   * Loads the continuity context of a new session (Req 5.2).
+   *
+   * Injected so the assistant never reaches the Continuity Layer itself.
+   */
+  loadSessionContext?: SessionContextLoader;
+  /**
+   * Records the outcome of the turn in the Self-Improvement Pipeline
+   * (Req 6.1, 6.3).
+   */
+  improvement?: ImprovementRecorder;
 }
 
 // sanitizeForPrompt replica (agent/route.ts:1747 owns its copy; this module
@@ -971,6 +1000,62 @@ interface Persisted {
   citations: Array<{ kind: string; id: string; label: string }>;
 }
 
+/**
+ * Loads the continuity context of a new session (Req 5.2).
+ *
+ * The Continuity Layer is reached through the injected port only, and a
+ * failing layer never fails the turn: the session simply starts without
+ * context.
+ */
+async function loadSessionContextPoints(
+  ctx: AssistantHttpContext,
+  workspaceId: string | null,
+  intent: string
+): Promise<SessionContextPoint[]> {
+  if (!ctx.loadSessionContext || !workspaceId) return [];
+  try {
+    const points = await ctx.loadSessionContext(workspaceId, intent);
+    return Array.isArray(points) ? points : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Records the outcome of the turn in the Self-Improvement Pipeline
+ * (Req 6.1, 6.3).
+ *
+ * Only metadata is recorded — the reply itself never reaches the signal
+ * store.
+ */
+async function recordTurnOutcome(
+  ctx: AssistantHttpContext,
+  params: {
+    workspaceId: string | null;
+    conversationId: string;
+    outcome: "success" | "failure" | "partial";
+    latencyMs: number;
+    costUsd: number;
+  }
+): Promise<void> {
+  if (!ctx.improvement || !params.workspaceId) return;
+  try {
+    await ctx.improvement({
+      workspaceId: params.workspaceId,
+      packId: ASSISTANT_PACK_ID,
+      toolName: ASSISTANT_TOOL_NAME,
+      sessionId: params.conversationId,
+      outcome: params.outcome,
+      verifierAccepted: params.outcome === "success",
+      latencyMs: params.latencyMs,
+      costUsd: params.costUsd,
+      createdAt: new Date(),
+    });
+  } catch {
+    // A failing signal store must never break the reply.
+  }
+}
+
 async function persistAssistantTurn(
   db: SupabaseClient,
   conversationId: string,
@@ -1291,7 +1376,16 @@ export async function handleAssistantPost(
       content: safeMessage.slice(0, REPLY_MAX),
     });
   }
-  void isNew;
+  // 6a. The tenant boundary of everything written below, and the continuity
+  // context a new session resumes with (Req 5.2).
+  const workspaceId = await resolveEffectiveWorkspaceId(
+    ctx.db,
+    ctx.userId,
+    ""
+  ).catch(() => null);
+  const contextPoints = isNew
+    ? await loadSessionContextPoints(ctx, workspaceId, message)
+    : [];
 
   // 6. grounding: compiled memory context + owned startups + last turns.
   // Task 6c Step-3: every user-content→prompt insertion below goes through
@@ -1303,10 +1397,10 @@ export async function handleAssistantPost(
   const startups = await grounding.startups(ctx.userId).catch(() => []);
   const { data: historyRows } = (await ctx.db
     .from("assistant_messages")
-    .select("role,content")
+    .select("role,content,created_at")
     .eq("conversation_id", conversation.id)
     .order("seq", { ascending: true })) as unknown as {
-    data: Array<{ role: string; content: string }> | null;
+    data: Array<{ role: string; content: string; created_at: string }> | null;
   };
   const history = (historyRows ?? [])
     .filter((r) => r.role === "user" || r.role === "assistant")
@@ -1735,6 +1829,16 @@ export async function handleAssistantPost(
       unsupported: verdict.unsupported.slice(0, 10),
     });
   }
+  const turnOutcome: "success" | "failure" | "partial" = verdict.blocked
+    ? "failure"
+    : toolEvents.some(
+        (event) =>
+          typeof event === "object" &&
+          event !== null &&
+          (event as { error?: unknown }).error === true
+      )
+      ? "partial"
+      : "success";
   const citations = (Array.isArray(turn.citations) ? turn.citations : [])
     .filter(
       (c) =>
@@ -1766,10 +1870,40 @@ export async function handleAssistantPost(
   // Cross-session enterprise decision persistence (best-effort async)
   void autoSaveDecisionMemory(ctx.admin, ctx.userId, reply);
 
+  // The connected decisions of the session (Req 5.7) and the outcome of the
+  // turn in the Self-Improvement Pipeline (Req 6.1).
+  const sessionSummary = buildAssistantSessionSummary(
+    conversation.id,
+    (historyRows ?? []).map((row) => ({
+      role: row.role,
+      content: row.content,
+      createdAt: row.created_at,
+    })),
+    reply
+  );
+
+  await recordTurnOutcome(ctx, {
+    workspaceId,
+    conversationId: conversation.id,
+    outcome: turnOutcome,
+    latencyMs: Date.now() - nowMs,
+    costUsd: extractUsageCost(
+      totalTokens > 0 ? { totalTokenCount: totalTokens } : undefined,
+      "gemini_call"
+    ),
+  });
+
   return sse([
     ...chunk(reply).map((text) => ({ type: "token", text })),
     ...toolEvents,
-    { type: "done", conversation_id: conversation.id, citations, deduped: false },
+    {
+      type: "done",
+      conversation_id: conversation.id,
+      citations,
+      deduped: false,
+      context_points: contextPoints,
+      session_summary: sessionSummary,
+    },
   ]);
 }
 

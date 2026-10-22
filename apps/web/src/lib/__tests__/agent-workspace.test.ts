@@ -33,6 +33,10 @@ function makeFake(opts: {
       eq() {
         return builder;
       },
+      order() {
+        calls.push({ table: name, op: "order" });
+        return builder;
+      },
       limit() {
         return builder;
       },
@@ -82,6 +86,9 @@ describe("resolveEffectiveWorkspaceId", () => {
     const id = await resolveEffectiveWorkspaceId(client, "u1", "");
     expect(id).toBe("ws-9");
     expect(calls.filter((c) => c.op === "insert")).toHaveLength(0);
+    // The default workspace is deterministic: the memberships are ordered, so
+    // the database never decides the tenant by chance.
+    expect(calls.filter((c) => c.op === "order")).toHaveLength(1);
   });
 
   test("no request + no membership creates personal workspace + owner membership", async () => {

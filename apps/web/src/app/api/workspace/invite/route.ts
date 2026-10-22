@@ -42,7 +42,7 @@ const INVITE_GATE_MESSAGES: Record<string, string> = {
 const PUBLIC_COLUMNS =
   "id,workspace_id,email,role,status,expires_at,invited_by,created_at";
 
-const ROLE_RANK: Record<MemberRole, number> = { viewer: 1, member: 2, admin: 3, owner: 4 };
+const ROLE_RANK: Record<MemberRole, number> = { viewer: 1, member: 2, manager: 3, admin: 4, owner: 5 };
 
 async function callerRole(
   supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,

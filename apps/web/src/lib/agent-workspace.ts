@@ -48,6 +48,10 @@ export async function resolveEffectiveWorkspaceId(
     .from("workspace_members")
     .select("workspace_id")
     .eq("user_id", userId)
+    // The oldest membership is the default workspace. Without the order the
+    // database may return any of them, so the tenant of a request would be
+    // decided by chance.
+    .order("created_at", { ascending: true })
     .limit(1);
   const first = (memberships as Array<{ workspace_id?: string }> | null)?.[0]
     ?.workspace_id;

@@ -4,6 +4,7 @@
 // done/error; list { conversations[], meta, quota }; prefs { float_enabled }.
 
 import type { DeterministicPayload } from "./cards";
+import type { SessionContextPoint, SessionSummary } from "@/lib/hermas/wiring";
 
 export interface AssistantThread {
   id: string;
@@ -80,6 +81,14 @@ export interface SseDoneEvent {
   conversation_id: string;
   citations: Array<{ kind: string; id: string; label: string }>;
   deduped: boolean;
+  /**
+   * The continuity context the session resumed with (Req 5.2).
+   *
+   * Only present on the first turn of a session.
+   */
+  context_points?: SessionContextPoint[];
+  /** The connected decisions of the session (Req 5.7). */
+  session_summary?: SessionSummary;
 }
 
 export interface SseErrorEvent {
