@@ -11,6 +11,10 @@ import {
 } from "@/lib/assistant/http";
 import { getDailyQuota } from "@/lib/assistant/quota";
 import { assistantClosedResponse, isAssistantOpen } from "@/lib/assistant/gate";
+import {
+  getAssistantImprovementRecorder,
+  getAssistantSessionContextLoader,
+} from "@/lib/assistant/runtime";
 
 export async function POST(req: NextRequest) {
   const supabase = await createServerSupabaseClient();
@@ -44,6 +48,10 @@ export async function POST(req: NextRequest) {
     entitlement,
     quotaMax: getDailyQuota(),
     cookieLocale: cookieLocale ?? null,
+    // Req 5.2 — the continuity context a new session resumes with.
+    loadSessionContext: getAssistantSessionContextLoader(),
+    // Req 6.1, 6.3 — the outcome of every turn in the improvement pipeline.
+    improvement: getAssistantImprovementRecorder(),
   };
   let body: unknown;
   try {
