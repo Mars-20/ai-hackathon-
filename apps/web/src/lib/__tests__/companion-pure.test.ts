@@ -129,6 +129,8 @@ describe("scans", () => {
     // Real OpenAI-style keys still trip (string start + after punctuation).
     expect(containsBlockedSecretInArgs("sk-abc123def456")).toBe(true);
     expect(containsBlockedSecretInArgs('key="sk-abc123def456"')).toBe(true);
+    // Underscore-prefixed sk- still trips (underscore is a boundary here).
+    expect(containsBlockedSecretInArgs("api_key_sk-abc123def456")).toBe(true);
   });
 
   it("self-contact allowlist suppresses own PII only", () => {

@@ -260,6 +260,10 @@ export async function collectReportEvidence(
 export interface PortfolioStatus {
   summary_text: string;
   citations: Array<{ kind: string; id: string; label: string }>;
+  /** All matched startups across workspaces (ignores LIMIT 50). */
+  total_count: number;
+  /** returned < total_count only — set when the 50-row cap dropped workspaces. */
+  truncated: boolean;
 }
 
 /**
@@ -283,7 +287,7 @@ export async function getPortfolioStatus(
       if (isRecord(m) && typeof m.workspace_id === "string") workspaceIds.push(m.workspace_id);
     }
   }
-  if (workspaceIds.length === 0) return { summary_text: "", citations: [] };
+  if (workspaceIds.length === 0) return { summary_text: "", citations: [], total_count: 0, truncated: false };
 
   const { data: startupData, error: startupError } = await db
     .from("startups")
@@ -293,6 +297,16 @@ export async function getPortfolioStatus(
     .limit(PORTFOLIO_STARTUP_LIMIT)
     .all();
   if (startupError) throw startupError;
+
+  // total_count counts ALL matched startups beyond LIMIT 50 via a separate
+  // count query (same gate, no limit/order), so `truncated` is reachable.
+  const { data: countData, error: countError } = await db
+    .from("startups")
+    .select("id")
+    .in("workspace_id", workspaceIds)
+    .all();
+  if (countError) throw countError;
+  const total_count = Array.isArray(countData) ? countData.length : 0;
   const briefs: Array<{ id: string; name: string; stage: string }> = [];
   if (Array.isArray(startupData)) {
     for (const s of startupData) {
@@ -309,8 +323,11 @@ export async function getPortfolioStatus(
   const summary_text = briefs
     .map((b, i) => `[S${i + 1}] ${b.name} (${b.stage || "unknown stage"})`)
     .join("; ");
+  const returned = briefs.length;
   return {
     summary_text: briefs.length > 0 ? `Portfolio status: ${summary_text}` : "",
     citations,
+    total_count,
+    truncated: returned < total_count,
   };
 }
