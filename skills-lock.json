@@ -7,6 +7,12 @@
       "skillPath": ".agents/skills/baseline-ui/SKILL.md",
       "computedHash": "7ea3616b6660818e764fbf8d5c10456439229b1194e3358d0f505644474e4ff4"
     },
+    "court": {
+      "source": "alexyc9381/court-skill",
+      "sourceType": "github",
+      "skillPath": "skills/court/SKILL.md",
+      "computedHash": "5a5f391fe89829319e5198867096957975f489355901a098640fce17751493ea"
+    },
     "emil-design-eng": {
       "source": "vercel-labs/open-agents",
       "sourceType": "github",
