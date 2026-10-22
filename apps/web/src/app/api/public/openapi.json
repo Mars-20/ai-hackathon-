@@ -1,0 +1,361 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "AI OS Public API",
+    "version": "1.0.0",
+    "description": "External REST API for the Professional AI Harness. Create sessions, fetch task results, manage the enabled Skill Packs and manage the permanent workspace memory."
+  },
+  "servers": [{ "url": "/api/public" }],
+  "tags": [
+    { "name": "sessions", "description": "Session lifecycle" },
+    { "name": "tasks", "description": "Task results" },
+    { "name": "packs", "description": "Skill Pack management" },
+    { "name": "memory", "description": "Permanent workspace memory" }
+  ],
+  "components": {
+    "securitySchemes": {
+      "apiKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-api-key",
+        "description": "Workspace API key. Only the hash is stored server side."
+      },
+      "oauth2": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "opaque",
+        "description": "OAuth 2.0 access token issued to an external client."
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": { "type": "string", "description": "Machine readable error message." }
+        }
+      },
+      "SessionRequest": {
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+          "title": { "type": "string", "maxLength": 200 },
+          "description": { "type": "string" },
+          "steps": { "type": "array", "items": { "type": "object" } },
+          "startupId": { "type": "string", "format": "uuid" },
+          "conversationId": { "type": "string", "format": "uuid" }
+        }
+      },
+      "Session": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "workspaceId": { "type": "string", "format": "uuid" },
+          "title": { "type": "string" },
+          "status": {
+            "type": "string",
+            "enum": ["active", "completed", "cancelled", "failed"]
+          },
+          "progress": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "completedAt": { "type": "string", "format": "date-time", "nullable": true }
+        }
+      },
+      "TaskResult": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "workspaceId": { "type": "string", "format": "uuid" },
+          "status": {
+            "type": "string",
+            "enum": ["active", "completed", "cancelled", "failed"]
+          },
+          "progress": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "title": { "type": "string" },
+          "description": { "type": "string" },
+          "steps": { "type": "array", "items": { "type": "object" } },
+          "result": { "type": "object", "nullable": true },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "completedAt": { "type": "string", "format": "date-time", "nullable": true }
+        }
+      },
+      "Pack": {
+        "type": "object",
+        "properties": {
+          "packId": { "type": "string" },
+          "enabled": { "type": "boolean" },
+          "name": { "type": "string" }
+        }
+      },
+      "PackOperation": {
+        "type": "object",
+        "required": ["packId", "action"],
+        "properties": {
+          "packId": { "type": "string" },
+          "action": { "type": "string", "enum": ["enable", "disable"] }
+        }
+      },
+      "MemoryEntry": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "content": { "type": "string" },
+          "type": {
+            "type": "string",
+            "enum": ["decision", "assumption", "experiment", "context", "summary"]
+          },
+          "tags": { "type": "array", "items": { "type": "string" } },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "MemoryOperation": {
+        "type": "object",
+        "required": ["content"],
+        "properties": {
+          "content": { "type": "string" },
+          "type": { "type": "string" },
+          "tags": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "Missing, invalid, expired or inactive credentials.",
+        "content": {
+          "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+        }
+      },
+      "TooManyRequests": {
+        "description": "Rate limit exceeded (100 requests per minute per key by default).",
+        "content": {
+          "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+        }
+      },
+      "NotFound": {
+        "description": "The resource does not exist in the caller workspace.",
+        "content": {
+          "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+        }
+      },
+      "Forbidden": {
+        "description": "The credential is not bound to a workspace member.",
+        "content": {
+          "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+        }
+      }
+    }
+  },
+  "security": [{ "apiKey": [] }, { "oauth2": [] }],
+  "paths": {
+    "/sessions": {
+      "post": {
+        "tags": ["sessions"],
+        "summary": "Create a session",
+        "description": "Creates a task in the caller workspace and returns its identifier.",
+        "operationId": "createSession",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SessionRequest" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The created session.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Session" }
+              }
+            }
+          },
+          "400": {
+            "description": "The title is missing.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
+        }
+      }
+    },
+    "/tasks/{taskId}": {
+      "get": {
+        "tags": ["tasks"],
+        "summary": "Fetch a task result",
+        "operationId": "getTaskResult",
+        "parameters": [
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "sessionId",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "uuid" },
+            "description": "Optional session identifier; it must match the task id when present."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The task result.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TaskResult" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
+        }
+      }
+    },
+    "/packs": {
+      "get": {
+        "tags": ["packs"],
+        "summary": "List the enabled Skill Packs",
+        "operationId": "listPacks",
+        "responses": {
+          "200": {
+            "description": "The enabled packs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "packs": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/Pack" }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
+        }
+      },
+      "post": {
+        "tags": ["packs"],
+        "summary": "Enable or disable a Skill Pack",
+        "operationId": "managePack",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PackOperation" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated pack list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "packs": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/Pack" }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The pack id is missing.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
+        }
+      }
+    },
+    "/memory": {
+      "get": {
+        "tags": ["memory"],
+        "summary": "List the permanent memory",
+        "operationId": "listMemory",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The memory points.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "memory": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/MemoryEntry" }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
+        }
+      },
+      "post": {
+        "tags": ["memory"],
+        "summary": "Store a memory point",
+        "operationId": "addMemory",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/MemoryOperation" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The stored memory points.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "memory": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/MemoryEntry" }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The content is missing.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
+        }
+      }
+    }
+  }
+}
