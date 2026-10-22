@@ -571,6 +571,26 @@
       "thinking": "يفكر…"
     },
     "groundingRadar": "موثوق 100% بأدلة · صفر هلوسة",
+    "context": {
+      "title": "سياق الجلسة",
+      "subtitle": "مستأنف من ذاكرة مساحة العمل",
+      "count": "{count, plural, zero {لا نقاط} one {نقطة واحدة} two {نقطتان} few {# نقاط} many {# نقطة} other {# نقطة}}",
+      "typeDecision": "قرار",
+      "typeAssumption": "افتراض",
+      "typeExperiment": "تجربة",
+      "typeContext": "سياق",
+      "typeSummary": "ملخص"
+    },
+    "summary": {
+      "title": "ملخص الجلسة",
+      "count": "{count, plural, zero {لا قرارات} one {قرار واحد} two {قراران} few {# قرارات} many {# قراراً} other {# قرار}}"
+    },
+    "feedback": {
+      "upAria": "إجابة مفيدة",
+      "downAria": "إجابة غير مفيدة",
+      "recorded": "شكراً — تم تسجيل ملاحظاتك.",
+      "failed": "تعذر تسجيل الملاحظة. حاول مجدداً."
+    },
     "list": {
       "titlePattern": "المحادثات ({count})",
       "newCta": "محادثة جديدة",
@@ -799,6 +819,7 @@
         "workspaces": "مساحات العمل",
         "content": "المحتوى",
         "analytics": "التحليلات",
+        "improvement": "التحسين الذاتي",
         "ops": "العمليات",
         "requests": "الطلبات"
       }
@@ -1112,6 +1133,33 @@
         "legacy": "قديم",
         "unknown": "غير معروف"
       }
+    },
+    "improvement": {
+      "titlePrefix": "الإدارة",
+      "titleAccent": "التحسين الذاتي",
+      "subtitle": "اتجاهات أداء حزم المهارات من إشارات التحسين المسجلة",
+      "loadFailed": "تعذر تحميل بيانات التحسين",
+      "badShape": "شكل استجابة التحسين غير متوقع",
+      "downloadJson": "تنزيل الإشارات (JSON)",
+      "kpiTotalSignals": "إجمالي الإشارات",
+      "kpiTotalSignalsHint": "التفاعلات المسجلة خلال الفترة",
+      "kpiSuccessRate": "نسبة النجاح",
+      "kpiSuccessRateHint": "النتائج الناجحة من إجمالي الإشارات",
+      "kpiNegativeFeedback": "التغذية الراجعة السلبية",
+      "kpiNegativeFeedbackHint": "الإشارات التي قيّمها المستخدم سلبًا",
+      "kpiRejectedClaims": "المطالبات المرفوضة",
+      "kpiRejectedClaimsHint": "المطالبات التي رفضها المدقق",
+      "trendTitle": "الإشارات يوميًا",
+      "trendDescription": "العدد اليومي لإشارات التحسين المسجلة",
+      "packsTracked": "{count} حزم متابَعة",
+      "packsTitle": "الأداء لكل حزمة مهارات",
+      "packColumn": "الحزمة",
+      "signalsColumn": "الإشارات",
+      "successRateColumn": "نسبة النجاح",
+      "latencyColumn": "متوسط الاستجابة",
+      "failuresColumn": "الإخفاقات",
+      "negativeColumn": "سلبية",
+      "empty": "لا توجد إشارات مسجلة لهذه الفترة بعد."
     }
   },
   "reports": {
@@ -1119,6 +1167,34 @@
       "title": "تقرير المؤسس",
       "backToValidate": "رجوع للتحقق",
       "print": "اطبع / احفظ PDF"
+    },
+    "export": {
+      "button": "تصدير / طباعة",
+      "pdfTitle": "تصدير كـ PDF",
+      "pdfFull": "الدوسيه التنفيذي الكامل (كل الأقسام)",
+      "pdfCurrent": "العرض المختار حالياً فقط",
+      "csvTitle": "تصدير إلى CSV (إكسل)",
+      "csvTabular": "جدول إكسل منظم (بيانات واضحة)",
+      "csvRaw": "ملف تدقيق قياسي (EAV)",
+      "copyMarkdown": "نسخ ملخص تنفيذي (Markdown)",
+      "copied": "تم النسخ للحافظة!",
+      "printQuick": "طباعة مباشرة",
+      "preparing": "جاري التجهيز...",
+      "pdfFullDesc": "تقرير متكامل يشمل كل الأقسام والمذكرات",
+      "pdfCurrentDesc": "طباعة أو حفظ التبويب النشط حالياً فقط",
+      "pdfStandalone": "فتح وثيقة PDF المستقلة",
+      "pdfStandaloneDesc": "صفحة بيضاء مهيأة للطباعة والحفظ",
+      "csvTabularDesc": "جداول منظمة ومتوافقة مع إكسل العربي (UTF-8 BOM)",
+      "csvRawDesc": "تنسيق سجل التدقيق المفصل للمطورين",
+      "markdownTitle": "تقرير التحقق",
+      "markdownDomain": "المجال",
+      "markdownStage": "المرحلة",
+      "markdownDescription": "الوصف",
+      "markdownVerdict": "القرار",
+      "markdownDefaultDomain": "عام",
+      "markdownDefaultStage": "فكرة",
+      "markdownFooter": "تم التوليد عبر مساعد التحقق — AI-OS الذكي",
+      "markdownDate": "تاريخ التقرير"
     },
     "header": {
       "domain": "المجال",
@@ -1186,6 +1262,7 @@
     },
     "suite": {
       "tabs": {
+        "all": "الدوسيه الكامل (كل الأقسام)",
         "consolidated": "التقرير التراكمي الشامل",
         "update": "تحديث المستثمرين (YC)",
         "icMemo": "مذكرة الاستثمار (Sequoia)",
@@ -1305,5 +1382,24 @@
     "ctaDesc": "استخدم وكيل التحقق لاختبار الافتراضات وجمع أدلة السوق الحقيقية قبل استثمار الوقت والمال في بناء المنتج الخاطئ.",
     "ctaButton": "ابدأ التحقق مجاناً الآن",
     "notFound": "المذكرة غير متاحة أو تم إلغاء نشرها"
+  },
+  "insights": {
+    "responseDrop": "انخفض معدل الاستجابة",
+    "stalled": "توقفت التجربة",
+    "falsified": "تم نقد الافتراض"
+  },
+  "summary": {
+    "assumptionValidated": "تم التحقق من الافتراض",
+    "assumptionFalsified": "تم نقد الافتراض",
+    "reviseFalsified": "افتراض منقود يحتاج إلى مراجعة",
+    "assumptionOpen": "افتراض لم يُختبر بعد",
+    "experimentCompleted": "اكتملت التجربة",
+    "experimentOpen": "تجربة قيد التنفيذ",
+    "decision": "تم تسجيل قرار",
+    "recommendRevise": "أعد مراجعة الافتراض المنقود",
+    "recommendCollectResponses": "اجمع المزيد من الردود",
+    "recommendTestAssumption": "اختبر الافتراض المفتوح",
+    "recommendKeepMomentum": "حافظ على الزخم",
+    "recommendStartExperiment": "ابدأ أول تجربة"
   }
 }

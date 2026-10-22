@@ -571,6 +571,26 @@
       "thinking": "Thinking…"
     },
     "groundingRadar": "100% Grounded · Zero Hallucinations",
+    "context": {
+      "title": "Session context",
+      "subtitle": "Resumed from your workspace memory",
+      "count": "{count, plural, one {# point} other {# points}}",
+      "typeDecision": "Decision",
+      "typeAssumption": "Assumption",
+      "typeExperiment": "Experiment",
+      "typeContext": "Context",
+      "typeSummary": "Summary"
+    },
+    "summary": {
+      "title": "Session summary",
+      "count": "{count, plural, one {# decision} other {# decisions}}"
+    },
+    "feedback": {
+      "upAria": "Helpful answer",
+      "downAria": "Not helpful",
+      "recorded": "Thanks — your feedback was recorded.",
+      "failed": "Couldn't record the feedback. Try again."
+    },
     "list": {
       "titlePattern": "Conversations ({count})",
       "newCta": "New chat",
@@ -798,8 +818,9 @@
         "users": "Users",
         "workspaces": "Workspaces",
         "content": "Content",
-        "analytics": "Analytics",
-        "ops": "Ops",
+      "analytics": "Analytics",
+      "improvement": "Improvement",
+      "ops": "Ops",
         "requests": "Requests"
       }
     },
@@ -1112,6 +1133,33 @@
         "legacy": "Legacy",
         "unknown": "Unknown"
       }
+    },
+    "improvement": {
+      "titlePrefix": "Admin",
+      "titleAccent": "Self-improvement",
+      "subtitle": "Skill Pack performance trends from the recorded improvement signals",
+      "loadFailed": "Failed to load the improvement data",
+      "badShape": "Unexpected improvement response shape",
+      "downloadJson": "Download signals (JSON)",
+      "kpiTotalSignals": "Total signals",
+      "kpiTotalSignalsHint": "Recorded interactions in the window",
+      "kpiSuccessRate": "Success rate",
+      "kpiSuccessRateHint": "Successful outcomes over all signals",
+      "kpiNegativeFeedback": "Negative feedback",
+      "kpiNegativeFeedbackHint": "Signals rated negative by the user",
+      "kpiRejectedClaims": "Rejected claims",
+      "kpiRejectedClaimsHint": "Claims the Verifier refused",
+      "trendTitle": "Signals per day",
+      "trendDescription": "Daily number of recorded improvement signals",
+      "packsTracked": "{count} packs tracked",
+      "packsTitle": "Performance per Skill Pack",
+      "packColumn": "Pack",
+      "signalsColumn": "Signals",
+      "successRateColumn": "Success rate",
+      "latencyColumn": "Avg latency",
+      "failuresColumn": "Failures",
+      "negativeColumn": "Negative",
+      "empty": "No signals recorded for this window yet."
     }
   },
   "reports": {
@@ -1119,6 +1167,34 @@
       "title": "Founder Report",
       "backToValidate": "Back to validation",
       "print": "Print / Save PDF"
+    },
+    "export": {
+      "button": "Export / Print",
+      "pdfTitle": "Export as PDF",
+      "pdfFull": "Full Executive Dossier (All Sections)",
+      "pdfCurrent": "Current View Only",
+      "csvTitle": "Export to CSV (Excel)",
+      "csvTabular": "Excel Spreadsheet (Clean Tables)",
+      "csvRaw": "Raw Audit Trail (EAV)",
+      "copyMarkdown": "Copy Executive Summary (Markdown)",
+      "copied": "Copied to clipboard!",
+      "printQuick": "Quick Print",
+      "preparing": "Preparing...",
+      "pdfFullDesc": "Consolidated dossier with all sections & scorecards",
+      "pdfCurrentDesc": "Print or save active tab view only",
+      "pdfStandalone": "Open Standalone PDF View",
+      "pdfStandaloneDesc": "Clean printable standalone document",
+      "csvTabularDesc": "Clean tables with UTF-8 BOM, zero corruption",
+      "csvRawDesc": "Standard EAV audit-trail format",
+      "markdownTitle": "Validation Report",
+      "markdownDomain": "Domain",
+      "markdownStage": "Stage",
+      "markdownDescription": "One-Liner",
+      "markdownVerdict": "Verdict",
+      "markdownDefaultDomain": "General",
+      "markdownDefaultStage": "Idea",
+      "markdownFooter": "Generated via Validation Copilot — AI-OS",
+      "markdownDate": "Date"
     },
     "header": {
       "domain": "Domain",
@@ -1186,6 +1262,7 @@
     },
     "suite": {
       "tabs": {
+        "all": "Full Dossier (All Sections)",
         "consolidated": "Consolidated Memo",
         "update": "YC Investor Update",
         "icMemo": "Sequoia IC Memo",
@@ -1305,5 +1382,24 @@
     "ctaDesc": "Use Validation Copilot to map risks and test real market evidence before writing a single line of production code.",
     "ctaButton": "Start Validating Free Now",
     "notFound": "Validation memo not found or access revoked"
+  },
+  "insights": {
+    "responseDrop": "Response rate dropped",
+    "stalled": "Experiment stalled",
+    "falsified": "Assumption falsified"
+  },
+  "summary": {
+    "assumptionValidated": "Assumption validated",
+    "assumptionFalsified": "Assumption falsified",
+    "reviseFalsified": "Falsified assumption needs revision",
+    "assumptionOpen": "Assumption still open",
+    "experimentCompleted": "Experiment completed",
+    "experimentOpen": "Experiment still running",
+    "decision": "Decision recorded",
+    "recommendRevise": "Revise the falsified assumption",
+    "recommendCollectResponses": "Collect more responses",
+    "recommendTestAssumption": "Test the open assumption",
+    "recommendKeepMomentum": "Keep the momentum",
+    "recommendStartExperiment": "Start the first experiment"
   }
 }
