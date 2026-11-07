@@ -78,7 +78,8 @@ jobs:
       - name: Playwright smoke
         run: |
           npx playwright install --with-deps chromium
-          export PW_CHROME_EXE=$(echo "$HOME/.cache/ms-playwright/chromium-"*/chrome-linux/chrome)
+          export PW_CHROME_EXE=$(find "$HOME/.cache/ms-playwright" -type f \( -path '*/chrome-linux/chrome' -o -path '*/chrome-linux64/chrome' \) -print -quit)
+          test -n "$PW_CHROME_EXE"
           npm run test:e2e
 
   eval:
