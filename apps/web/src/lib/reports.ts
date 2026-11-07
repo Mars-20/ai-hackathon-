@@ -307,9 +307,7 @@ export function deriveInvestorUpdate(
 
 export function deriveIcMemo(
   startup: ReportStartup,
-  decision: ReportDecision | null,
 ): InvestorIcMemoReport {
-  const decisions = startup.decisions ?? [];
   const evidence = startup.evidence ?? [];
   const groundedEvidence = evidence.filter((e) => isGroundedEvidence(e));
   const assumptions = startup.assumptions ?? [];
@@ -467,7 +465,7 @@ export function deriveCompleteInvestorSuite(
 ): CompleteInvestorSuite {
   return {
     update: deriveInvestorUpdate(startup, decision),
-    ic_memo: deriveIcMemo(startup, decision),
+    ic_memo: deriveIcMemo(startup),
     one_pager: deriveOnePager(startup, decision),
   };
 }

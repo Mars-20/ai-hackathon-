@@ -109,7 +109,7 @@ describe("Investor Reports Suite Pure Helpers", () => {
 
   describe("deriveIcMemo (Sequoia Capital Standard)", () => {
     test("synthesizes 10-section institutional memo fields", () => {
-      const memo = deriveIcMemo(mockStartup, mockStartup.decisions![0]);
+      const memo = deriveIcMemo(mockStartup);
       expect(memo.thesis).toContain("HealthScale AI");
       expect(memo.problem_statement).toBeDefined();
       expect(memo.customer_evidence_quotes.length).toBeGreaterThan(0);

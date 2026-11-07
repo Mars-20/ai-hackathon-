@@ -341,11 +341,9 @@ function EvidenceCard({ e, idx }: { e: Evidence; idx: number }) {
 function ExperimentPanel({
   exp,
   startupId,
-  locale = "ar",
 }: {
   exp: Experiment;
   startupId?: string;
-  locale?: string;
 }) {
   const tVal = useTranslations("validate");
   const tSurvey = useTranslations("survey");
@@ -1852,7 +1850,7 @@ function ValidateDashboard() {
                     <FlaskConical className="w-4 h-4 text-brand-400" />
                     <h3 className="font-bold text-slate-200 text-sm">{tVal("results.experimentTitle")}</h3>
                   </div>
-                  <ExperimentPanel exp={experiment} startupId={startup?.id} locale={locale} />
+                  <ExperimentPanel exp={experiment} startupId={startup?.id} />
                 </section>
               )}
 

@@ -16,8 +16,6 @@ import type { SkillPackManifest } from "@/lib/registry/types";
 // We mock the server module so register() and listForWorkspace() don't need
 // a real database connection in unit tests.
 
-const mockInsert = vi.fn().mockResolvedValue({ error: null });
-const mockMaybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
 const mockFrom = vi.fn();
 
 vi.mock("@/lib/supabase/server", () => ({
