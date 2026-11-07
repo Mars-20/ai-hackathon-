@@ -22,6 +22,13 @@ import {
 } from "@/lib/cost";
 import { BUDGET } from "@/lib/utils";
 
+vi.mock("@/lib/supabase/server", () => ({
+  createServerSupabaseClient: async () => ({
+    auth: { getUser: async () => ({ data: { user: null }, error: null }) },
+  }),
+  createServiceRoleClient: () => ({}),
+}));
+
 const TEST_IP = "10.20.30.40";
 const ROUTE = "/api/agent";
 
