@@ -120,5 +120,5 @@ jobs:
 
       - name: Coverage gate (v8 thresholds)
         run: |
-          npm install --no-save @vitest/coverage-v8
+          npm install --no-save --package-lock=false --legacy-peer-deps @vitest/coverage-v8@5.0.3
           npx vitest run --coverage

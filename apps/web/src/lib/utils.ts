@@ -117,8 +117,8 @@ export function validateQuestion(question: string): QuestionValidationResult {
 // ─────────────────────────────────────────────────────────────────────────────
 
 import type { EvidenceStrength, Confidence, Verdict } from "./types";
-import type { Groundable } from "./skills-helpers";
-import { isHttpUrlStrict } from "./skills-helpers";
+import type { Groundable } from "./skills-helpers.ts";
+import { isHttpUrlStrict } from "./skills-helpers.ts";
 
 export const STRENGTH_RUNG: Record<EvidenceStrength, number> = {
   opinion: 1,
