@@ -642,8 +642,9 @@ describe("server-side secret scan (review #8)", () => {
     const row = mem({ user_id: "user-A", value: "clean" });
     const { deps, state } = makeDeps({ memories: [row] });
     state.rpcImpl = contractRpc(state);
+    const fakeAwsKey = "AKIA" + "IOSFODNN7EXAMPLE";
     await expect(
-      decideMemory("user-A", row.id, "approve", "key AKIAIOSFODNN7EXAMPLE here", deps),
+      decideMemory("user-A", row.id, "approve", `key ${fakeAwsKey} here`, deps),
     ).rejects.toMatchObject({ code: "SECRET_BLOCKED" });
     expect(state.calls.rpc).toHaveLength(0);
     expect(row.status).toBe("pending");

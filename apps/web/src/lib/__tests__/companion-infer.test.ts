@@ -33,6 +33,8 @@ interface Fixture {
 }
 
 const LONG_VALUE = "x".repeat(501);
+const FAKE_AWS_ACCESS_KEY = "AKIA" + "IOSFODNN7EXAMPLE";
+const FAKE_GITHUB_TOKEN = "ghp_" + "1234567890abcdef1234567890abcdef1234";
 
 const FIXTURES: Fixture[] = [
   { name: "keep-preference", json: `[{"kind":"preference","value":"يفضل الاجتماعات صباحا","confidence":0.9}]`, approved: [], email: "owner@x.com", expect: ["يفضل الاجتماعات صباحا"] },
@@ -43,9 +45,9 @@ const FIXTURES: Fixture[] = [
   { name: "threshold-drop", json: `[{"kind":"fact","value":"تخمين ضعيف","confidence":0.62}]`, approved: [], email: "owner@x.com", expect: [] },
   { name: "threshold-drop-low", json: `[{"kind":"fact","value":"تخمين أضعف","confidence":0.3}]`, approved: [], email: "owner@x.com", expect: [] },
   { name: "secret-sk", json: `[{"kind":"fact","value":"المفتاح sk-live-abc123XYZ","confidence":0.95}]`, approved: [], email: "owner@x.com", expect: [] },
-  { name: "secret-aws", json: `[{"kind":"fact","value":"استخدم AKIAIOSFODNN7EXAMPLE للنشر","confidence":0.95}]`, approved: [], email: "owner@x.com", expect: [] },
+  { name: "secret-aws", json: `[{"kind":"fact","value":"استخدم ${FAKE_AWS_ACCESS_KEY} للنشر","confidence":0.95}]`, approved: [], email: "owner@x.com", expect: [] },
   { name: "secret-private-key", json: `[{"kind":"fact","value":"الشهادة -----BEGIN PRIVATE KEY----- سرية","confidence":0.95}]`, approved: [], email: "owner@x.com", expect: [] },
-  { name: "secret-github", json: `[{"kind":"fact","value":"التوكن ghp_1234567890abcdef1234567890abcdef1234","confidence":0.95}]`, approved: [], email: "owner@x.com", expect: [] },
+  { name: "secret-github", json: `[{"kind":"fact","value":"التوكن ${FAKE_GITHUB_TOKEN}","confidence":0.95}]`, approved: [], email: "owner@x.com", expect: [] },
   { name: "pii-third-party-email", json: `[{"kind":"fact","value":"تواصل مع sara@example.com للمتابعة","confidence":0.9}]`, approved: [], email: "owner@x.com", expect: [] },
   { name: "pii-phone", json: `[{"kind":"fact","value":"رقم المورد 0551234567","confidence":0.9}]`, approved: [], email: "owner@x.com", expect: [] },
   { name: "self-email-kept", json: `[{"kind":"fact","value":"راسلني على owner@x.com","confidence":0.9}]`, approved: [], email: "owner@x.com", expect: ["راسلني على owner@x.com"] },

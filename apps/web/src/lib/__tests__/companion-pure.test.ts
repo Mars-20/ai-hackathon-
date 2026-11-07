@@ -106,13 +106,15 @@ describe("escape", () => {
 
 describe("scans", () => {
   it("blocks known secret shapes", () => {
+    const fakeAwsAccessKey = "AKIA" + "IOSFODNN7EXAMPLE";
+    const fakeGithubToken = "ghp_" + "abcdefghij1234567890abcdefghij123456";
     expect(containsBlockedSecret("sk-live-abc123")).toBe(true);
-    expect(containsBlockedSecret("AKIAIOSFODNN7EXAMPLE")).toBe(true);
+    expect(containsBlockedSecret(fakeAwsAccessKey)).toBe(true);
     // Fixture is DELIBERATELY non-token-shaped (no digit run): GitHub push
     // protection pattern-matches xoxb-<digits>-…; "TESTTOKEN" still exercises
     // our /xoxb-[0-9A-Za-z-]{8,}/ shape without tripping the scanner.
     expect(containsBlockedSecret("xoxb-TESTTOKEN")).toBe(true);
-    expect(containsBlockedSecret("ghp_abcdefghij1234567890abcdefghij123456")).toBe(true);
+    expect(containsBlockedSecret(fakeGithubToken)).toBe(true);
     expect(containsBlockedSecret("card 4111111111111111 here")).toBe(true);
     expect(containsBlockedSecret("-----BEGIN PRIVATE KEY-----\nMIIE...")).toBe(true);
   });
