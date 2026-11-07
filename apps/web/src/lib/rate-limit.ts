@@ -181,7 +181,14 @@ export async function checkRateLimit({
   windowMs = RATE_WINDOW_MS,
 }: RateLimitArgs): Promise<RateLimitResult> {
   const env = redisEnv();
-  if (!env) return checkMemory(key, limit, windowMs, Date.now());
+  if (!env) {
+    // A process-local fallback cannot enforce a shared production limit.
+    // This applies to every route using the shared gate, not only /api/agent.
+    if (process.env.NODE_ENV === "production") {
+      return { limited: true, retryAfter: Math.ceil(windowMs / 1000) };
+    }
+    return checkMemory(key, limit, windowMs, Date.now());
+  }
   try {
     return await checkRedisAtomic(key, limit, windowMs, Date.now(), env);
   } catch {

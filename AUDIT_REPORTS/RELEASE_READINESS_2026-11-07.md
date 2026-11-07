@@ -15,10 +15,12 @@ The repository is not verified as production-ready. Local implementation work ha
 - Removed an unsupported privacy claim from `llms.txt` and rejected malformed/non-HTTP canonical site URL configuration.
 - Reworked static fake credential examples in three secret-scanner tests so the repository's tracked-source secret scan no longer flags the test fixtures. The tests were not executed.
 - Restored the existing `manager` workspace role to the invite API schema and dashboard role picker, with Arabic and English labels and a permission summary. The role list is now shared by the domain type, API schema, and picker to prevent drift. Added a validation test for manager invitations; it was not executed.
+- Made the shared rate-limit gate fail closed in production when either Upstash credential is missing, so companion and subscription routes no longer fall back to per-instance memory. Updated setup docs and added a production-config test; it was not executed.
 
 ## Verification evidence and limits
 
 - `git diff --check` passed after the local edits.
+- README and `.env.example` now state that Upstash is mandatory in production and missing/incomplete configuration denies requests; the local memory limiter is development/test-only.
 - English and Arabic message JSON parsed successfully and retained both existing and newly added sections after conflict resolution.
 - English and Arabic message JSON parsed successfully and have matching 1,068-key shapes after the manager-role UI addition.
 - No application tests, lint, typecheck, or production build were executed in this environment. The applicable security-audit workflow requires an OS-enforced isolated sandbox for executing project code; that sandbox is unavailable here.

@@ -119,6 +119,32 @@ describe("rate-limit (Task 5)", () => {
     expect(r.retryAfter).toBeGreaterThan(0);
   });
 
+  test("fails closed in production when Upstash credentials are missing or incomplete", async () => {
+    const previousNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    try {
+      for (const credentials of [
+        {},
+        { UPSTASH_REDIS_REST_URL: "https://example.upstash.io" },
+        { UPSTASH_REDIS_REST_TOKEN: "test-token" },
+      ]) {
+        delete process.env.UPSTASH_REDIS_REST_URL;
+        delete process.env.UPSTASH_REDIS_REST_TOKEN;
+        Object.assign(process.env, credentials);
+
+        const result = await checkRateLimit({ key: "production-missing-redis" });
+        expect(result.limited).toBe(true);
+        expect(result.retryAfter).toBeGreaterThan(0);
+      }
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previousNodeEnv;
+    }
+  });
+
   test("fail-closed on malformed Redis response shape (no silent bypass)", async () => {
     process.env.UPSTASH_REDIS_REST_URL = "https://example.upstash.io";
     process.env.UPSTASH_REDIS_REST_TOKEN = "test-token";

@@ -164,7 +164,7 @@ HERMAS (platform supervisor) owns delegation, continuity, approval-gates, and he
 | AI: Planner / Verifier | Google Gemini 2.5 Flash (+ `gemini-3.5-flash-lite` pool fallback — see `route.ts:87-97`) |
 | AI: Router | Groq `llama-3.3-70b-versatile` (override via `GROQ_ROUTER_MODEL`) |
 | Database | Supabase (Postgres + Auth + RLS, `private.*` helpers, `select auth.uid()` pattern) |
-| Rate-limit ledger | Upstash Redis in prod, in-memory fallback in dev |
+| Rate-limit ledger | Upstash Redis in prod (fails closed if unavailable), in-memory fallback in dev/test |
 | Hosting | Vercel |
 | Tests | Vitest (unit) + Playwright (e2e) + golden-task harness (`eval/run-eval.js`) |
 
@@ -303,7 +303,7 @@ Auto-create personal workspace on signup (`handle_new_user()` trigger).
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | ✅ P0 | Client DB access (anon only — never service-role) |
 | `SUPABASE_SERVICE_ROLE_KEY` | ✅ P0 | Server DB access — server-only, NEVER `NEXT_PUBLIC_`-prefixed |
 | `APOLLO_API_KEY` | Optional | `prospect_search` counts (search/enrich only — never outreach) |
-| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Prod only | Shared rate-limit ledger; unset ⇒ in-memory fallback (dev/test) |
+| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Required in prod | Shared rate-limit ledger; missing/incomplete credentials or Redis errors deny requests in production; in-memory fallback is dev/test only |
 | `GEMINI_PLANNER_MODEL` / `GEMINI_VERIFIER_MODEL` / `GROQ_ROUTER_MODEL` (+ `GEMINI_GROUNDING_MODEL`) | Optional | Model overrides (defaults: `gemini-2.5-flash` / `llama-3.3-70b-versatile`; re-verify IDs day-of) |
 | `RESEND_API_KEY` | P1 only | Email campaigns (Resend; delivery wiring out-of-scope v1) |
 
