@@ -114,7 +114,7 @@ describe("Startup Publish & Shareable Memo API", () => {
       auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: userId } } }) },
     } as unknown as ServerClientMock);
 
-    let updatedPayload: Record<string, unknown> | null = null;
+    const updatedPayload: { value?: Record<string, unknown> } = {};
     const fakeAdmin = {
       from: vi.fn(() => ({
         select: vi.fn().mockReturnThis(),
@@ -124,7 +124,7 @@ describe("Startup Publish & Shareable Memo API", () => {
           error: null,
         }),
         update: vi.fn().mockImplementation((p: Record<string, unknown>) => {
-          updatedPayload = p;
+          updatedPayload.value = p;
           return { eq: vi.fn().mockResolvedValue({ error: null }) };
         }),
       })),
@@ -141,8 +141,8 @@ describe("Startup Publish & Shareable Memo API", () => {
     expect(body.success).toBe(true);
     expect(body.is_public).toBe(true);
     expect(body.public_id).toBeDefined();
-    expect(updatedPayload?.is_public).toBe(true);
-    expect(updatedPayload?.public_id).toBeDefined();
+    expect(updatedPayload.value?.is_public).toBe(true);
+    expect(updatedPayload.value?.public_id).toBeDefined();
   });
 
   test("DELETE revokes public access", async () => {
