@@ -2,7 +2,7 @@
 
 ## Decision: NO-GO
 
-The repository is not verified as production-ready. Local implementation work has been completed for the clarification workflow, validation phase display, public API rate limiting/body limits, shared prompt/HTML helpers, and SEO/GEO routes. SEO and workflow changes are currently integrated in the local checkout, but no production deployment or database migration has been performed.
+The repository is not verified as production-ready. Local implementation work has been completed for the clarification workflow, validation phase display, public API rate limiting/body limits, shared prompt/HTML helpers, and SEO/GEO routes. SEO and workflow changes are integrated in the local checkout, but no new release deployment or database migration has been performed in this session.
 
 ## Changes in this update
 
@@ -33,17 +33,19 @@ The repository is not verified as production-ready. Local implementation work ha
 
 - GitHub CLI has no authenticated session, so the local commits cannot be pushed.
 - The repository's GitHub Actions workflow runs CI on push/PR but defines no deployment step. No Vercel CLI or connected Vercel deployment integration is present.
-- The connected Cloudflare account lists only the `e-menu` and `safespace` Pages projects, neither of which is this AI-OS application. The connected Sites inventory is empty and the repository has no `.openai/hosting.json`. No matching deployment target was available, so deployment cannot be verified or initiated safely.
+- Vercel project `ai-hackathon` is now confirmed as the project serving `ai-hackathon-gray.vercel.app`. Its current Production deployment still points to commit `43f12e0` from Oct 12, not this local `main` head. The dashboard reports that environment-variable changes require a new deployment.
+- The Vercel Production environment already had both `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`. The URL was refreshed to the active Upstash database endpoint; Vercel confirms the URL update. The token value is write-only and was not exposed, so its match with the current Upstash credential remains unverified. `apps/web/.env.local` now contains both values, and an authenticated Upstash REST `PING` returned `PONG` using the copied token.
+- The connected Cloudflare account lists only the `e-menu` and `safespace` Pages projects, neither of which is this AI-OS application. The connected Sites inventory is empty and the repository has no `.openai/hosting.json`. Vercel is the verified hosting target; deployment still requires green checks and the correct current release commit.
 - The connected Supabase account does not expose the project configured by this checkout. No remote schema state was verified and no migration was applied.
 - The Supabase access token pasted in chat is exposed; do not reuse it. Revoke it and create a replacement through a secure credential manager before future use.
 - A Google OAuth client secret is present in an ignored local Playwright artifact. Revoke/rotate it and securely remove the artifact; the host policy blocked deletion from this session.
-- Production must have valid `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` values or the public API will return rate-limit failures by design.
+- The Upstash token currently saved in Vercel Production has not been compared with the current token; until a new deployment confirms connectivity, Production rate-limited endpoints may fail closed.
 
 ## Required to reach GO
 
 1. Run the full test suite, typecheck, lint, and production build in isolated CI; fix all failures and warnings that affect release.
 2. Upgrade Next.js and its matching `eslint-config-next` to a patched release, refresh the lockfile, and repeat verification.
-3. Verify production environment values, especially the site URL and Upstash credentials.
+3. Verify the Vercel Production token matches the active Upstash database and confirm the production site URL; then redeploy after CI passes so the updated Redis URL takes effect.
 4. Authenticate GitHub/deployment access and verify the exact release workflow before pushing or deploying.
 5. Verify the app's Supabase project identity, schema/migration crosswalk, and production behavior before any database change.
 6. Revoke the exposed Google OAuth client secret and remove the ignored local secret artifact through an authorized cleanup path.
