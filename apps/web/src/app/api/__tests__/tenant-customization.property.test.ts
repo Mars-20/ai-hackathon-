@@ -307,7 +307,7 @@ describe("tenant pack isolation (Req 7.3, 7.5)", () => {
   });
 
   test("enabling and disabling a pack is isolated per tenant", async () => {
-    const { manager, packSettings } = buildManager();
+    const { manager } = buildManager();
     await manager.enablePack(TENANT_ID, "brand-identity");
     await manager.disablePack(OTHER_TENANT_ID, "brand-identity");
 
