@@ -1,4 +1,5 @@
 import * as fc from "fast-check";
+import path from "node:path";
 import { describe, expect, test } from "vitest";
 
 import {
@@ -15,7 +16,7 @@ import {
   type WorkspacePackSetting,
 } from "@/lib/white-label/tenant-customization";
 
-const REPO_ROOT = "..\\..";
+const REPO_ROOT = path.resolve(process.cwd(), "..", "..");
 const WHITE_LABEL_MIGRATION = "supabase/migrations/20261016000000_white_label.sql";
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
