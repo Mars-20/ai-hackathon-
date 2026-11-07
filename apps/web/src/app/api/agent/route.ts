@@ -480,7 +480,7 @@ async function callAIWithFallback({
   trace: TraceEvent[];
   skillName: string;
   enableGrounding?: boolean;
-  groundingStatus?: { grounded: boolean; error?: string };
+  groundingStatus?: { grounded: boolean; error?: string; sourceUrls?: string[] };
   usageAcc?: AiUsage[];
   /**
    * Opts this call into the active Skill Pack playbook (requirement 1.3).
@@ -546,9 +546,9 @@ async function callAIWithFallback({
           if (groundingStatus) {
             const rAny = groundedResult.response as unknown as {
               candidates?: Array<{
-                groundingMetadata?: { webSearchQueries?: unknown[]; groundingSupports?: unknown[] };
+                groundingMetadata?: { webSearchQueries?: unknown[]; groundingSupports?: unknown[]; groundingChunks?: Array<{ web?: { uri?: unknown } }> };
               }>;
-              groundingMetadata?: { webSearchQueries?: unknown[]; groundingSupports?: unknown[] };
+              groundingMetadata?: { webSearchQueries?: unknown[]; groundingSupports?: unknown[]; groundingChunks?: Array<{ web?: { uri?: unknown } }> };
             };
             const gm =
               rAny?.candidates?.[0]?.groundingMetadata ?? rAny?.groundingMetadata;
@@ -556,6 +556,9 @@ async function callAIWithFallback({
               (gm?.webSearchQueries?.length || 0) > 0 ||
               (gm?.groundingSupports?.length || 0) > 0
             );
+            groundingStatus.sourceUrls = (gm?.groundingChunks ?? [])
+              .map((chunk) => chunk.web?.uri)
+              .filter((url): url is string => typeof url === "string" && isHttpUrl(url));
           }
           return groundedText;
         }
@@ -689,7 +692,19 @@ async function groundedSearch(
   // anti-hallucination proof — only URLs the Exa tool returned may carry
   // source_type web_search downstream. Fail-soft: empty search or zero
   // matched claims falls through to the Gemini → Groq chain below.
-  const exaSources = await searchExa(query);
+  const exaResults = await searchExa(query, process.env, (diagnostic) => {
+    trace?.push(makeTrace("tool", "tool_result", { tool: "exa_search", query, ...diagnostic }));
+  });
+  // A URL/title without searchable text cannot support a factual claim.
+  const exaSources = exaResults.filter((source) =>
+    source.highlights.some((highlight) => highlight.trim().length > 0)
+  );
+  if (exaResults.length > exaSources.length) {
+    trace?.push(makeTrace("skill:market-research", "verification", {
+      action: "exa_sources_without_highlights_excluded",
+      excluded_count: exaResults.length - exaSources.length,
+    }));
+  }
   if (exaSources.length > 0) {
     try {
       const sourceList = exaSources
@@ -770,7 +785,10 @@ Only include claims you can attribute to a specific source. Return 3-6 results. 
       const claimedGrounded = (parsedGrounded.results || []).filter(
         (r) => typeof r.claim === "string" && r.claim.trim().length > 0
       );
-      const validatedGrounded = claimedGrounded.filter((r) => isHttpUrl(r.url));
+      const allowedGroundingUrls = new Set(groundingStatus.sourceUrls ?? []);
+      const validatedGrounded = claimedGrounded.filter(
+        (r) => isHttpUrl(r.url) && allowedGroundingUrls.has(r.url)
+      );
       if (validatedGrounded.length > 0 && groundingStatus.grounded) {
         return { results: validatedGrounded, grounded: true, provider: "gemini" };
       }
@@ -853,8 +871,13 @@ Only include claims you can attribute to a specific source. Return 3-6 results. 
           (gm?.groundingSupports?.length || 0) > 0 ||
           (gm?.groundingChunks?.length || 0) > 0
         );
-        if (validated.length > 0 && hasGroundingProof) {
-          return { results: validated, grounded: true, provider: "gemini" };
+        const sourceUrls = (gm?.groundingChunks ?? [])
+          .map((chunk) => (chunk as { web?: { uri?: unknown } }).web?.uri)
+          .filter((url): url is string => typeof url === "string" && isHttpUrl(url));
+        const sourceUrlSet = new Set(sourceUrls);
+        const sourceMatched = validated.filter((item) => sourceUrlSet.has(item.url));
+        if (sourceMatched.length > 0 && hasGroundingProof) {
+          return { results: sourceMatched, grounded: true, provider: "gemini" };
         }
         if (validated.length > 0) {
           const stripped = validated.map((r) => ({
@@ -1300,19 +1323,11 @@ async function runMarketResearchSkill(
             collected_at: new Date().toISOString(),
           });
         } else {
-          allResults.push({
-            id: crypto.randomUUID(),
-            startup_id: startup.id,
-            assumption_id: criticalAssumption?.id,
-            evidence_type: "secondary",
-            grounding_status: "unverified",
-            claim: r.claim,
-            strength: "opinion",
-            collected_at: new Date().toISOString(),
-          });
+          // Model-only fallback text is not market evidence. Keep the failure
+          // visible in the trace, but do not store it beside sourced research.
           trace.push(
             makeTrace("skill:market-research", "verification", {
-              warning: "ungrounded",
+              warning: "ungrounded_claim_excluded",
               query,
               claim: r.claim.slice(0, 120),
               numeric: claimHasNumericContent(r.claim),
@@ -1970,9 +1985,10 @@ EXPERIMENT LADDER (experiment-design-coach — cheapest first):
 Tier 1 conversation ($0, hours) → Tier 2 signal test ($0-100, days) →
 Tier 3 concierge/Wizard-of-Oz ($50-500, weeks) → Tier 4 prototype
 ($500+, weeks). NEVER recommend Tier 4+ before exhausting Tiers 1-3.
-Match type to assumption: desirability/existence → interviews (n≥15);
-usage → concierge/WoZ (n≥10); willingness-to-pay → pre-order/pricing
-(n≥5); price level → Van Westendorp (n≥20); feasibility → spike/PoC.
+Match type to assumption: desirability/existence → exploratory interviews;
+usage → concierge/WoZ; willingness-to-pay → pre-order/pricing; price level →
+Van Westendorp; feasibility → spike/PoC. Do not describe a small sample as
+statistically representative; explain what the proposed sample can and cannot show.
 
 RULES (non-negotiable):
 1. Never recommend building the full product as the first test
@@ -1980,10 +1996,10 @@ RULES (non-negotiable):
 3. Questions must follow The Mom Test: ask about past behavior, NOT hypotheticals
 4. Never ask leading questions (no "Don't you think...", "Wouldn't you agree...")
 5. Include at least one question about the last time they experienced the problem
-6. Target at least 15 responses for statistical validity
+6. Set a realistic sample size for the method; never claim statistical validity from an arbitrary small sample
 7. Estimate realistic cost and time
 
-Design 4-7 interview/survey questions. Make them open-ended and past-behavior focused.`;
+Design 4-7 distinct questions suitable for the selected experiment. For interviews, use open-ended prompts only. For surveys, mix concise open-ended questions with neutral response formats only when they measure a concrete past behavior. Include a warm-up about the last time the problem occurred, current workaround, frequency, impact/cost, and prior attempts. Avoid hypotheticals, leading language, duplicate questions, assumptions about the respondent, and questions about liking the proposed product. Keep each question self-contained and plain-language.`;
 
   const rawText = await callAIWithFallback({
     prompt: composePrompt(prompt, companionCtx),
@@ -2010,7 +2026,8 @@ Design 4-7 interview/survey questions. Make them open-ended and past-behavior fo
   // Run leading-question validator on each question — hard-reject (Task 4):
   // !approved questions are filtered out, traced as leading_rejected,
   // never shown to founder.
-  const validatedQuestions = (parsed.questions || []).flatMap((q) => {
+  const validatedQuestions = (parsed.questions || []).slice(0, 7).flatMap((q) => {
+    if (typeof q.text !== "string" || q.text.trim().length < 8 || q.text.length > 500) return [];
     const validation = validateQuestion(q.text);
     if (!validation.approved) {
       trace.push(
@@ -2043,6 +2060,14 @@ Design 4-7 interview/survey questions. Make them open-ended and past-behavior fo
       },
     ];
   });
+
+  if (validatedQuestions.length < 4) {
+    trace.push(makeTrace("skill:survey-designer", "verification", {
+      warning: "question_set_incomplete",
+      accepted_questions: validatedQuestions.length,
+      expected_minimum: 4,
+    }));
+  }
 
   const experiment: Experiment = {
     id: crypto.randomUUID(),

@@ -29,6 +29,12 @@ export interface GroundedClaim {
 }
 
 type Env = Record<string, string | undefined>;
+export type ExaSearchDiagnostic =
+  | { status: "missing_key" }
+  | { status: "success"; result_count: number }
+  | { status: "http_error"; http_status: number }
+  | { status: "malformed_response" }
+  | { status: "network_error" };
 
 /** Trimmed EXA_API_KEY, or "" when unconfigured. */
 export function getExaKey(env: Env = process.env): string {
@@ -36,16 +42,37 @@ export function getExaKey(env: Env = process.env): string {
 }
 
 function isHttpUrl(url: unknown): url is string {
-  return typeof url === "string" && /^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(url);
+  if (typeof url !== "string" || !url.trim()) return false;
+  try {
+    const parsed = new URL(url);
+    return (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      parsed.hostname.length > 0 &&
+      !parsed.username &&
+      !parsed.password
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**
  * Run one Exa /search call with the skill-recommended request.
  * Never throws: every failure mode resolves to [].
  */
-export async function searchExa(query: string, env: Env = process.env): Promise<ExaSource[]> {
+export async function searchExa(
+  query: string,
+  env: Env = process.env,
+  onDiagnostic?: (diagnostic: ExaSearchDiagnostic) => void
+): Promise<ExaSource[]> {
+  const report = (diagnostic: ExaSearchDiagnostic) => {
+    try { onDiagnostic?.(diagnostic); } catch { /* diagnostics must never fail search */ }
+  };
   const key = getExaKey(env);
-  if (!key) return [];
+  if (!key) {
+    report({ status: "missing_key" });
+    return [];
+  }
   const timeoutMs = resolveTimeoutMs(env.EXA_SEARCH_TIMEOUT_MS, 20_000);
   try {
     const res = await withTimeout(
@@ -63,10 +90,20 @@ export async function searchExa(query: string, env: Env = process.env): Promise<
     );
     if (!res.ok) {
       console.warn(`[Exa search] non-OK status ${res.status}, falling through`);
+      report({ status: "http_error", http_status: res.status });
       return [];
     }
-    const body = (await res.json()) as { results?: unknown };
-    if (!Array.isArray(body?.results)) return [];
+    let body: { results?: unknown };
+    try {
+      body = (await res.json()) as { results?: unknown };
+    } catch {
+      report({ status: "malformed_response" });
+      return [];
+    }
+    if (!Array.isArray(body?.results)) {
+      report({ status: "malformed_response" });
+      return [];
+    }
     const out: ExaSource[] = [];
     for (const r of body.results) {
       const item = r as {
@@ -85,9 +122,11 @@ export async function searchExa(query: string, env: Env = process.env): Promise<
       }
       out.push(src);
     }
+    report({ status: "success", result_count: out.length });
     return out;
   } catch (err) {
     console.warn("[Exa search] failed, falling through:", err);
+    report({ status: "network_error" });
     return [];
   }
 }

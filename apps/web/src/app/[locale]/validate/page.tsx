@@ -321,7 +321,13 @@ function EvidenceCard({ e, idx }: { e: Evidence; idx: number }) {
                   className="cite-link ms-auto"
                 >
                   <ExternalLink className="w-3 h-3" />
-                  {tVal("cards.source")}
+                  {(() => {
+                    try {
+                      return new URL(e.source_url!).hostname.replace(/^www\./, "");
+                    } catch {
+                      return tVal("cards.source");
+                    }
+                  })()}
                 </a>
               )
             )}

@@ -53,6 +53,7 @@ describe("searchExa", () => {
         },
         { title: "No URL here", url: "", highlights: ["x"] },
         { title: "Bad URL", url: "notaurl", highlights: [] },
+        { title: "Credential URL", url: "https://user:pass@example.com/private", highlights: ["x"] },
         { title: "No highlights", url: "https://example.com/plain" },
       ],
     });
@@ -70,8 +71,10 @@ describe("searchExa", () => {
 
   test("returns [] without calling fetch when the key is missing", async () => {
     const fetchMock = stubFetchOnce({ results: [] });
-    await expect(searchExa("q", {})).resolves.toEqual([]);
+    const onDiagnostic = vi.fn();
+    await expect(searchExa("q", {}, onDiagnostic)).resolves.toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(onDiagnostic).toHaveBeenCalledWith({ status: "missing_key" });
   });
 
   test("returns [] on non-OK status", async () => {
@@ -90,6 +93,13 @@ describe("searchExa", () => {
   test("returns [] on malformed body", async () => {
     stubFetchOnce({ results: "nope" });
     await expect(searchExa("q", { EXA_API_KEY: "k" })).resolves.toEqual([]);
+  });
+
+  test("reports successful searches without exposing credentials", async () => {
+    stubFetchOnce({ results: [{ title: "A", url: "https://a.example", highlights: ["Fact"] }] });
+    const onDiagnostic = vi.fn();
+    await searchExa("q", { EXA_API_KEY: "secret-key" }, onDiagnostic);
+    expect(onDiagnostic).toHaveBeenCalledWith({ status: "success", result_count: 1 });
   });
 });
 
