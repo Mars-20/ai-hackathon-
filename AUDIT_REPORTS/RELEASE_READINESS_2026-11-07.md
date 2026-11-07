@@ -20,12 +20,13 @@ The repository is not verified as production-ready. Local implementation work ha
 - English and Arabic message JSON parsed successfully and retained both existing and newly added sections after conflict resolution.
 - No application tests, lint, typecheck, or production build were executed in this environment. The applicable security-audit workflow requires an OS-enforced isolated sandbox for executing project code; that sandbox is unavailable here.
 - Existing local logs from the earlier audit record 6 failing tests/timeouts out of 1,535, 65 lint errors, and 43 warnings. Those results are not a fresh post-change run and must be rechecked in an approved isolated CI environment.
-- The installed Next.js version remains pinned to 15.5.27, which was flagged in the prior audit as affected by a critical upstream advisory. It has not been upgraded because dependency installation/build verification is not available here.
+- The installed Next.js version remains pinned to 15.5.27. The [maintainer advisory](https://github.com/vercel/next.js/security/advisories/GHSA-2464-fhr4-w9xw) marks versions through 15.5.27 affected by critical image optimization RCE (when deployed on glibc Linux); 15.5.28 is the patched minimum. Next.js 15.5.29 was released on Nov 3 and includes additional moderate fixes. The [security update](https://nextjs.org/blog/nextjs-security-update-october-14-2026) also recommends sharp 0.35.5 or later as a workaround; the lockfile currently contains sharp 0.34.5. No dependency upgrade was made because safe lockfile resolution/install verification is unavailable here.
 
 ## External release blockers
 
 - GitHub CLI has no authenticated session, so the local commits cannot be pushed.
-- No authenticated deployment target was available, so application deployment cannot be verified or initiated.
+- The repository's GitHub Actions workflow runs CI on push/PR but defines no deployment step. No Vercel CLI or connected Vercel deployment integration is present.
+- The connected Cloudflare account lists only the `e-menu` and `safespace` Pages projects, neither of which is this AI-OS application. The connected Sites inventory is empty and the repository has no `.openai/hosting.json`. No matching deployment target was available, so deployment cannot be verified or initiated safely.
 - The connected Supabase account does not expose the project configured by this checkout. No remote schema state was verified and no migration was applied.
 - The Supabase access token pasted in chat is exposed; do not reuse it. Revoke it and create a replacement through a secure credential manager before future use.
 - Production must have valid `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` values or the public API will return rate-limit failures by design.
