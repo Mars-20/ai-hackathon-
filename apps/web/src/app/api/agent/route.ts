@@ -760,7 +760,11 @@ Rules: every claim MUST come from the sources; every url MUST be copied exactly 
     // groundingStatus defaults to ungrounded; only true groundingMetadata flips it.
     // groundingStatus.error carries the helper's grounded-attempt failure, if any.
     // Declared here so both the helper attempt and the direct variants below can report.
-    const groundingStatus: { grounded: boolean; error?: string } = { grounded: false };
+    const groundingStatus: {
+      grounded: boolean;
+      error?: string;
+      sourceUrls?: string[];
+    } = { grounded: false };
     try {
       // Helper attempt: only true groundingMetadata flips groundingStatus.
       const groundedText = await callAIWithFallback({

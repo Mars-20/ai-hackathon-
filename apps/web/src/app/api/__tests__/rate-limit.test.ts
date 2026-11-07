@@ -120,8 +120,7 @@ describe("rate-limit (Task 5)", () => {
   });
 
   test("fails closed in production when Upstash credentials are missing or incomplete", async () => {
-    const previousNodeEnv = process.env.NODE_ENV;
-    process.env.NODE_ENV = "production";
+    vi.stubEnv("NODE_ENV", "production");
     const fetchSpy = vi.spyOn(globalThis, "fetch");
 
     try {
@@ -140,8 +139,7 @@ describe("rate-limit (Task 5)", () => {
       }
       expect(fetchSpy).not.toHaveBeenCalled();
     } finally {
-      if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
-      else process.env.NODE_ENV = previousNodeEnv;
+      vi.unstubAllEnvs();
     }
   });
 
