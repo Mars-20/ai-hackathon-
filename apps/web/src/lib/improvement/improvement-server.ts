@@ -426,8 +426,7 @@ export function createImprovementRecorder(
  * the port at all, so it cannot be stored.
  */
 export function createNegativeFeedbackRecorder(
-  pipeline: SelfImprovementPipeline,
-  idFactory: () => string = () => randomUUID()
+  pipeline: SelfImprovementPipeline
 ): (
   sessionId: string,
   context: FeedbackContext

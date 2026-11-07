@@ -92,8 +92,8 @@ export default function ConversationalSurveyPage() {
           { id: "msg_welcome", sender: "bot", text: welcomeText, timestamp: new Date() },
           { id: "msg_q0", sender: "bot", text: firstQ, timestamp: new Date() },
         ]);
-      } catch (err: any) {
-        setError(err.message || String(err));
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message || String(err) : String(err));
       } finally {
         setLoading(false);
       }
@@ -199,8 +199,8 @@ export default function ConversationalSurveyPage() {
       }
 
       setIsCompleted(true);
-    } catch (err: any) {
-      alert(err.message || String(err));
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message || String(err) : String(err));
     } finally {
       setSubmitting(false);
     }

@@ -74,9 +74,18 @@ describe("Surveys Engine & Primary Evidence Helpers", () => {
     });
 
     it("never throws on null/missing answer_text", () => {
-      expect(() => (computeResponseRung as any)([{ question_id: "q1" }], null, 0)).not.toThrow();
-      expect(() => (computeResponseRung as any)(["hi"], null, 0)).not.toThrow();
-      expect(() => (computeResponseRung as any)([{ question_id: "q1", answer_text: null }], null, 0)).not.toThrow();
+      const malformedAnswerSets: unknown[] = [
+        [{ question_id: "q1" }],
+        ["hi"],
+        [{ question_id: "q1", answer_text: null }],
+      ];
+      for (const answerSet of malformedAnswerSets) {
+        expect(() => computeResponseRung(
+          answerSet as Parameters<typeof computeResponseRung>[0],
+          null,
+          0,
+        )).not.toThrow();
+      }
     });
   });
 

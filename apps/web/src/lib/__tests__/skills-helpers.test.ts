@@ -5,7 +5,6 @@ import {
   buildIcpSummary,
   buildMarketCtx,
   marketBlock,
-  fallbackIcpProfile,
   parseIcpProfile,
   parseInvestorScorecard,
   sliceTraceForPersist,

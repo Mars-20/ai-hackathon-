@@ -18,6 +18,8 @@ The repository is not verified as production-ready. Local implementation work ha
 - Made the shared rate-limit gate fail closed in production when either Upstash credential is missing, so companion and subscription routes no longer fall back to per-instance memory. Updated setup docs and added a production-config test; it was not executed.
 - Fixed the CI typecheck failures in the production grounding metadata type and used Vitest's environment stubbing API in the rate-limit test.
 - Fixed the eval bridge's extensionless TypeScript import, and pinned both Vitest and its coverage provider to the same version in the coverage workflow.
+- Replaced unsafe untyped values across the lint-failing application and test files with validated schemas, explicit mock boundaries, and `unknown` error handling. The public memo now validates RPC/direct-query shapes and only renders HTTP(S) source links.
+- Persisted safe assistant tool-result URLs alongside deterministic card data, so returned links survive history reloads without entering the strict tool-argument schema. Added coverage for the reserved carrier and unsafe URL rejection.
 
 ## Verification evidence and limits
 
@@ -25,7 +27,7 @@ The repository is not verified as production-ready. Local implementation work ha
 - README and `.env.example` now state that Upstash is mandatory in production and missing/incomplete configuration denies requests; the local memory limiter is development/test-only.
 - English and Arabic message JSON parsed successfully and retained both existing and newly added sections after conflict resolution.
 - English and Arabic message JSON parsed successfully and have matching 1,068-key shapes after the manager-role UI addition.
-- GitHub Actions run #86 on commit `6a17c7a` confirmed the original typecheck failures. Run #87 on `d9bdbbd` passed the eval job, including its 8/8 golden-task evaluation, but failed the gate and E2E build because the repository lint step reports 66 errors and 43 warnings across existing files. The coverage job ran tests but failed its final coverage step; run #88 is needed to verify the aligned Vitest/provider pin. No local project tests, lint, typecheck, or production build were run in this environment because the applicable security-audit workflow requires an OS-enforced isolated sandbox for executing project code, which is unavailable here.
+- GitHub Actions run #86 on commit `6a17c7a` confirmed the original typecheck failures. Runs #87 (`d9bdbbd`) and #88 (`57ede7d`) passed eval 8/8 but failed the gate and E2E build because lint reported 66 errors and 43 warnings. Run #88 also showed Vitest 5's Node 22.12+ engine requirement while the gate, E2E, and coverage jobs used Node 20; those jobs are now set to Node 22 for the next run. Coverage executed many tests but still failed its final step; the exact final coverage error needs investigation. No local project tests, lint, typecheck, or production build were run because the applicable security-audit workflow requires an OS-enforced isolated sandbox for executing project code, which is unavailable here.
 - The tracked-file credential-pattern scan is clean after the fixture adjustment. A separate scan of ignored local Playwright artifacts found one file containing a Google OAuth client secret. It is not tracked by Git; its contents were not displayed or reused. An attempt to remove that verified local artifact was rejected by the host execution policy, so it remains on disk pending secure removal. Revoke/rotate the corresponding Google OAuth client secret immediately and remove the local artifact through an authorized cleanup path.
 - HERMAS pack delegation is intentionally deferred by the product spec (§5.0): the current release has one Skill Pack, so the full multi-pack supervisor loop is out of scope. The default runner stub raises `PackRuntimeUnavailableError`; this is consistent with that documented deferral and should not be presented as a shipped capability. Revisit when a second Skill Pack is approved for scope.
 - The earlier local logs recorded 6 failing tests/timeouts out of 1,535, 65 lint errors, and 43 warnings. CI now independently confirms a broader lint gate failure (66 errors, 43 warnings); the previous test results remain stale and need a clean run after lint/build blockers are resolved.
@@ -44,7 +46,7 @@ The repository is not verified as production-ready. Local implementation work ha
 
 ## Required to reach GO
 
-1. Resolve the existing lint gate errors, then rerun CI. Run #87's eval 8/8 passed; coverage-provider alignment is pending verification in the next CI run.
+1. Resolve remaining lint findings and rerun CI. Runs #87 and #88 passed eval 8/8; the next CI run will verify the Node 22 change, updated types, and persisted tool-result URLs.
 2. Upgrade Next.js and its matching `eslint-config-next` to a patched release, refresh the lockfile, and repeat verification.
 3. Verify the Vercel Production token matches the active Upstash database and confirm the production site URL; then redeploy after CI passes so the updated Redis URL takes effect.
 4. Confirm Vercel's automatic `main` deployment behavior, then deploy only the verified release commit after all quality and security gates pass.

@@ -7,19 +7,14 @@ import {
   Briefcase,
   Calendar,
   CheckCircle2,
-  Clock,
   Compass,
   DollarSign,
-  Flame,
-  HelpCircle,
-  Layers,
   LineChart,
   PieChart,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
   Target,
-  TrendingUp,
   Users,
   Zap,
 } from "lucide-react";
@@ -502,7 +497,7 @@ export async function ReportOnePagerSection({
   startup: ReportStartup;
   locale: AppLocale;
 }) {
-  const t = await getTranslations("reports.suite.onePager");
+  const t = await getTranslations({ locale, namespace: "reports.suite.onePager" });
 
   return (
     <div className="one-pager-container space-y-6">

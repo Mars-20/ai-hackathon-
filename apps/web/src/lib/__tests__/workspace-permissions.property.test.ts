@@ -17,8 +17,6 @@ import {
   checkPermissionSync,
   isWorkspaceRole,
   permissionCacheKey,
-  type WorkspaceAction,
-  type WorkspaceRole,
 } from "@/lib/workspace/workspace-manager";
 
 const FC_SEED = process.env.FC_SEED ? Number(process.env.FC_SEED) : undefined;

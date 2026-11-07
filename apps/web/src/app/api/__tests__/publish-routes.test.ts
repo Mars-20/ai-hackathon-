@@ -19,6 +19,8 @@ import {
 
 const mockedClient = vi.mocked(createServerSupabaseClient);
 const mockedService = vi.mocked(createServiceRoleClient);
+type ServerClientMock = Awaited<ReturnType<typeof createServerSupabaseClient>>;
+type ServiceClientMock = ReturnType<typeof createServiceRoleClient>;
 
 describe("Startup Publish & Shareable Memo API", () => {
   const startupId = "33333333-3333-3333-3333-333333333333";
@@ -31,7 +33,7 @@ describe("Startup Publish & Shareable Memo API", () => {
   test("GET returns 401 when unauthenticated", async () => {
     mockedClient.mockResolvedValue({
       auth: { getUser: vi.fn().mockResolvedValue({ data: { user: null } }) },
-    } as any);
+    } as unknown as ServerClientMock);
 
     const req = new NextRequest(`http://localhost/api/startups/${startupId}/publish`);
     const res = await publishGET(req, { params: Promise.resolve({ id: startupId }) });
@@ -41,7 +43,7 @@ describe("Startup Publish & Shareable Memo API", () => {
   test("GET returns 403 for non-owner non-member", async () => {
     mockedClient.mockResolvedValue({
       auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: "intruder" } } }) },
-    } as any);
+    } as unknown as ServerClientMock);
     const fakeAdmin = {
       from: vi.fn((table: string) => {
         if (table === "startups") {
@@ -61,10 +63,10 @@ describe("Startup Publish & Shareable Memo API", () => {
             maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
           };
         }
-        return {} as any;
+        return {};
       }),
     };
-    mockedService.mockReturnValue(fakeAdmin as any);
+    mockedService.mockReturnValue(fakeAdmin as unknown as ServiceClientMock);
 
     const req = new NextRequest(`http://localhost/api/startups/${startupId}/publish`);
     const res = await publishGET(req, { params: Promise.resolve({ id: startupId }) });
@@ -74,7 +76,7 @@ describe("Startup Publish & Shareable Memo API", () => {
   test("DELETE returns 403 for non-owner", async () => {
     mockedClient.mockResolvedValue({
       auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: "intruder" } } }) },
-    } as any);
+    } as unknown as ServerClientMock);
     const fakeAdmin = {
       from: vi.fn((table: string) => {
         if (table === "startups") {
@@ -95,10 +97,10 @@ describe("Startup Publish & Shareable Memo API", () => {
             maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
           };
         }
-        return { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }), update: vi.fn().mockReturnThis() } as any;
+        return { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }), update: vi.fn().mockReturnThis() };
       }),
     };
-    mockedService.mockReturnValue(fakeAdmin as any);
+    mockedService.mockReturnValue(fakeAdmin as unknown as ServiceClientMock);
 
     const req = new NextRequest(`http://localhost/api/startups/${startupId}/publish`, {
       method: "DELETE",
@@ -110,9 +112,9 @@ describe("Startup Publish & Shareable Memo API", () => {
   test("POST publishes memo and generates public_id", async () => {
     mockedClient.mockResolvedValue({
       auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: userId } } }) },
-    } as any);
+    } as unknown as ServerClientMock);
 
-    let updatedPayload: any = null;
+    let updatedPayload: Record<string, unknown> | null = null;
     const fakeAdmin = {
       from: vi.fn(() => ({
         select: vi.fn().mockReturnThis(),
@@ -121,13 +123,13 @@ describe("Startup Publish & Shareable Memo API", () => {
           data: { id: startupId, owner_id: userId, workspace_id: null, is_public: false, public_id: null },
           error: null,
         }),
-        update: vi.fn().mockImplementation((p: any) => {
+        update: vi.fn().mockImplementation((p: Record<string, unknown>) => {
           updatedPayload = p;
           return { eq: vi.fn().mockResolvedValue({ error: null }) };
         }),
       })),
     };
-    mockedService.mockReturnValue(fakeAdmin as any);
+    mockedService.mockReturnValue(fakeAdmin as unknown as ServiceClientMock);
 
     const req = new NextRequest(`http://localhost/api/startups/${startupId}/publish`, {
       method: "POST",
@@ -139,14 +141,14 @@ describe("Startup Publish & Shareable Memo API", () => {
     expect(body.success).toBe(true);
     expect(body.is_public).toBe(true);
     expect(body.public_id).toBeDefined();
-    expect(updatedPayload.is_public).toBe(true);
-    expect(updatedPayload.public_id).toBeDefined();
+    expect(updatedPayload?.is_public).toBe(true);
+    expect(updatedPayload?.public_id).toBeDefined();
   });
 
   test("DELETE revokes public access", async () => {
     mockedClient.mockResolvedValue({
       auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: userId } } }) },
-    } as any);
+    } as unknown as ServerClientMock);
 
     let revoked = false;
     const fakeAdmin = {
@@ -157,13 +159,13 @@ describe("Startup Publish & Shareable Memo API", () => {
           data: { id: startupId, owner_id: userId, workspace_id: null, public_id: "pub1", is_public: true },
           error: null,
         }),
-        update: vi.fn().mockImplementation((p: any) => {
+        update: vi.fn().mockImplementation((p: Record<string, unknown>) => {
           if (p.is_public === false) revoked = true;
           return { eq: vi.fn().mockResolvedValue({ error: null }) };
         }),
       })),
     };
-    mockedService.mockReturnValue(fakeAdmin as any);
+    mockedService.mockReturnValue(fakeAdmin as unknown as ServiceClientMock);
 
     const req = new NextRequest(`http://localhost/api/startups/${startupId}/publish`, {
       method: "DELETE",

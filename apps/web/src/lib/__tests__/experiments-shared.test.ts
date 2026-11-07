@@ -36,7 +36,11 @@ function makeClient(state: {
   const updated: Array<{ id: string; patch: Record<string, unknown> }> = [];
   const table = (name: "startups" | "experiments") => ({
     select: () => table(name),
-    eq: (_col: string, _val: unknown) => table(name),
+    eq: (_col: string, _val: unknown) => {
+      void _col;
+      void _val;
+      return table(name);
+    },
     maybeSingle: async () => {
       if (name === "startups") {
         const row =

@@ -104,7 +104,6 @@ export function parseIcpProfile(text: string): IcpProfile | null {
     for (const k of ["role_title", "context", "pain", "workaround", "buying_authority"])
       if (typeof o[k] !== "string") return null;
     const str = (v: unknown): string => (typeof v === "string" ? v : "unknown");
-    const sub = (v: unknown): { value: string } => ({ value: str(isRecord(v) ? v.value : undefined) });
     // Task 4 DELTA-3: preserve read-only bottom-up formula optionals when
     // they are non-empty strings; anything else is dropped (fail-soft).
     const formula = (v: unknown): Partial<Sized> => {

@@ -31,8 +31,7 @@ export interface AmbiguityReport {
  * or missing operational parameters before the agent takes action.
  */
 export function detectInputAmbiguities(
-  text: string,
-  context?: { domain?: string; stage?: string }
+  text: string
 ): AmbiguityReport {
   const missing: string[] = [];
   const questions: ClarificationQuestion[] = [];

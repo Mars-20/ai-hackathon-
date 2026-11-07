@@ -60,6 +60,7 @@ class FQ {
     private table: string,
   ) {}
   select(..._args: unknown[]): this {
+    void _args;
     return this;
   }
   eq(col: string, val: unknown): this {
@@ -82,6 +83,7 @@ class FQ {
     return this;
   }
   upsert(row: Row, _opts?: unknown): this {
+    void _opts;
     this.rowsToInsert = [{ ...row }];
     this.isUpsert = true;
     return this;

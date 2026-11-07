@@ -33,7 +33,6 @@ import { SandboxManager, type SandboxResult } from "@/lib/registry/sandbox-manag
 import {
   ApprovalGate,
   prioritizeMessages as prioritizeMessagesPure,
-  guardVerifierDecision,
   supabaseAuditRecorder,
   type AuditRecorder,
 } from "./approval-gate";
@@ -53,7 +52,6 @@ import {
   type PackResult,
   type PendingMessage,
   type UserRequest,
-  type VerifierDecision,
 } from "./types";
 import {
   HERMAS_EVENT_TYPES,
@@ -1448,8 +1446,7 @@ const defaultClassifier = async (
  * Pack matched degrades instead of failing.
  */
 const defaultRunPack = async (
-  packId: string,
-  _context: PackContext
+  packId: string
 ): Promise<PackResult> => {
   throw new PackRuntimeUnavailableError(packId);
 };

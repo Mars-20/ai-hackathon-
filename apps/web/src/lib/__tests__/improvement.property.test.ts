@@ -92,6 +92,7 @@ class FakeCriteriaStore {
   constructor(private readonly _criteria: AcceptanceCriteria | null) {}
 
   async load(_packId: string): Promise<AcceptanceCriteria | null> {
+    void _packId;
     return this._criteria;
   }
 }

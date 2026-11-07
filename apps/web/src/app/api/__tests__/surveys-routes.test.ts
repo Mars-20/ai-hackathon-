@@ -18,6 +18,8 @@ import { GET as liveSurveyGET } from "@/app/api/surveys/live/route";
 
 const mockedClient = vi.mocked(createServerSupabaseClient);
 const mockedService = vi.mocked(createServiceRoleClient);
+type ServerClientMock = Awaited<ReturnType<typeof createServerSupabaseClient>>;
+type ServiceClientMock = ReturnType<typeof createServiceRoleClient>;
 
 describe("Surveys API Routes & Evidence Integration", () => {
   const startupId = "11111111-1111-1111-1111-111111111111";
@@ -43,8 +45,8 @@ describe("Surveys API Routes & Evidence Integration", () => {
   test("create survey returns 401 when unauthenticated", async () => {
     mockedClient.mockResolvedValue({
       auth: { getUser: vi.fn().mockResolvedValue({ data: { user: null } }) },
-    } as any);
-    mockedService.mockReturnValue({ from: vi.fn() } as any);
+    } as unknown as ServerClientMock);
+    mockedService.mockReturnValue({ from: vi.fn() } as unknown as ServiceClientMock);
 
     const req = new NextRequest("http://localhost/api/surveys/create", {
       method: "POST",
@@ -62,7 +64,7 @@ describe("Surveys API Routes & Evidence Integration", () => {
   test("create survey forbids non-owner non-member", async () => {
     mockedClient.mockResolvedValue({
       auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: "intruder" } } }) },
-    } as any);
+    } as unknown as ServerClientMock);
     const fakeAdmin = {
       from: vi.fn((table: string) => {
         if (table === "startups") {
@@ -82,10 +84,10 @@ describe("Surveys API Routes & Evidence Integration", () => {
             maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
           };
         }
-        return {} as any;
+        return {};
       }),
     };
-    mockedService.mockReturnValue(fakeAdmin as any);
+    mockedService.mockReturnValue(fakeAdmin as unknown as ServiceClientMock);
 
     const req = new NextRequest("http://localhost/api/surveys/create", {
       method: "POST",
@@ -105,7 +107,7 @@ describe("Surveys API Routes & Evidence Integration", () => {
       auth: {
         getUser: vi.fn().mockResolvedValue({ data: { user: { id: "user_1" } } }),
       },
-    } as any);
+    } as unknown as ServerClientMock);
 
     const fakeAdmin = {
       from: vi.fn((table: string) => {
@@ -135,10 +137,10 @@ describe("Surveys API Routes & Evidence Integration", () => {
             }),
           };
         }
-        return {} as any;
+        return {};
       }),
     };
-    mockedService.mockReturnValue(fakeAdmin as any);
+    mockedService.mockReturnValue(fakeAdmin as unknown as ServiceClientMock);
 
     const req = new NextRequest("http://localhost/api/surveys/create", {
       method: "POST",
@@ -188,10 +190,10 @@ describe("Surveys API Routes & Evidence Integration", () => {
             }),
           };
         }
-        return {} as any;
+        return {};
       }),
     };
-    mockedService.mockReturnValue(fakeAdmin as any);
+    mockedService.mockReturnValue(fakeAdmin as unknown as ServiceClientMock);
 
     const req = new NextRequest(`http://localhost/api/surveys/${testToken}`);
     const res = await getSurveyGET(req, { params: Promise.resolve({ token: testToken }) });
@@ -214,10 +216,10 @@ describe("Surveys API Routes & Evidence Integration", () => {
             }),
           };
         }
-        return {} as any;
+        return {};
       }),
     };
-    mockedService.mockReturnValue(fakeAdmin as any);
+    mockedService.mockReturnValue(fakeAdmin as unknown as ServiceClientMock);
 
     const bad1 = new NextRequest(`http://localhost/api/surveys/${testToken}/respond`, {
       method: "POST",
@@ -273,16 +275,16 @@ describe("Surveys API Routes & Evidence Integration", () => {
         }
         if (table === "evidence") {
           return {
-            insert: vi.fn().mockImplementation((payload: any) => {
+            insert: vi.fn().mockImplementation(() => {
               evidenceInserted = true;
               return Promise.resolve({ error: null });
             }),
           };
         }
-        return {} as any;
+        return {};
       }),
     };
-    mockedService.mockReturnValue(fakeAdmin as any);
+    mockedService.mockReturnValue(fakeAdmin as unknown as ServiceClientMock);
 
     const req = new NextRequest(`http://localhost/api/surveys/${testToken}/respond`, {
       method: "POST",
@@ -306,7 +308,7 @@ describe("Surveys API Routes & Evidence Integration", () => {
   test("live returns 401 when unauthenticated and never leaks PII", async () => {
     mockedClient.mockResolvedValue({
       auth: { getUser: vi.fn().mockResolvedValue({ data: { user: null } }) },
-    } as any);
+    } as unknown as ServerClientMock);
     const req = new NextRequest(`http://localhost/api/surveys/live?startup_id=${startupId}`);
     const res = await liveSurveyGET(req);
     expect(res.status).toBe(401);
@@ -315,7 +317,7 @@ describe("Surveys API Routes & Evidence Integration", () => {
   test("live survey endpoint returns survey summary and responses breakdown", async () => {
     mockedClient.mockResolvedValue({
       auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: "owner_1" } } }) },
-    } as any);
+    } as unknown as ServerClientMock);
     const fakeAdmin = {
       from: vi.fn((table: string) => {
         if (table === "startups") {
@@ -368,10 +370,10 @@ describe("Surveys API Routes & Evidence Integration", () => {
             maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
           };
         }
-        return {} as any;
+        return {};
       }),
     };
-    mockedService.mockReturnValue(fakeAdmin as any);
+    mockedService.mockReturnValue(fakeAdmin as unknown as ServiceClientMock);
 
     const req = new NextRequest(`http://localhost/api/surveys/live?startup_id=${startupId}`);
     const res = await liveSurveyGET(req);

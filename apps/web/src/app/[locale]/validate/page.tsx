@@ -349,7 +349,6 @@ function ExperimentPanel({
 }) {
   const tVal = useTranslations("validate");
   const tSurvey = useTranslations("survey");
-  const isAr = locale === "ar";
   const [showQuestions, setShowQuestions] = useState(true);
 
   // Live survey state
@@ -415,8 +414,8 @@ function ExperimentPanel({
       setSurveyToken(data.token);
       setShareLinks(data.share_links);
       setLiveStats({ total: 0, breakdown: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } });
-    } catch (err: any) {
-      alert(err.message || String(err));
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message || String(err) : String(err));
     } finally {
       setIsCreating(false);
     }

@@ -68,7 +68,7 @@ describe("createHermasResilience — the gate", () => {
   });
 
   it("tolerates the failures below the threshold", () => {
-    let clock = 0;
+    const clock = 0;
     const gate = createHermasResilience({
       failureThreshold: 3,
       cooldownMs: 1_000,
@@ -83,7 +83,7 @@ describe("createHermasResilience — the gate", () => {
   });
 
   it("opens the circuit at the threshold of consecutive failures", () => {
-    let clock = 0;
+    const clock = 0;
     const gate = createHermasResilience({
       failureThreshold: 3,
       cooldownMs: 1_000,
@@ -135,7 +135,7 @@ describe("createHermasResilience — the gate", () => {
   });
 
   it("forgets the failures after a success", () => {
-    let clock = 0;
+    const clock = 0;
     const gate = createHermasResilience({
       failureThreshold: 2,
       cooldownMs: 1_000,
@@ -153,7 +153,7 @@ describe("createHermasResilience — the gate", () => {
   });
 
   it("forgets every failure after a reset", () => {
-    let clock = 0;
+    const clock = 0;
     const gate = createHermasResilience({
       failureThreshold: 1,
       cooldownMs: 1_000,

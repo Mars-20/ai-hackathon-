@@ -18,19 +18,7 @@ import type { SkillPackManifest } from "@/lib/registry/types";
 
 const mockInsert = vi.fn().mockResolvedValue({ error: null });
 const mockMaybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
-const mockSelect = vi.fn();
-const mockEq = vi.fn();
 const mockFrom = vi.fn();
-
-// Build a chainable Supabase mock: .from() → .select() → .eq() → .maybeSingle() / .eq()
-const buildChain = () => {
-  const chain: Record<string, unknown> = {};
-  chain.select = vi.fn().mockReturnValue(chain);
-  chain.eq = vi.fn().mockReturnValue(chain);
-  chain.insert = mockInsert;
-  chain.maybeSingle = mockMaybeSingle;
-  return chain;
-};
 
 vi.mock("@/lib/supabase/server", () => ({
   createServiceRoleClient: () => ({
@@ -429,20 +417,7 @@ describe("SkillPackRegistry.listForWorkspace", () => {
       },
     ];
 
-    const chain = {
-      select: vi.fn().mockReturnThis(),
-      eq: vi.fn().mockReturnThis(),
-      data: mockData,
-      error: null,
-      then: vi.fn(),
-    };
-    // Make the chain resolve when awaited
-    const resolvedChain = {
-      ...chain,
-      select: vi.fn().mockReturnThis(),
-      eq: vi.fn().mockResolvedValue({ data: mockData, error: null }),
-    };
-    // Override final .eq() to resolve
+    // Resolve the final membership filter with the enabled pack rows.
     mockFrom.mockReturnValue({
       select: vi.fn().mockReturnValue({
         eq: vi.fn().mockReturnValue({

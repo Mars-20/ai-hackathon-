@@ -98,6 +98,8 @@ export interface ReportExperiment {
 export interface ReportStartup {
   id: string;
   name: string;
+  public_id?: string | null;
+  is_public?: boolean | null;
   one_liner?: string | null;
   domain?: string | null;
   stage: string;
@@ -308,7 +310,6 @@ export function deriveIcMemo(
   decision: ReportDecision | null,
 ): InvestorIcMemoReport {
   const decisions = startup.decisions ?? [];
-  const latestDecision = decision ?? decisions[0] ?? null;
   const evidence = startup.evidence ?? [];
   const groundedEvidence = evidence.filter((e) => isGroundedEvidence(e));
   const assumptions = startup.assumptions ?? [];

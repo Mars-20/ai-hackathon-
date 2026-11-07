@@ -227,7 +227,6 @@ export function evaluateAgentDecision(params: {
   isIrreversiblePivotOrStop?: boolean;
 }): DecisionEvaluation {
   const {
-    startupName,
     evidence,
     sampleSize,
     assumptions,

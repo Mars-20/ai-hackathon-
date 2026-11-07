@@ -160,9 +160,8 @@ export default async function FounderReportPage({
 
   const backHref = withLocale(`/validate?startup_id=${detail.id}`, appLocale);
   const generatedAt = new Date().toISOString();
-  const anyDetail = detail as any;
-  const initialPublicId: string | null = anyDetail.public_id ?? null;
-  const initialIsPublic: boolean = Boolean(anyDetail.is_public);
+  const initialPublicId = detail.public_id ?? null;
+  const initialIsPublic = Boolean(detail.is_public);
 
   return (
     <ReportShell

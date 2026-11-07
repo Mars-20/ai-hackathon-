@@ -5,7 +5,7 @@ import {
   simulateCustomerPanel,
   AdversarialToolError,
 } from "../../../../../packages/tools/adversarial.ts";
-import type { GuardDb } from "../../../../../packages/tools/tool-guard.ts";
+import type { GuardDb, GuardQuery } from "../../../../../packages/tools/tool-guard.ts";
 
 function createMockDb(overrides?: {
   startup?: Record<string, unknown> | null;
@@ -42,13 +42,11 @@ function createMockDb(overrides?: {
     rpc: vi.fn(),
     from: (table: string) => {
       let filterId: string | null = null;
-      let filterStartupId: string | null = null;
-
-      const chain: any = {
+      let chain: GuardQuery;
+      chain = {
         select: () => chain,
-        eq: (col: string, val: any) => {
-          if (col === "id") filterId = val;
-          if (col === "startup_id") filterStartupId = val;
+        eq: (col: string, val: unknown) => {
+          if (col === "id" && typeof val === "string") filterId = val;
           return chain;
         },
         in: () => chain,

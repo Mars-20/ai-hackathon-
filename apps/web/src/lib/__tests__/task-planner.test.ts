@@ -11,11 +11,15 @@ import {
 } from "@/lib/assistant/task-planner";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function createMockSupabase(overrides?: {
   taskCount?: number;
   taskRow?: Record<string, unknown>;
   memoryRows?: Array<Record<string, unknown>>;
-  captureInsertedMemory?: (row: any) => void;
+  captureInsertedMemory?: (row: Record<string, unknown>) => void;
 }): SupabaseClient {
   const taskCount = overrides?.taskCount ?? 0;
   const taskRow = overrides?.taskRow ?? {
@@ -32,15 +36,21 @@ function createMockSupabase(overrides?: {
     updated_at: "2026-03-01T00:00:00Z",
   };
 
-  const client: any = {
+  const client = {
     from: vi.fn((table: string) => {
-      const chain: any = {
-        select: vi.fn((_cols?: string, opts?: any) => {
-          if (opts?.count === "exact" && opts?.head === true) {
+      type MockQuery = Record<string, (...args: unknown[]) => unknown>;
+      const chain: MockQuery = {
+        select: vi.fn((...args: unknown[]) => {
+          const opts = args[1];
+          if (typeof opts === "object" && opts !== null &&
+              "count" in opts && opts.count === "exact" &&
+              "head" in opts && opts.head === true) {
             // Returns chain that resolves to { count, error }
-            const countChain: any = {
+            const countChain: MockQuery = {
               eq: vi.fn(() => countChain),
-              then: (resolve: any) => resolve({ count: taskCount, error: null }),
+              then: vi.fn((resolve: (value: unknown) => unknown) =>
+                resolve({ count: taskCount, error: null })
+              ),
             };
             return countChain;
           }
@@ -67,41 +77,47 @@ function createMockSupabase(overrides?: {
           }
           return { data: { id: "mem-1" }, error: null };
         }),
-        insert: vi.fn((insertObj: any) => {
-          if (table === "companion_memory" && overrides?.captureInsertedMemory) {
+        insert: vi.fn((insertObj: unknown) => {
+          if (table === "companion_memory" && overrides?.captureInsertedMemory && isRecord(insertObj)) {
             overrides.captureInsertedMemory(insertObj);
           }
           return {
             select: vi.fn(() => ({
               single: vi.fn(async () => ({
-                data: { id: "new-id", ...insertObj },
+                data: {
+                  id: "new-id",
+                  ...(isRecord(insertObj) ? insertObj : {}),
+                },
                 error: null,
               })),
             })),
           };
         }),
-        update: vi.fn((updateObj: any) => ({
+        update: vi.fn((updateObj: unknown) => ({
           eq: vi.fn(() => ({
             select: vi.fn(() => ({
               single: vi.fn(async () => ({
-                data: { ...taskRow, ...updateObj },
+                data: {
+                  ...taskRow,
+                  ...(isRecord(updateObj) ? updateObj : {}),
+                },
                 error: null,
               })),
             })),
           })),
         })),
-        then: (resolve: any) => {
+        then: vi.fn((resolve: (value: unknown) => unknown) => {
           if (table === "companion_memory") {
             return resolve({ data: overrides?.memoryRows ?? [], error: null });
           }
           return resolve({ data: [taskRow], error: null });
-        },
+        }),
       };
       return chain;
     }),
   };
 
-  return client as SupabaseClient;
+  return client as unknown as SupabaseClient;
 }
 
 describe("Task Planner & Decision Memory (Anti-Hallucination)", () => {
@@ -151,7 +167,7 @@ describe("Task Planner & Decision Memory (Anti-Hallucination)", () => {
 
   describe("autoSaveDecisionMemory", () => {
     test("saves memory using source_ref column to avoid schema mismatch", async () => {
-      let savedRow: any = null;
+      let savedRow: Record<string, unknown> | null = null;
       const client = createMockSupabase({
         captureInsertedMemory: (r) => {
           savedRow = r;
@@ -167,8 +183,8 @@ describe("Task Planner & Decision Memory (Anti-Hallucination)", () => {
 
       expect(result.saved).toBe(true);
       expect(savedRow).toBeDefined();
-      expect(savedRow.source_ref).toBe("auto_conversation");
-      expect(savedRow.source).toBeUndefined();
+      expect(savedRow?.source_ref).toBe("auto_conversation");
+      expect(savedRow?.source).toBeUndefined();
     });
   });
 

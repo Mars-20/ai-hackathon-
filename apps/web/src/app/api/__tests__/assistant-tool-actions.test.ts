@@ -804,12 +804,22 @@ describe("I1 deterministic carrier (Task 6a)", () => {
     table: { columns: ["a"], rows: [["b"]] },
   };
 
-  it("pack/unpack round-trips args + payload", () => {
-    const stored = packToolArgsForPersist({ kind: "fact", value: "x" }, det);
+  it("pack/unpack round-trips args, deterministic payload, and safe result URL", () => {
+    const stored = packToolArgsForPersist(
+      { kind: "fact", value: "x" },
+      det,
+      "/reports/startup-1"
+    );
     expect(stored.__deterministic).toEqual(det);
-    const { args, deterministic } = unpackPersistedToolArgs(stored);
+    const { args, deterministic, resultUrl } = unpackPersistedToolArgs(stored);
     expect(args).toEqual({ kind: "fact", value: "x" });
     expect(deterministic).toEqual(det);
+    expect(resultUrl).toBe("/reports/startup-1");
+  });
+
+  it("does not persist unsafe result URLs", () => {
+    const stored = packToolArgsForPersist({ kind: "fact" }, undefined, "javascript:alert(1)");
+    expect(stored.__result_url).toBeUndefined();
   });
 
   it("legacy rows (no reserved key) unpack to plain args", () => {
@@ -985,7 +995,11 @@ describe("I1 failure carrier + reload reader (Task 6a)", () => {
     // shapePersistedToolCard is the pure delegate behind toolCardFromRow
     // (the .tsx view is not importable under vitest's node env — JSX
     // preserve — so the merge is tested here, the delegation is 1 line).
-    const stored = packToolArgsForPersist({ kind: "fact", value: "x" }, det);
+    const stored = packToolArgsForPersist(
+      { kind: "fact", value: "x" },
+      det,
+      "https://example.com/report"
+    );
     const card = shapePersistedToolCard(
       "get_portfolio_summary",
       "Portfolio summary",
@@ -993,6 +1007,7 @@ describe("I1 failure carrier + reload reader (Task 6a)", () => {
       stored
     );
     expect(card.deterministic).toEqual(det);
+    expect(card.url).toBe("https://example.com/report");
     expect(card.messageId).toBe("mid-1");
     const legacy = shapePersistedToolCard("save_memory", "Saved to memory (id)", "mid-2", {
       kind: "fact",

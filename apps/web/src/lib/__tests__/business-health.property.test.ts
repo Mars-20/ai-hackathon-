@@ -6,7 +6,6 @@ import {
   schedulePeriodicReport,
   type BusinessHealthDataPort,
   type ConnectedMetric,
-  type HealthReport,
   type HealthSchedule,
   type HealthSchedulePort,
   type HealthThreshold,

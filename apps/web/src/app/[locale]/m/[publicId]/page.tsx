@@ -5,18 +5,14 @@ import type { Metadata } from "next";
 import {
   Brain,
   ShieldCheck,
-  LineChart,
   Target,
   ExternalLink,
-  Layers,
   ArrowRight,
   ArrowLeft,
-  CheckCircle2,
-  AlertTriangle,
-  Clock,
   Sparkles,
   Users,
 } from "lucide-react";
+import { z } from "zod";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import { getVerdictColor, getRiskColor, STRENGTH_COLOR } from "@/lib/utils";
 
@@ -24,8 +20,48 @@ interface PageProps {
   params: Promise<{ locale: string; publicId: string }>;
 }
 
+const publicMemoSchema = z.object({
+  name: z.string(),
+  domain: z.string().nullable().optional(),
+  one_liner: z.string().nullable().optional(),
+  target_customer: z.string().nullable().optional(),
+  business_model: z.string().nullable().optional(),
+  stage: z.string().nullable().optional(),
+  published_at: z.string().nullable().optional(),
+  decision: z.object({
+    verdict: z.string().nullable().optional(),
+    confidence: z.string().nullable().optional(),
+    rationale: z.string().nullable().optional(),
+    next_experiment: z.string().nullable().optional(),
+  }).nullable().optional(),
+  assumptions: z.array(z.object({
+    id: z.string().nullable().optional(),
+    statement: z.string(),
+    reasoning: z.string().nullable().optional(),
+    risk_level: z.string().nullable().optional(),
+  })).optional(),
+  evidence: z.array(z.object({
+    id: z.string(),
+    claim: z.string(),
+    strength: z.string().nullable().optional(),
+    evidence_type: z.string().nullable().optional(),
+    source_url: z.string().nullable().optional(),
+  })).optional(),
+}).passthrough();
+type PublicMemo = z.infer<typeof publicMemoSchema>;
+
+function safeSourceUrl(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    const protocol = new URL(value).protocol;
+    return protocol === "http:" || protocol === "https:" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
-  const { publicId, locale } = await params;
+  const { publicId } = await params;
   const admin = createServiceRoleClient();
 
   const { data: startup } = await admin
@@ -57,13 +93,14 @@ export default async function PublicMemoPage({ params }: PageProps) {
   const admin = createServiceRoleClient();
 
   // Try RPC first, fallback to direct query
-  let memo: any = null;
+  let memo: PublicMemo | null = null;
   const { data: rpcData, error: rpcErr } = await admin.rpc("get_public_memo", {
     p_public_id: publicId,
   });
 
-  if (!rpcErr && rpcData) {
-    memo = rpcData;
+  const rpcMemo = !rpcErr ? publicMemoSchema.safeParse(rpcData) : null;
+  if (rpcMemo?.success) {
+    memo = rpcMemo.data;
   } else {
     // Fallback: direct select
     const { data: startup } = await admin
@@ -95,12 +132,14 @@ export default async function PublicMemoPage({ params }: PageProps) {
       .select("id, claim, evidence_type, source_type, strength, source_url, sample_size, grounding_status")
       .eq("startup_id", startup.id);
 
-    memo = {
+    const directMemo = publicMemoSchema.safeParse({
       ...startup,
       decision,
       assumptions: assumptions || [],
       evidence: evidence || [],
-    };
+    });
+    if (!directMemo.success) notFound();
+    memo = directMemo.data;
   }
 
   if (!memo) {
@@ -110,8 +149,8 @@ export default async function PublicMemoPage({ params }: PageProps) {
   const decision = memo.decision;
   const assumptions = memo.assumptions || [];
   const evidence = memo.evidence || [];
-  const primaryEvidence = evidence.filter((e: any) => e.evidence_type === "primary");
-  const secondaryEvidence = evidence.filter((e: any) => e.evidence_type === "secondary");
+  const primaryEvidence = evidence.filter((e) => e.evidence_type === "primary");
+  const secondaryEvidence = evidence.filter((e) => e.evidence_type === "secondary");
 
   const formattedDate = memo.published_at
     ? new Date(memo.published_at).toLocaleDateString(isAr ? "ar-EG" : "en-US", {
@@ -189,9 +228,9 @@ export default async function PublicMemoPage({ params }: PageProps) {
                 <span
                   className="px-3.5 py-1.5 rounded-xl font-black text-sm uppercase tracking-wider shadow-lg"
                   style={{
-                    backgroundColor: `${getVerdictColor(decision.verdict)}20`,
-                    color: getVerdictColor(decision.verdict),
-                    border: `1px solid ${getVerdictColor(decision.verdict)}40`,
+                    backgroundColor: `${getVerdictColor(decision.verdict ?? "")}20`,
+                    color: getVerdictColor(decision.verdict ?? ""),
+                    border: `1px solid ${getVerdictColor(decision.verdict ?? "")}40`,
                   }}
                 >
                   {decision.verdict}
@@ -245,36 +284,39 @@ export default async function PublicMemoPage({ params }: PageProps) {
           </div>
 
           <div className="grid grid-cols-1 gap-2.5">
-            {evidence.map((e: any) => (
-              <div key={e.id} className="glass rounded-xl p-4 border border-white/5 space-y-2">
-                <div className="flex items-start justify-between gap-3">
-                  <p className="text-sm text-slate-200 leading-relaxed flex-1">{e.claim}</p>
-                  <span
-                    className="text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 uppercase"
-                    style={{
-                      backgroundColor: `${STRENGTH_COLOR[e.strength as keyof typeof STRENGTH_COLOR] || "#74c0fc"}20`,
-                      color: STRENGTH_COLOR[e.strength as keyof typeof STRENGTH_COLOR] || "#74c0fc",
-                      border: `1px solid ${STRENGTH_COLOR[e.strength as keyof typeof STRENGTH_COLOR] || "#74c0fc"}40`,
-                    }}
-                  >
-                    {e.strength}
-                  </span>
-                </div>
-                {e.source_url && (
-                  <div className="pt-1">
-                    <a
-                      href={e.source_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 text-xs text-brand-400 hover:underline break-all"
+            {evidence.map((e) => {
+              const sourceUrl = safeSourceUrl(e.source_url);
+              return (
+                <div key={e.id} className="glass rounded-xl p-4 border border-white/5 space-y-2">
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="text-sm text-slate-200 leading-relaxed flex-1">{e.claim}</p>
+                    <span
+                      className="text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 uppercase"
+                      style={{
+                        backgroundColor: `${STRENGTH_COLOR[e.strength as keyof typeof STRENGTH_COLOR] || "#74c0fc"}20`,
+                        color: STRENGTH_COLOR[e.strength as keyof typeof STRENGTH_COLOR] || "#74c0fc",
+                        border: `1px solid ${STRENGTH_COLOR[e.strength as keyof typeof STRENGTH_COLOR] || "#74c0fc"}40`,
+                      }}
                     >
-                      <ExternalLink className="w-3 h-3 shrink-0" />
-                      <span>{e.source_url}</span>
-                    </a>
+                      {e.strength}
+                    </span>
                   </div>
-                )}
-              </div>
-            ))}
+                  {sourceUrl && (
+                    <div className="pt-1">
+                      <a
+                        href={sourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-xs text-brand-400 hover:underline break-all"
+                      >
+                        <ExternalLink className="w-3 h-3 shrink-0" />
+                        <span>{sourceUrl}</span>
+                      </a>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </section>
 
@@ -289,7 +331,7 @@ export default async function PublicMemoPage({ params }: PageProps) {
             </div>
 
             <div className="grid grid-cols-1 gap-2">
-              {assumptions.map((a: any, i: number) => (
+              {assumptions.map((a, i) => (
                 <div key={a.id || i} className="glass rounded-xl p-3.5 border border-white/5 flex items-start gap-3">
                   <span className="text-xs font-mono text-slate-500 mt-0.5">#{i + 1}</span>
                   <div className="flex-1 min-w-0">
@@ -301,8 +343,8 @@ export default async function PublicMemoPage({ params }: PageProps) {
                   <span
                     className="text-xs font-semibold px-2 py-0.5 rounded-md uppercase shrink-0"
                     style={{
-                      backgroundColor: `${getRiskColor(a.risk_level)}20`,
-                      color: getRiskColor(a.risk_level),
+                      backgroundColor: `${getRiskColor(a.risk_level ?? "")}20`,
+                      color: getRiskColor(a.risk_level ?? ""),
                     }}
                   >
                     {a.risk_level}

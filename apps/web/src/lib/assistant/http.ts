@@ -68,6 +68,7 @@ import type {
 // the gateway order (ownership → rate → parse → family-consume → execute).
 import {
   FAMILY_OF,
+  TOOL_SCHEMAS,
   type ToolFamily,
   type ToolName,
 } from "../../../../../packages/tools/schemas.ts";
@@ -708,29 +709,32 @@ export async function executeAssistantToolCall(
       ...(r.deterministic ? { deterministic: r.deterministic } : {}),
     };
   } else if (tc.name === "stress_test_thesis") {
+    const args = TOOL_SCHEMAS.stress_test_thesis.parse(tc.args);
     const r = await tools.stressTestThesis(userId, {
-      startup_id: tc.args.startup_id as string,
-      attack_vectors: tc.args.attack_vectors as any,
-      intensity: tc.args.intensity as any,
+      startup_id: args.startup_id,
+      attack_vectors: args.attack_vectors,
+      intensity: args.intensity,
     });
     return {
       summary: r.summary,
       ...(r.deterministic ? { deterministic: r.deterministic } : {}),
     };
   } else if (tc.name === "audit_landing_page") {
+    const args = TOOL_SCHEMAS.audit_landing_page.parse(tc.args);
     const r = await tools.auditLandingPage({
-      url: tc.args.url as string,
-      focus_elements: tc.args.focus_elements as any,
+      url: args.url,
+      focus_elements: args.focus_elements,
     });
     return {
       summary: r.summary,
       ...(r.deterministic ? { deterministic: r.deterministic } : {}),
     };
   } else if (tc.name === "simulate_customer_panel") {
+    const args = TOOL_SCHEMAS.simulate_customer_panel.parse(tc.args);
     const r = await tools.simulateCustomerPanel(userId, {
-      startup_id: tc.args.startup_id as string,
-      panel_size: tc.args.panel_size as number | undefined,
-      simulation_scenario: tc.args.simulation_scenario as any,
+      startup_id: args.startup_id,
+      panel_size: args.panel_size,
+      simulation_scenario: args.simulation_scenario,
     });
     return {
       summary: r.summary,
@@ -1673,7 +1677,7 @@ export async function handleAssistantPost(
         tool_name: tc.name,
         // I1 carrier: the deterministic payload rides the existing tool_args
         // JSONB (no migration); retry/confirm unpack before re-parse.
-        tool_args: packToolArgsForPersist(safeArgs, deterministic),
+        tool_args: packToolArgsForPersist(safeArgs, deterministic, url),
       });
       toolEvents.push({
         type: "tool",
@@ -2053,8 +2057,7 @@ async function persistToolResult(
   conversationId: string,
   tool: string,
   summary: string,
-  args: unknown,
-  url?: string
+  args: unknown
 ): Promise<string> {
   const rowId = crypto.randomUUID();
   await ctx.db.from("assistant_messages").insert({
@@ -2250,8 +2253,7 @@ async function retryToolRow(
       row.conversation_id,
       tc.name,
       safeSummary,
-      packToolArgsForPersist(safeArgs, deterministic),
-      url
+      packToolArgsForPersist(safeArgs, deterministic, url)
     );
     return cardBody(tc.name, safeSummary, rowId, {
       ...(url ? { url } : {}),
@@ -2356,7 +2358,7 @@ async function confirmToolRow(
     { family: familyOfTool(tc.name) }
   );
   try {
-    const { summary, deterministic } = await executeAssistantToolCall(tools, ctx.userId, tc);
+    const { summary, url, deterministic } = await executeAssistantToolCall(tools, ctx.userId, tc);
     await traceTool(
       ctx.admin,
       "tool_result",
@@ -2366,7 +2368,10 @@ async function confirmToolRow(
     const safeSummary = redactPii(summary).slice(0, 2000);
     // Resolve in place: the proposal row becomes the result row, so a
     // double-click confirm finds no proposal marker (409, no re-execution).
-    await ctx.db.from("assistant_messages").update({ content: safeSummary }).eq("id", row.id);
+    await ctx.db.from("assistant_messages").update({
+      content: safeSummary,
+      tool_args: packToolArgsForPersist(tc.args, deterministic, url),
+    }).eq("id", row.id);
     return cardBody(tc.name, safeSummary, row.id, {
       ...(deterministic ? { deterministic } : {}),
     });

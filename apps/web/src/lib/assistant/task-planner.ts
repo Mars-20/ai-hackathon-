@@ -331,7 +331,7 @@ export function buildStageValidationMilestones(
   return [
     {
       title: `1. استخراج الفروض القاتلة وتحديد النطاق (Kill-Zone Assumptions)`,
-      description: `تحديد أخطر 3 فروض وجودية لمشروع ${startupName} في قطاع ${domain || "المجال المستهدف"} التي قد تؤدي لانهيار النموذج إذا ثبت عدم صحتها.`,
+      description: `تحديد أخطر 3 فروض وجودية لمشروع ${startupName} في مرحلة ${normStage} بقطاع ${domain || "المجال المستهدف"} التي قد تؤدي لانهيار النموذج إذا ثبت عدم صحتها.`,
       gate_criterion: "توثيق وتصنيف الفروض بحسب مستوى الخطورة (Critical / High).",
     },
     {

@@ -101,9 +101,10 @@ export function shapeToolCard(
  * Parse-safety: zod `z.object` strips unknown keys by default, so retry/
  * confirm re-parsing MUST unpack first (they do), and even a missed unpack
  * degrades to a lost table — never a failed parse or a leaked key.
- * Legacy rows (plain args, no reserved key) unpack to `{args: stored}`.
+ * Legacy rows (plain args, no reserved keys) unpack to `{args: stored}`.
  */
 export const DETERMINISTIC_ARGS_KEY = "__deterministic";
+export const RESULT_URL_ARGS_KEY = "__result_url";
 
 function isArgsRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -116,35 +117,58 @@ function isDeterministicPayload(value: unknown): value is DeterministicPayload {
 /** Pack execution args + result payload for the `tool_args` column. */
 export function packToolArgsForPersist(
   args: unknown,
-  deterministic?: DeterministicPayload
+  deterministic?: DeterministicPayload,
+  resultUrl?: string
 ): Record<string, unknown> {
   const base: Record<string, unknown> = isArgsRecord(args) ? { ...args } : {};
-  if (!deterministic) return base;
-  return { ...base, [DETERMINISTIC_ARGS_KEY]: deterministic };
+  if (deterministic) base[DETERMINISTIC_ARGS_KEY] = deterministic;
+  if (resultUrl && isSafeToolResultUrl(resultUrl)) {
+    base[RESULT_URL_ARGS_KEY] = resultUrl;
+  }
+  return base;
+}
+
+function isSafeToolResultUrl(value: string): boolean {
+  if (value.startsWith("/") && !value.startsWith("//") && !value.includes("\\")) {
+    return true;
+  }
+  try {
+    const protocol = new URL(value).protocol;
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
 }
 
 /** Split a persisted `tool_args` cell back into execution args + payload. */
 export function unpackPersistedToolArgs(stored: unknown): {
   args: Record<string, unknown>;
   deterministic?: DeterministicPayload;
+  resultUrl?: string;
 } {
   if (!isArgsRecord(stored)) return { args: {} };
   const reserved = stored[DETERMINISTIC_ARGS_KEY];
+  const storedResultUrl = stored[RESULT_URL_ARGS_KEY];
   const args: Record<string, unknown> = {};
   for (const key of Object.keys(stored)) {
-    if (key !== DETERMINISTIC_ARGS_KEY) args[key] = stored[key];
+    if (key !== DETERMINISTIC_ARGS_KEY && key !== RESULT_URL_ARGS_KEY) {
+      args[key] = stored[key];
+    }
   }
+  const resultUrl = typeof storedResultUrl === "string" && isSafeToolResultUrl(storedResultUrl)
+    ? storedResultUrl
+    : undefined;
   if (reserved !== undefined && isDeterministicPayload(reserved)) {
-    return { args, deterministic: reserved };
+    return { args, deterministic: reserved, ...(resultUrl ? { resultUrl } : {}) };
   }
-  return { args };
+  return { args, ...(resultUrl ? { resultUrl } : {}) };
 }
 
 /**
  * Reload-path reader (Task 6a I1): history reload shapes cards from
  * persisted rows via toolCardFromRow, which never sees the live SSE payload.
- * The carrier packed above is the only persisted copy, so the reload path
- * recovers it here. Client-safe (pure): ActionCards calls this.
+ * Reserved deterministic payloads and safe result URLs stay separate from
+ * execution arguments so strict tool schemas only see caller inputs.
  */
 export function deterministicOfPersistedArgs(
   stored: unknown
@@ -154,8 +178,8 @@ export function deterministicOfPersistedArgs(
 
 /**
  * History-reload shaper (Task 6a I1): persisted-row equivalent of
- * shapeToolCard — same markers, plus the packed carrier recovered from the
- * `tool_args` cell. Legacy rows (plain args, null) shape exactly as before.
+ * shapeToolCard — same markers, plus the result URL and deterministic payload
+ * recovered from `tool_args`. Legacy rows (plain args, null) still work.
  * Client-safe (pure): toolCardFromRow delegates here so the reload merge is
  * unit-testable without importing the .tsx view.
  */
@@ -165,8 +189,9 @@ export function shapePersistedToolCard(
   messageId?: string,
   toolArgs?: unknown
 ): ShapedToolCard {
-  const deterministic = deterministicOfPersistedArgs(toolArgs ?? null);
+  const { deterministic, resultUrl } = unpackPersistedToolArgs(toolArgs ?? null);
   return shapeToolCard(tool, content, {
+    ...(resultUrl ? { url: resultUrl } : {}),
     ...(messageId ? { messageId } : {}),
     ...(deterministic ? { deterministic } : {}),
   });

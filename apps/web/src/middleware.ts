@@ -15,8 +15,7 @@ const PROTECTED_ROUTES = ["/validate", "/dashboard", "/history", "/assistant", "
 // Routes only for unauthenticated users (redirect logged-in users away)
 const AUTH_ROUTES = ["/login", "/signup"];
 
-const LOCALES = ["ar", "en"] as const;
-type Locale = (typeof LOCALES)[number];
+type Locale = "ar" | "en";
 function detectLocale(req: NextRequest): Locale {
   const cookie = req.cookies.get("NEXT_LOCALE")?.value;
   if (cookie === "ar" || cookie === "en") return cookie;
