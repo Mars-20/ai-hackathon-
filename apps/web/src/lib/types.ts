@@ -12,7 +12,8 @@ export interface AuthUser {
 }
 
 // ── Workspace (multi-tenant root entity) ─────────────────────────────────────
-export type MemberRole = "owner" | "admin" | "manager" | "member" | "viewer";
+export const MEMBER_ROLES = ["owner", "admin", "manager", "member", "viewer"] as const;
+export type MemberRole = (typeof MEMBER_ROLES)[number];
 export type InviteStatus = "pending" | "accepted" | "declined" | "expired" | "revoked";
 
 export interface Workspace {

@@ -14,7 +14,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { MEMORY_COPY } from "@/lib/companion/copy";
 import { StageStepper } from "@/components/StageStepper";
-import type { AuthUser, Workspace, WorkspaceMember, MemberRole, Startup } from "@/lib/types";
+import { MEMBER_ROLES, type AuthUser, type Workspace, type WorkspaceMember, type MemberRole, type Startup } from "@/lib/types";
 
 interface WorkspaceWithRole extends Workspace {
   role: MemberRole;
@@ -578,7 +578,7 @@ export default function DashboardPage() {
               />
 
               <div className="grid grid-cols-5 gap-2">
-                {(["viewer", "member", "manager", "admin", "owner"] as MemberRole[]).map((r) => (
+                {[...MEMBER_ROLES].reverse().map((r) => (
                   <button
                     key={r}
                     onClick={() => setInviteRole(r)}

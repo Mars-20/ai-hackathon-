@@ -1,14 +1,16 @@
 import { z } from "zod";
+import { MEMBER_ROLES } from "./types";
 
-// NOTE: Enums below mirror src/lib/types.ts (MemberRole, Verdict/Confidence).
-// Keep the runtime validation values aligned with the domain unions.
+// Enums with exported runtime constants use those constants as the single
+// source of truth. Verdict/Confidence remain local because types.ts exports
+// those as types only.
 
 export const workspaceIdSchema = z.string().uuid();
 
 export const inviteSchema = z.object({
   workspace_id: workspaceIdSchema,
   email: z.string().email().max(254),
-  role: z.enum(["owner", "admin", "manager", "member", "viewer"]),
+  role: z.enum(MEMBER_ROLES),
 });
 
 // Task 8: full invite lifecycle (accept/decline/resend/revoke) + list query.
