@@ -15,6 +15,7 @@ import {
   type MemoryStore,
 } from "@/lib/continuity/continuity-layer";
 import { AUDIT_ACTION_TYPES, type AuditEvent } from "@/lib/workspace/audit-writer";
+import { CRON_SCHEDULES } from "@/lib/cron-schedules";
 
 const ROUTE_PATH = path.resolve(
   process.cwd(),
@@ -199,11 +200,11 @@ describe("continuity checkpoint", () => {
     const source = fs.readFileSync(ROUTE_PATH, "utf8");
 
     expect(source).toContain("export async function GET(");
-    expect(source).toContain("CRON_SCHEDULE");
     expect(source).toContain("hardDeleteExpiredEmbeddings");
     expect(source).toContain("CRON_SECRET");
     expect(source).toContain("HARD_DELETE_GRACE_MS");
     // The grace period is 24 hours.
     expect(HARD_DELETE_GRACE_MS).toBe(24 * 60 * 60 * 1000);
+    expect(CRON_SCHEDULES.hardDeleteEmbeddings).toBe("0 3 * * *");
   });
 });
