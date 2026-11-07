@@ -42,8 +42,7 @@ function createMockDb(overrides?: {
     rpc: vi.fn(),
     from: (table: string) => {
       let filterId: string | null = null;
-      let chain: GuardQuery;
-      chain = {
+      const chain: GuardQuery = {
         select: () => chain,
         eq: (col: string, val: unknown) => {
           if (col === "id" && typeof val === "string") filterId = val;
