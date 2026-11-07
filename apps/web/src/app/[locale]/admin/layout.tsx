@@ -16,6 +16,9 @@ import { getTranslations } from "next-intl/server";
 import { getCachedAdminContext } from "@/lib/admin-dal";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { withLocale, type AppLocale } from "@/lib/i18n-path";
+import { noindexMetadata } from "@/lib/seo-metadata";
+
+export const metadata = noindexMetadata;
 
 interface NavItem {
   href: string;

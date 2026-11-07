@@ -2,12 +2,14 @@
 // render time, which requires runtime env that does not exist during
 // `next build`. Segment config is ignored in "use client" files, so it
 // lives here in this Server Component layout.
-export const dynamic = "force-dynamic";
-
 import { headers } from "next/headers";
 
+import { noindexMetadata as metadata } from "@/lib/seo-metadata";
 import { TenantThemeProvider } from "@/lib/white-label/theme-provider";
 import { resolveTenantThemeByHost } from "@/lib/white-label/tenant-customization-server";
+
+export { metadata };
+export const dynamic = "force-dynamic";
 
 export default async function DashboardLayout({
   children,

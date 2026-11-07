@@ -34,10 +34,32 @@ describe("isLocaleExemptPath", () => {
     expect(isLocaleExemptPath("/en/dashboard")).toBe(false);
     expect(isLocaleExemptPath("/login")).toBe(false);
   });
+  it("exempts crawler files so they never locale-redirect", () => {
+    expect(isLocaleExemptPath("/robots.txt")).toBe(true);
+    expect(isLocaleExemptPath("/sitemap.xml")).toBe(true);
+    expect(isLocaleExemptPath("/llms.txt")).toBe(true);
+    expect(isLocaleExemptPath("/manifest.webmanifest")).toBe(true);
+  });
+  it("exempts generated metadata files so icons and social cards resolve", () => {
+    expect(isLocaleExemptPath("/icon")).toBe(true);
+    expect(isLocaleExemptPath("/opengraph-image")).toBe(true);
+  });
   it("does not exempt lookalike prefixes", () => {
     expect(isLocaleExemptPath("/author")).toBe(false);
     expect(isLocaleExemptPath("/authcallback")).toBe(false);
     expect(isLocaleExemptPath("/authentication/x")).toBe(false);
+  });
+});
+
+describe("middleware locale header", () => {
+  const middlewareSrc = () =>
+    fs.readFileSync(path.join(process.cwd(), "src", "middleware.ts"), "utf8");
+
+  it("exposes the path locale via x-next-intl-locale for server components", () => {
+    // The root layout resolves getLocale() before [locale]/layout calls
+    // setRequestLocale; without this header /ar renders English (the
+    // early resolution React-caches 'en' for the whole request).
+    expect(middlewareSrc()).toMatch(/x-next-intl-locale/);
   });
 });
 

@@ -11,6 +11,20 @@ export function withLocale(path: string, locale: AppLocale): string {
 // Functional routes that must never get a locale prefix (OAuth callback,
 // auth handlers, ...). Locale-redirecting them 404s since no /ar|/en
 // variants exist — the OAuth code would never be exchanged.
+// Crawler files (robots.txt, sitemap.xml, llms.txt, web manifest) are
+// served from the domain root: a locale-prefix redirect would 404 them
+// and hide the site's crawl rules from search engines.
+const LOCALE_EXEMPT_FILES = new Set([
+  "/robots.txt",
+  "/sitemap.xml",
+  "/llms.txt",
+  "/manifest.webmanifest",
+  // Next.js generated metadata files: locale-redirecting them 404s the
+  // favicon and social cards.
+  "/icon",
+  "/opengraph-image",
+]);
 export function isLocaleExemptPath(pathname: string): boolean {
+  if (LOCALE_EXEMPT_FILES.has(pathname)) return true;
   return pathname === "/auth" || pathname.startsWith("/auth/");
 }

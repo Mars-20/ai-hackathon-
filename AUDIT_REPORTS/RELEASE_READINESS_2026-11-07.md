@@ -1,0 +1,41 @@
+# AI-OS Release Readiness — 2026-11-07
+
+## Decision: NO-GO
+
+The repository is not verified as production-ready. Local implementation work has been completed for the clarification workflow, validation phase display, public API rate limiting/body limits, shared prompt/HTML helpers, and SEO/GEO routes. SEO and workflow changes are currently integrated in the local checkout, but no production deployment or database migration has been performed.
+
+## Changes in this update
+
+- Added a bilingual clarification pause/resume flow to validation and made submitted answers part of the resumed pipeline input and idempotency hash.
+- Added skipped-phase state handling and locale parity checks for the validation workflow.
+- Replaced the public API process-only rate limit with an atomic Upstash sliding window. Production now fails closed if Upstash is unavailable or misconfigured. Added a 1 MiB bounded body reader.
+- Consolidated shared prompt sanitization, HTML escaping, and UUID schema definitions.
+- Integrated the SEO/GEO branch, preserving tenant theming on the dashboard while applying `noindex` metadata.
+- Corrected robots rules to target locale-prefixed private routes and kept those restrictions for AI crawlers. Added `noindex` metadata to tokenized invite, interview, survey, and login pages; invite routes now require authentication.
+- Removed an unsupported privacy claim from `llms.txt` and rejected malformed/non-HTTP canonical site URL configuration.
+
+## Verification evidence and limits
+
+- `git diff --check` passed after the local edits.
+- English and Arabic message JSON parsed successfully and retained both existing and newly added sections after conflict resolution.
+- No application tests, lint, typecheck, or production build were executed in this environment. The applicable security-audit workflow requires an OS-enforced isolated sandbox for executing project code; that sandbox is unavailable here.
+- Existing local logs from the earlier audit record 6 failing tests/timeouts out of 1,535, 65 lint errors, and 43 warnings. Those results are not a fresh post-change run and must be rechecked in an approved isolated CI environment.
+- The installed Next.js version remains pinned to 15.5.27, which was flagged in the prior audit as affected by a critical upstream advisory. It has not been upgraded because dependency installation/build verification is not available here.
+
+## External release blockers
+
+- GitHub CLI has no authenticated session, so the local commits cannot be pushed.
+- No authenticated deployment target was available, so application deployment cannot be verified or initiated.
+- The connected Supabase account does not expose the project configured by this checkout. No remote schema state was verified and no migration was applied.
+- The Supabase access token pasted in chat is exposed; do not reuse it. Revoke it and create a replacement through a secure credential manager before future use.
+- Production must have valid `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` values or the public API will return rate-limit failures by design.
+
+## Required to reach GO
+
+1. Run the full test suite, typecheck, lint, and production build in isolated CI; fix all failures and warnings that affect release.
+2. Upgrade Next.js and its matching `eslint-config-next` to a patched release, refresh the lockfile, and repeat verification.
+3. Verify production environment values, especially the site URL and Upstash credentials.
+4. Authenticate GitHub/deployment access and verify the exact release workflow before pushing or deploying.
+5. Verify the app's Supabase project identity, schema/migration crosswalk, and production behavior before any database change.
+
+“100% ready” cannot be claimed until these checks pass and the deployed release is observed healthy.
