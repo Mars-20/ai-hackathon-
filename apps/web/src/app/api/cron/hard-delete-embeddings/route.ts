@@ -6,8 +6,7 @@
 // rows themselves once the grace period of 24 hours has passed (Req 5.9).
 //
 // Schedule: daily at 03:00 UTC. The deployment has to register the cron job
-// for this path; the schedule is exported as `CRON_SCHEDULE` so the
-// registration and the route can never drift apart.
+// for this path; the canonical UTC schedule lives in `lib/cron-schedules.ts`.
 //
 // GET /api/cron/hard-delete-embeddings -> 200 {ok, deleted, cutoff, ranAt}
 // A missing or wrong `CRON_SECRET` is rejected with 401.
@@ -25,9 +24,6 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-/** The schedule this route is registered with. */
-export const CRON_SCHEDULE = "0 3 * * *";
 
 export async function GET(request: Request) {
   const secret = process.env.CRON_SECRET;

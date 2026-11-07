@@ -17,8 +17,6 @@ import { AUDIT_ACTION_TYPES } from "@/lib/workspace/audit-writer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const CRON_SCHEDULE = "0 4 1 * *";
-
 export async function GET(request: Request) {
   const secret = process.env.CRON_SECRET;
   const header = request.headers.get("authorization") ?? "";

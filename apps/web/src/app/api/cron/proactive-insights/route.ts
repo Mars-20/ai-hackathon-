@@ -20,8 +20,6 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** Every day at 03:00 (Req 5.4). */
-export const CRON_SCHEDULE = "0 3 * * *";
-
 export async function GET(request: Request): Promise<NextResponse> {
   const secret = process.env.CRON_SECRET;
   const authorization = request.headers.get("authorization") ?? "";

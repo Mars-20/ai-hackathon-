@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { TENANT_DATA_TABLES } from "@/lib/compliance/tenant-tables";
+import { CRON_SCHEDULES } from "@/lib/cron-schedules";
 
 // Req 11.2 / 11.3 / 11.5 / 11.6 - Compliance & Privacy.
 //
@@ -208,7 +209,7 @@ describe("the compliance routes", () => {
       "route.ts",
     );
 
-    expect(source).toMatch(/export const CRON_SCHEDULE = "0 4 1 \* \*"/);
+    expect(CRON_SCHEDULES.dataRetentionCleanup).toBe("0 4 1 * *");
     expect(source).toMatch(/process\.env\.CRON_SECRET/);
     expect(source).toMatch(/authorization/);
     expect(source).toMatch(/status: 401/);
@@ -229,7 +230,7 @@ describe("the compliance routes", () => {
       "route.ts",
     );
 
-    expect(source).toMatch(/export const CRON_SCHEDULE = "0 5 \* \* \*"/);
+    expect(CRON_SCHEDULES.erasureCompletion).toBe("0 5 * * *");
     expect(source).toMatch(/process\.env\.CRON_SECRET/);
     expect(source).toMatch(/status: 401/);
     expect(source).toMatch(/buildErasureConfirmation/);

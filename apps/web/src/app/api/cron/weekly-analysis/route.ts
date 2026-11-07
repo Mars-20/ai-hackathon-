@@ -15,8 +15,6 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** Every Sunday at midnight (Req 6.2). */
-export const CRON_SCHEDULE = "0 0 * * 0";
-
 function buildRanges(now: Date): {
   currentWeek: DateRange;
   prevWeek: DateRange;

@@ -21,10 +21,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** Every Sunday at midnight (Req 5.6). */
-export const CRON_SCHEDULE = "0 0 * * 0";
-
 /** The window the summary covers. */
-export const WEEKLY_SUMMARY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+const WEEKLY_SUMMARY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 export async function GET(request: Request): Promise<NextResponse> {
   const secret = process.env.CRON_SECRET;
