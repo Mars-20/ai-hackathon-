@@ -60,6 +60,8 @@ jobs:
     env:
       NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:9
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ci_dummy_anon_key_not_a_secret
+      UPSTASH_REDIS_REST_URL: http://127.0.0.1:8787
+      UPSTASH_REDIS_REST_TOKEN: ci_dummy_upstash_token
     steps:
       - uses: actions/checkout@v4
 
@@ -77,6 +79,14 @@ jobs:
 
       - name: Playwright smoke
         run: |
+          node ./scripts/mock-upstash.mjs > "$RUNNER_TEMP/mock-upstash.log" 2>&1 &
+          MOCK_UPSTASH_PID=$!
+          trap 'kill "$MOCK_UPSTASH_PID" 2>/dev/null || true' EXIT
+          for attempt in {1..20}; do
+            if curl --fail --silent http://127.0.0.1:8787/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:8787/health >/dev/null
           npx playwright install --with-deps chromium
           export PW_CHROME_EXE=$(find "$HOME/.cache/ms-playwright" -type f \( -path '*/chrome-linux/chrome' -o -path '*/chrome-linux64/chrome' \) -print -quit)
           test -n "$PW_CHROME_EXE"
