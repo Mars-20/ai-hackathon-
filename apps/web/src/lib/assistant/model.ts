@@ -18,11 +18,10 @@ import { claimHasOwnedRowSupport, findUnsupportedFactualClaims } from "@/lib/uti
 import {
   TOOL_NAMES as GATEWAY_TOOL_NAMES,
   TOOL_SCHEMAS as GATEWAY_SCHEMAS,
+  UUID,
   type ToolName,
 } from "../../../../../packages/tools/schemas.ts";
 export type { ToolName };
-
-const UUID = z.string().uuid();
 
 // update_experiment patch is STRICT (I6): the old z.record passthrough let
 // status/design typos flow to the DAL/DB. The patch shape mirrors the

@@ -3,8 +3,7 @@
 // tsc probe in Task 3 Step-2 gates this file). No `@/` imports: db/userId
 // arrive as params at the executor layer (tool-guard/reporting/analysis/plans).
 //
-// Documented duplications (never cross-import — repo layering is app→package):
-// - `UUID`: model.ts:25 owns an identical module-private line.
+// UUID is shared with the assistant model layer through this package module.
 // - save_memory `kind` enum mirrors memoryKindSchema's catalog shape
 //   (model.ts toolCatalog at :182-213: "fact|preference|style|episode").
 // - create/update experiment + navigate + run_validation shapes mirror
@@ -13,7 +12,7 @@
 //   drift (Task 5 re-exports these for TOOL_SCHEMAS).
 import { z } from "zod";
 
-const UUID = z.string().uuid();
+export const UUID = z.string().uuid();
 
 // ---- Existing chat tools (gateway-owned copies; see header) ----
 const runValidationArgs = z.object({

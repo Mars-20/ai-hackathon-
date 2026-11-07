@@ -91,7 +91,7 @@ import {
 import type { GuardDb, GuardQuery } from "../../../../../packages/tools/tool-guard.ts";
 // Task 6c Step-3: single composition point for user-content→prompt
 // insertions (sanitize → 500-char cap → <untrusted> boundary).
-import { toUntrustedField } from "../../../../../packages/tools/tool-guard.ts";
+import { sanitizeForPrompt, toUntrustedField } from "../../../../../packages/tools/tool-guard.ts";
 // NOTE (GW3): escapeHtml lives in @/lib/companion/escape but is NO LONGER
 // used on the SSE wire — tool result/denial summaries travel raw and cards
 // render via React auto-escape. Re-adding a wire pre-escape reintroduces
@@ -414,17 +414,6 @@ export interface AssistantHttpContext {
    * (Req 6.1, 6.3).
    */
   improvement?: ImprovementRecorder;
-}
-
-// sanitizeForPrompt replica (agent/route.ts:1747 owns its copy; this module
-// owns its copy — same semantics, cited here so drift is greppable).
-function sanitizeForPrompt(s: string): string {
-  return s
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/^\s*(system|assistant|user)\s*:/gim, " ")
-    .replace(/ignore (all )?previous instructions/gi, "[filtered]")
-    .replace(/jailbreak|DAN mode/gi, "[filtered]")
-    .slice(0, MESSAGE_MAX + 8000);
 }
 
 /** PII redaction for persisted chat content (emails + long digit sequences). */

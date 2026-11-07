@@ -9,7 +9,7 @@ Where this plan and the spec disagree, **the spec wins** unless the Rulings sect
 
 - Zero `any`, `parseJsonSafely` for all JSON parsing, RLS `(select auth.uid())`, ledgers service-role only.
 - No `plan_create`/`plan_update` tools. `UNDOABLE` set frozen. No P2 work.
-- Agent caps untouched: reports 0.005 / analysis 0.007 / plans_write 0.010 / general 0.005; BUDGET $0.50 / 15 calls / 90s.
+- Agent caps untouched: reports 0.005 / analysis 0.007 / plans_write 0.010 / general 0.005; BUDGET $0.50 / 20 calls / 90s.
 - Verify steps run from `apps/web/`: `npm run typecheck`, target suite via `npm run test:ci -- <suite>`, `npm run lint` (repo lint is green at start; every task must keep it green — no new violations).
 - No `@/` cross-imports from `packages/tools/` — pass `db`/`userId` as params.
 

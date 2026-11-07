@@ -119,7 +119,7 @@ audit-atomic (Section 6).
   e.g. cap > 0, timeout 10s–300s, rate-limit 1–1000/min). Invalid => 400,
   nothing persisted.
 - Read (agent route): cached with 45s TTL; read failure fails CLOSED to
-  compiled `BUDGET` defaults (`$0.50/15 calls/90s`) + trace warning.
+  compiled `BUDGET` defaults (`$0.50/20 calls/90s`) + trace warning.
 - Caps are per-agent-task (v2.1 §6.3 authority) — no per-workspace/per-day
   billing dimension is invented in v1.
 - Workspace-tier admins have no write path to settings (no cross-tenant

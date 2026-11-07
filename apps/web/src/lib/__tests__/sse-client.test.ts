@@ -33,6 +33,13 @@ describe("createSseParser", () => {
     expect(p.hasTerminalEvent()).toBe(true);
   });
 
+  test("treats a deliberate clarification pause as a clean terminal event", () => {
+    const p = createSseParser();
+    const events = p.push('data: {"type":"clarification_needed","questions":["من هو العميل؟"]}\n\n');
+    expect(events).toEqual([{ type: "clarification_needed", questions: ["من هو العميل؟"] }]);
+    expect(p.hasTerminalEvent()).toBe(true);
+  });
+
   test("abrupt stream end without done/error is detectable", () => {
     const p = createSseParser();
     p.push('data: {"type":"phase","phase":"research"}\n\n');

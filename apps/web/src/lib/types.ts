@@ -347,6 +347,8 @@ export interface AgentInput {
   workspace_id?: string; // scopes the session to a workspace
   user_id?: string;      // the user submitting the request
   uploaded_data?: string; // CSV or notes pasted
+  clarification_questions?: string[]; // questions shown before this resumed run
+  clarification_answers?: string[]; // answers to clarification questions (resumes a paused run)
 }
 
 export interface AgentOutput {
@@ -400,6 +402,7 @@ export type SessionPhase =
   | "verifying"
   | "memo"
   | "investor_readiness" // NEW
+  | "clarification_needed" // NEW: clarification phase pause (spec 2026-10-22)
   | "done"
   | "error";
 

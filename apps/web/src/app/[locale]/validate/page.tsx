@@ -41,6 +41,8 @@ import { createClient } from "@/lib/supabase/client";
 import { createSseParser } from "@/lib/sse-client";
 import { redactTracePayload } from "@/lib/skills-helpers";
 import { isGroundedSourceType } from "@/lib/research-label";
+import { computePhaseStatuses, type PhaseStatus, type PipelinePhase } from "@/lib/validate-phases";
+import { mergeSkips } from "@/lib/validate-skips";
 import { StageProgressSection } from "@/components/StageProgressSection";
 import { ProductLinkChip } from "@/components/ProductLinkChip";
 import { ShareMemoButton } from "../reports/ShareMemoButton";
@@ -68,9 +70,10 @@ import {
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 
-function PhaseIndicator({ phase }: { phase: SessionPhase }) {
+function PhaseIndicator({ phase, skippedPhases }: { phase: SessionPhase; skippedPhases?: readonly SessionPhase[] }) {
   const tVal = useTranslations("validate");
   const phases: { id: SessionPhase; icon: React.ReactNode }[] = [
+    { id: "clarification_needed", icon: <MessageCircle className="w-3.5 h-3.5" /> },
     { id: "intake", icon: <Brain className="w-3.5 h-3.5" /> },
     { id: "mapping", icon: <Target className="w-3.5 h-3.5" /> },
     { id: "icp_sizing", icon: <Globe className="w-3.5 h-3.5" /> },
@@ -84,30 +87,36 @@ function PhaseIndicator({ phase }: { phase: SessionPhase }) {
   ];
 
   const activeIdx = phases.findIndex((p) => p.id === phase);
+  const statuses = computePhaseStatuses(phase, skippedPhases ?? []);
 
   return (
     <div className="flex items-center gap-0">
       {phases.map((p, i) => {
-        const isDone = i < activeIdx;
-        const isActive = p.id === phase;
+        const status: PhaseStatus | undefined = (p.id as string) in statuses
+          ? statuses[p.id as PipelinePhase]
+          : "pending";
         return (
           <div key={p.id} className="flex items-center">
             <div
               className={cn(
                 "flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all",
-                isDone && "text-green-400",
-                isActive && "bg-brand-500/20 text-brand-400 border border-brand-500/30",
-                !isDone && !isActive && "text-slate-500"
+                status === "done" && "text-green-400",
+                status === "active" && "bg-brand-500/20 text-brand-400 border border-brand-500/30",
+                status === "skipped" && "text-amber-400/70 line-through decoration-amber-500/50",
+                status === "pending" && "text-slate-500"
               )}
             >
-              {isDone ? (
+              {status === "done" ? (
                 <CheckCircle2 className="w-3.5 h-3.5 text-green-400" />
-              ) : isActive ? (
+              ) : status === "active" ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
                 p.icon
               )}
               <span className="hidden sm:inline">{tVal(`phases.${p.id}`)}</span>
+              {status === "skipped" && (
+                <span className="text-[10px]">{tVal("phases.skipped")}</span>
+              )}
             </div>
             {i < phases.length - 1 && (
               <div
@@ -926,9 +935,12 @@ function ValidateDashboard() {
   const [idea, setIdea] = useState(initialIdea);
   const [uploadedData, setUploadedData] = useState("");
   const [phase, setPhase] = useState<SessionPhase>("idle");
+  const [skippedPhases, setSkippedPhases] = useState<SessionPhase[]>([]);
   const [startup, setStartup] = useState<Startup | null>(null);
   // Task 7: intake clarifying_questions (<=3) streamed on the startup frame.
   const [questions, setQuestions] = useState<string[]>([]);
+  const [clarificationQuestions, setClarificationQuestions] = useState<string[]>([]);
+  const [clarificationAnswers, setClarificationAnswers] = useState<string[]>([]);
   const [assumptions, setAssumptions] = useState<Assumption[]>([]);
   const [evidence, setEvidence] = useState<Evidence[]>([]);
   const [experiment, setExperiment] = useState<Experiment | null>(null);
@@ -1059,7 +1071,7 @@ function ValidateDashboard() {
     };
   }, [startup?.id, startupIdParam]);
 
-  const runAgent = useCallback(async () => {
+  const runAgent = useCallback(async (clarification?: { questions: string[]; answers: string[] }) => {
     if (!idea.trim() || isLoading) return;
     setIsLoading(true);
     setError(null);
@@ -1067,6 +1079,8 @@ function ValidateDashboard() {
     setSavedId(null);
     setStartup(null);
     setQuestions([]);
+    setClarificationQuestions([]);
+    setClarificationAnswers([]);
     setAssumptions([]);
     setEvidence([]);
     setExperiment(null);
@@ -1080,6 +1094,7 @@ function ValidateDashboard() {
     setCompetitors([]);
     setScorecard(null);
     setTrace([]);
+    setSkippedPhases([]);
     setPhase("intake");
     setStats({});
 
@@ -1110,7 +1125,18 @@ function ValidateDashboard() {
       const res = await fetch("/api/agent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ idea, uploaded_data: uploadedData, workspace_id, user_id }),
+        body: JSON.stringify({
+          idea,
+          uploaded_data: uploadedData,
+          workspace_id,
+          user_id,
+          ...(clarification
+            ? {
+                clarification_questions: clarification.questions,
+                clarification_answers: clarification.answers,
+              }
+            : {}),
+        }),
         signal: abortRef.current.signal,
       });
 
@@ -1183,9 +1209,27 @@ function ValidateDashboard() {
           };
 
           switch (data.type) {
+              case "clarification_needed": {
+                const incoming = Array.isArray(data.questions)
+                  ? data.questions.filter((question): question is string => typeof question === "string" && question.trim().length > 0).slice(0, 5)
+                  : [];
+                if (incoming.length === 0) {
+                  setError(tVal("serverErrors.clarificationUnavailable"));
+                  setPhase("error");
+                  break;
+                }
+                setClarificationQuestions(incoming);
+                setClarificationAnswers(incoming.map(() => ""));
+                setPhase("clarification_needed");
+                if (data.trace) setTrace([...data.trace]);
+                break;
+              }
               case "phase":
                 if (data.phase) setPhase(data.phase);
                 if (data.trace) setTrace([...data.trace]);
+                break;
+              case "phase_skipped":
+                setSkippedPhases((prev) => mergeSkips(prev, data.phase as SessionPhase));
                 break;
               case "startup":
                 setStartup(data.startup ?? null);
@@ -1327,7 +1371,7 @@ function ValidateDashboard() {
 
           <div className="flex-1 overflow-x-auto">
             {isLoading || phase !== "idle" ? (
-              <PhaseIndicator phase={phase} />
+              <PhaseIndicator phase={phase} skippedPhases={skippedPhases} />
             ) : (
               <span className="text-xs text-slate-500">{tVal("header.readyTitle")}</span>
             )}
@@ -1425,7 +1469,7 @@ function ValidateDashboard() {
           )}
 
           <button
-            onClick={isLoading ? handleStop : runAgent}
+            onClick={isLoading ? handleStop : () => runAgent()}
             disabled={(!idea.trim() && !isLoading) || (paywallFrozen && !isLoading)}
             id="run-agent-btn"
             className={cn(
@@ -1447,6 +1491,47 @@ function ValidateDashboard() {
               </>
             )}
           </button>
+
+          {clarificationQuestions.length > 0 && (
+            <section
+              dir={locale === "ar" ? "rtl" : "ltr"}
+              aria-labelledby="clarification-title"
+              className="glass rounded-xl p-4 border border-brand-500/25 space-y-3"
+            >
+              <div>
+                <h2 id="clarification-title" className="text-sm font-semibold text-slate-100">
+                  {tVal("clarification.title")}
+                </h2>
+                <p className="text-xs text-slate-400 mt-1">
+                  {tVal("clarification.description")}
+                </p>
+              </div>
+              {clarificationQuestions.map((question, index) => (
+                <div key={`${index}-${question.slice(0, 24)}`}>
+                  <label htmlFor={`clarification-answer-${index}`} className="text-xs text-slate-300 block mb-1.5">
+                    {tVal("clarification.questionNumber", { number: index + 1 })}: {question}
+                  </label>
+                  <textarea
+                    id={`clarification-answer-${index}`}
+                    value={clarificationAnswers[index] ?? ""}
+                    onChange={(event) => setClarificationAnswers((previous) => previous.map((answer, answerIndex) => answerIndex === index ? event.target.value : answer))}
+                    maxLength={1000}
+                    rows={2}
+                    placeholder={tVal("clarification.answerPlaceholder")}
+                    className="w-full bg-white/5 border border-white/10 rounded-lg p-2.5 text-sm text-slate-200 placeholder:text-slate-500 outline-none focus:border-brand-500/50 resize-y"
+                  />
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={() => runAgent({ questions: clarificationQuestions, answers: clarificationAnswers })}
+                disabled={isLoading || !clarificationAnswers.some((answer) => answer.trim().length > 0) || (paywallFrozen && !isLoading)}
+                className="btn-glow text-white text-sm font-semibold px-4 py-2 rounded-lg w-full disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                {tVal("clarification.continue")}
+              </button>
+            </section>
+          )}
 
           {/* Example ideas */}
           <div>

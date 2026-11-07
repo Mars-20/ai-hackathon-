@@ -14,7 +14,7 @@
 
 - English code/prompts; UI labels English to match neighboring cards.
 - No DB migration; no new tables; `trace_events` CHECK allow-list already covers `skill_start`/`skill_end`.
-- 90s global deadline (`BUDGET.HARD_TIMEOUT_MS`) unchanged; `MAX_TOOL_CALLS:15` unchanged.
+- 90s global deadline (`BUDGET.HARD_TIMEOUT_MS`) unchanged; `MAX_TOOL_CALLS:20` unchanged.
 - New optional params are appended LAST (after `companionCtx`) — never insert positionally.
 - Timeouts/budget errors always propagate; only provider/model/parse errors are fail-soft.
 - Windows shell: vitest via `node node_modules/vitest/vitest.mjs run`, tsc via `node node_modules/typescript/bin/tsc --noEmit` from `apps/web`, builds via `npm.cmd run build`, e2e via `node node_modules/@playwright/test/cli.js test`. Never pipe `next build` through `Select-Object -First`. Rebuild `.next` before any e2e (the dev `webServer` serves `next start`).

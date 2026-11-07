@@ -9,7 +9,7 @@
 //
 // Frames from /api/agent are `data: {...}\n\n`, so the parser buffers
 // text and only emits complete `\n\n`-terminated frames. It also tracks
-// whether a terminal event (`done`/`error`) arrived, letting the caller
+// whether a terminal event (`done`/`error`/`clarification_needed`) arrived, letting the caller
 // distinguish "stream ended cleanly" from "stream died mid-run".
 
 export interface SseEvent {
@@ -20,7 +20,7 @@ export interface SseEvent {
 export interface SseParser {
   /** Feed a decoded text chunk; returns only complete events. */
   push(text: string): SseEvent[];
-  /** True once a `done` or `error` event has been emitted. */
+  /** True once a `done`, `error`, or deliberate clarification pause has been emitted. */
   hasTerminalEvent(): boolean;
   /** Malformed data-lines skipped so far (diagnostic counter). */
   droppedCount(): number;
@@ -44,7 +44,7 @@ export function createSseParser(): SseParser {
           try {
             const data = JSON.parse(line.slice(6)) as SseEvent;
             events.push(data);
-            if (data?.type === "done" || data?.type === "error") terminal = true;
+            if (data?.type === "done" || data?.type === "error" || data?.type === "clarification_needed") terminal = true;
           } catch {
             dropped += 1;
           }

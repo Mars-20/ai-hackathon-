@@ -415,6 +415,13 @@
       "run": "Run Validation",
       "stop": "Stop Agent"
     },
+    "clarification": {
+      "answerPlaceholder": "Add the detail that best answers this question",
+      "continue": "Continue validation",
+      "description": "Answer at least one question so validation can continue. Skip any you cannot answer.",
+      "questionNumber": "Question {number}",
+      "title": "A few details first"
+    },
     "decision": {
       "confidence": "confidence",
       "nextExperiment": "Next cheapest experiment",
@@ -473,6 +480,7 @@
       "title": "Your free trial is over — your project is fully saved"
     },
     "phases": {
+      "clarification_needed": "Clarify",
       "evidence": "Evidence",
       "experiment": "Experiment",
       "icp_sizing": "ICP & Market",
@@ -482,6 +490,7 @@
       "mapping": "Mapping",
       "memo": "Decision",
       "research": "Research",
+      "skipped": "Skipped for this run",
       "verifying": "Verifying"
     },
     "results": {
@@ -518,6 +527,7 @@
       "verifierApproved": "✓ Approved"
     },
     "serverErrors": {
+      "clarificationUnavailable": "We couldn't prepare clarification questions. Please try the validation again.",
       "historyRetry": "Run finished but History confirm is slow — retry in a few seconds.",
       "honestLocalOnly": "You're not signed in — this result won't appear in History. Sign in to save your runs.",
       "offlineSnapshot": "Couldn't reach the server — this snapshot is kept in this browser only and won't appear in History on other devices.",

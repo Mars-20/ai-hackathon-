@@ -6,6 +6,7 @@
 // (`Tool family Budget exceeded (<family>)`, matches isBudgetError
 // /Budget exceeded/) — pinned by parity test, regex NOT widened.
 import type { ToolFamily } from "./schemas.ts";
+export { escapeHtml } from "./escape-html.ts";
 
 /** Daily per-family caps alongside the global outer bound (NOT a partition; a
  * write costs 1 global + 1 family). Single source of truth — the SQL takes
@@ -248,21 +249,17 @@ export async function traceGuardDecision(
 // ---- Untrusted-content composition point (Task 3 Step-6, enforced Task 6c) ----
 // Single composition for every user-content→prompt insertion in the tool path:
 // toUntrustedField(s) = toUntrusted(truncateField(sanitizeForPrompt(s))).
-// Documented local copies (never cross-import — repo layering is app→package):
-// - sanitizeForPrompt mirrors apps/web/src/lib/assistant/http.ts:123-130
-//   (code-fence strip, role-prefix strip, instruction-override filter, cap at
-//   MESSAGE_MAX(4000, http.ts:49)+8000).
-// - truncateField/toUntrusted mirror apps/web/src/lib/companion/escape.ts:5-15
-//   (per-field 500-char cap, <untrusted> boundary tags, inner text kept raw).
+// Shared sanitization is used by the assistant and validation routes.
 const UNTRUSTED_FIELD_CHARS = 500;
 const SANITIZED_FIELD_MAX = 12000;
 
-function sanitizeForPrompt(s: string): string {
+export function sanitizeForPrompt(s: string): string {
   return s
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/^\s*(system|assistant|user)\s*:/gim, " ")
     .replace(/ignore (all )?previous instructions/gi, "[filtered]")
     .replace(/jailbreak|DAN mode/gi, "[filtered]")
+    .replace(/تجاهل التعليمات|تجاوز|وضع المطور/g, "[filtered]")
     .slice(0, SANITIZED_FIELD_MAX);
 }
 
@@ -272,17 +269,6 @@ function truncateField(s: string, max: number = UNTRUSTED_FIELD_CHARS): string {
 
 function toUntrusted(s: string): string {
   return `<untrusted>${truncateField(s)}</untrusted>`;
-}
-
-// Task 6c mirror of apps/web/src/lib/companion/escape.ts escapeHtml (kept
-// faithful per the escape.ts mirror rule — same entity order: & < > " ').
-export function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
 }
 
 // Task 6c mirror of quoteVerbatim (sanctioned verbatim-quote path — no
