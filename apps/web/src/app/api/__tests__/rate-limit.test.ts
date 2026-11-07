@@ -28,6 +28,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
   createServiceRoleClient: () => ({}),
 }));
+vi.mock("server-only", () => ({}));
 
 const TEST_IP = "10.20.30.40";
 const ROUTE = "/api/agent";
