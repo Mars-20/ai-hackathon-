@@ -1,15 +1,14 @@
 import { z } from "zod";
 
-// NOTE: Enums below are hardcoded to mirror src/lib/types.ts (MemberRole :15,
-// Stage :63, Verdict/Confidence). types.ts exports types only (no runtime
-// values), so zod needs its own literal tuples here. Keep in sync manually.
+// NOTE: Enums below mirror src/lib/types.ts (MemberRole, Verdict/Confidence).
+// Keep the runtime validation values aligned with the domain unions.
 
 export const workspaceIdSchema = z.string().uuid();
 
 export const inviteSchema = z.object({
   workspace_id: workspaceIdSchema,
   email: z.string().email().max(254),
-  role: z.enum(["owner", "admin", "member", "viewer"]),
+  role: z.enum(["owner", "admin", "manager", "member", "viewer"]),
 });
 
 // Task 8: full invite lifecycle (accept/decline/resend/revoke) + list query.

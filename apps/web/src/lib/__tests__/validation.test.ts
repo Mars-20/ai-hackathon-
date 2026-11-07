@@ -26,6 +26,14 @@ describe("inviteSchema", () => {
     });
     expect(r.success).toBe(true);
   });
+  test("accepts manager role supported by the workspace domain and database", () => {
+    const r = inviteSchema.safeParse({
+      workspace_id: "550e8400-e29b-41d4-a716-446655440000",
+      email: "manager@example.com",
+      role: "manager",
+    });
+    expect(r.success).toBe(true);
+  });
   test("startup accepts custom stage at shape level (track check is the route's job)", () => {
     const r = startupSaveSchema.safeParse({ name: "X", stage: "foobar" });
     expect(r.success).toBe(true);

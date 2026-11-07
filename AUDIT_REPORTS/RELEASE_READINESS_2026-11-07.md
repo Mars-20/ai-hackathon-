@@ -14,11 +14,13 @@ The repository is not verified as production-ready. Local implementation work ha
 - Corrected robots rules to target locale-prefixed private routes and kept those restrictions for AI crawlers. Added `noindex` metadata to tokenized invite, interview, survey, and login pages; invite routes now require authentication.
 - Removed an unsupported privacy claim from `llms.txt` and rejected malformed/non-HTTP canonical site URL configuration.
 - Reworked static fake credential examples in three secret-scanner tests so the repository's tracked-source secret scan no longer flags the test fixtures. The tests were not executed.
+- Restored the existing `manager` workspace role to the invite API schema and dashboard role picker, with Arabic and English labels and a permission summary. Added a validation test for manager invitations; it was not executed.
 
 ## Verification evidence and limits
 
 - `git diff --check` passed after the local edits.
 - English and Arabic message JSON parsed successfully and retained both existing and newly added sections after conflict resolution.
+- English and Arabic message JSON parsed successfully and have matching 1,068-key shapes after the manager-role UI addition.
 - No application tests, lint, typecheck, or production build were executed in this environment. The applicable security-audit workflow requires an OS-enforced isolated sandbox for executing project code; that sandbox is unavailable here.
 - The tracked-file credential-pattern scan is clean after the fixture adjustment. A separate scan of ignored local Playwright artifacts found one file containing a Google OAuth client secret. It is not tracked by Git; its contents were not displayed or reused. An attempt to remove that verified local artifact was rejected by the host execution policy, so it remains on disk pending secure removal. Revoke/rotate the corresponding Google OAuth client secret immediately and remove the local artifact through an authorized cleanup path.
 - HERMAS pack delegation is intentionally deferred by the product spec (§5.0): the current release has one Skill Pack, so the full multi-pack supervisor loop is out of scope. The default runner stub raises `PackRuntimeUnavailableError`; this is consistent with that documented deferral and should not be presented as a shipped capability. Revisit when a second Skill Pack is approved for scope.

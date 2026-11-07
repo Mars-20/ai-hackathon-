@@ -577,8 +577,8 @@ export default function DashboardPage() {
                 id="invite-email-input"
               />
 
-              <div className="grid grid-cols-4 gap-2">
-                {(["viewer", "member", "admin", "owner"] as MemberRole[]).map((r) => (
+              <div className="grid grid-cols-5 gap-2">
+                {(["viewer", "member", "manager", "admin", "owner"] as MemberRole[]).map((r) => (
                   <button
                     key={r}
                     onClick={() => setInviteRole(r)}
@@ -597,6 +597,7 @@ export default function DashboardPage() {
                 <strong className="text-slate-400">{tDash("inviteModal.rolePermissions")}</strong><br />
                 {inviteRole === "viewer" && tDash("inviteModal.permViewer")}
                 {inviteRole === "member" && tDash("inviteModal.permMember")}
+                {inviteRole === "manager" && tDash("inviteModal.permManager")}
                 {inviteRole === "admin" && tDash("inviteModal.permAdmin")}
                 {inviteRole === "owner" && tDash("inviteModal.permOwner")}
               </div>

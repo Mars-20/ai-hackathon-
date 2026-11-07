@@ -24,6 +24,7 @@
     "inviteModal": {
       "emailPlaceholder": "colleague@company.com",
       "permAdmin": "Full edit + invite access. Cannot delete workspace.",
+      "permManager": "Can manage teams, usage limits and sessions. Cannot invite members or manage billing.",
       "permMember": "Can edit startups and run experiments. Cannot invite others.",
       "permOwner": "Full control including workspace deletion.",
       "permViewer": "Read-only access. Cannot edit or run experiments.",
@@ -49,6 +50,7 @@
     },
     "roles": {
       "admin": "admin",
+      "manager": "manager",
       "member": "member",
       "owner": "owner",
       "viewer": "viewer"
