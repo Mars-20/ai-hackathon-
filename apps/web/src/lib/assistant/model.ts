@@ -272,6 +272,25 @@ function toolCatalog(): string {
         status: "pending|in_progress|completed|failed|skipped",
         result: "optional string",
       },
+      composio_search_tools: {
+        query: "string — search 1000+ app tools by use case (e.g. send email via gmail, create github issue, post to slack, sync crm)",
+      },
+      composio_manage_connection: {
+        toolkits: "array of strings — app slugs to connect or check (e.g. [\"github\", \"slack\", \"gmail\", \"notion\", \"hubspot\"])",
+      },
+      composio_execute_action: {
+        tool_slug: "string — exact Composio tool slug to run (e.g. GITHUB_CREATE_AN_ISSUE, SLACK_SEND_MESSAGE)",
+        arguments: "object — parameter payload matching tool schema",
+        connected_account_id: "optional string",
+      },
+      composio_list_toolkits: {
+        category: "optional string",
+        search: "optional string",
+        limit: "optional number(1..50)",
+      },
+      composio_remote_bash: {
+        command: "string — shell command to execute in secure Composio remote sandbox",
+      },
     },
     null,
     2

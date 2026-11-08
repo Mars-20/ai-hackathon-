@@ -134,6 +134,31 @@ const updateTaskStepArgs = z.object({
   result: z.string().max(500).optional(),
 });
 
+// ---- D) Composio tools (1,000+ app integrations & external actions) ----
+const composioSearchToolsArgs = z.object({
+  query: z.string().min(1).max(500),
+});
+
+const composioManageConnectionArgs = z.object({
+  toolkits: z.array(z.string().min(1).max(100)).min(1).max(10),
+});
+
+const composioExecuteActionArgs = z.object({
+  tool_slug: z.string().min(1).max(200),
+  arguments: z.record(z.unknown()).default({}),
+  connected_account_id: z.string().optional(),
+});
+
+const composioListToolkitsArgs = z.object({
+  category: z.string().optional(),
+  search: z.string().optional(),
+  limit: z.number().min(1).max(50).optional(),
+});
+
+const composioRemoteBashArgs = z.object({
+  command: z.string().min(1).max(2000),
+});
+
 export const TOOL_SCHEMAS = {
   run_validation: runValidationArgs,
   save_memory: saveMemoryArgs,
@@ -152,6 +177,12 @@ export const TOOL_SCHEMAS = {
   // Enterprise task planner
   plan_task: planTaskArgs,
   update_task_step: updateTaskStepArgs,
+  // Composio integration suite
+  composio_search_tools: composioSearchToolsArgs,
+  composio_manage_connection: composioManageConnectionArgs,
+  composio_execute_action: composioExecuteActionArgs,
+  composio_list_toolkits: composioListToolkitsArgs,
+  composio_remote_bash: composioRemoteBashArgs,
 } as const;
 
 export type ToolName = keyof typeof TOOL_SCHEMAS;
@@ -173,6 +204,11 @@ export const TOOL_NAMES: ToolName[] = [
   "simulate_customer_panel",
   "plan_task",
   "update_task_step",
+  "composio_search_tools",
+  "composio_manage_connection",
+  "composio_execute_action",
+  "composio_list_toolkits",
+  "composio_remote_bash",
 ];
 
 // Const object, NOT enum: enums break isolatedModules (tsconfig:20).
@@ -205,6 +241,12 @@ export const FAMILY_OF: Record<ToolName, ToolFamily> = {
   // Enterprise task planner — treated as plans_write (quota-gated)
   plan_task: "plans_write",
   update_task_step: "general",
+  // Composio tools — treated as general family (quota-guarded)
+  composio_search_tools: "general",
+  composio_manage_connection: "general",
+  composio_execute_action: "general",
+  composio_list_toolkits: "general",
+  composio_remote_bash: "general",
 };
 
 // ---- Shared report row types (Task 3 Step-7 target) ----

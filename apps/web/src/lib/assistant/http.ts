@@ -89,6 +89,13 @@ import {
   auditLandingPage,
   simulateCustomerPanel,
 } from "../../../../../packages/tools/adversarial.ts";
+import {
+  executeComposioAction,
+  executeComposioRemoteBash,
+  listComposioToolkits,
+  manageComposioConnections,
+  searchComposioTools,
+} from "../../../../../packages/tools/composio.ts";
 import type { GuardDb, GuardQuery } from "../../../../../packages/tools/tool-guard.ts";
 // Task 6c Step-3: single composition point for user-content→prompt
 // insertions (sanitize → 500-char cap → <untrusted> boundary).
@@ -218,6 +225,26 @@ export interface AssistantTools {
       simulation_scenario: "pricing_pushback" | "switching_inertia" | "feature_prioritization" | "pitch_reaction";
     }
   ): Promise<{ summary: string; deterministic?: DeterministicPayload }>;
+  composioSearchTools(
+    userId: string,
+    args: { query: string }
+  ): Promise<{ summary: string; deterministic?: DeterministicPayload }>;
+  composioManageConnection(
+    userId: string,
+    args: { toolkits: string[] }
+  ): Promise<{ summary: string; redirect_url?: string; deterministic?: DeterministicPayload }>;
+  composioExecuteAction(
+    userId: string,
+    args: { tool_slug: string; arguments?: Record<string, unknown>; connected_account_id?: string }
+  ): Promise<{ summary: string; deterministic?: DeterministicPayload }>;
+  composioListToolkits(
+    userId: string,
+    args: { category?: string; search?: string; limit?: number }
+  ): Promise<{ summary: string; deterministic?: DeterministicPayload }>;
+  composioRemoteBash(
+    userId: string,
+    args: { command: string }
+  ): Promise<{ summary: string; deterministic?: DeterministicPayload }>;
 }
 
 export interface AssistantGrounding {
@@ -267,6 +294,11 @@ const TOOL_OWNERS: Record<ToolName, { owner: ToolOwner; advertised: boolean }> =
   simulate_customer_panel: { owner: "tools-gateway", advertised: true },
   plan_task: { owner: "tools-gateway", advertised: true },
   update_task_step: { owner: "tools-gateway", advertised: true },
+  composio_search_tools: { owner: "tools-gateway", advertised: true },
+  composio_manage_connection: { owner: "tools-gateway", advertised: true },
+  composio_execute_action: { owner: "tools-gateway", advertised: true },
+  composio_list_toolkits: { owner: "tools-gateway", advertised: true },
+  composio_remote_bash: { owner: "tools-gateway", advertised: true },
 };
 
 function familyOfTool(name: string): ToolFamily {
@@ -740,6 +772,50 @@ export async function executeAssistantToolCall(
       summary: r.summary,
       ...(r.deterministic ? { deterministic: r.deterministic } : {}),
     };
+  } else if (tc.name === "composio_search_tools") {
+    const args = TOOL_SCHEMAS.composio_search_tools.parse(tc.args);
+    const r = await tools.composioSearchTools(userId, { query: args.query });
+    return {
+      summary: r.summary,
+      ...(r.deterministic ? { deterministic: r.deterministic } : {}),
+    };
+  } else if (tc.name === "composio_manage_connection") {
+    const args = TOOL_SCHEMAS.composio_manage_connection.parse(tc.args);
+    const r = await tools.composioManageConnection(userId, { toolkits: args.toolkits });
+    return {
+      summary: r.summary,
+      ...(r.redirect_url ? { url: r.redirect_url } : {}),
+      ...(r.deterministic ? { deterministic: r.deterministic } : {}),
+    };
+  } else if (tc.name === "composio_execute_action") {
+    const args = TOOL_SCHEMAS.composio_execute_action.parse(tc.args);
+    const r = await tools.composioExecuteAction(userId, {
+      tool_slug: args.tool_slug,
+      arguments: args.arguments,
+      connected_account_id: args.connected_account_id,
+    });
+    return {
+      summary: r.summary,
+      ...(r.deterministic ? { deterministic: r.deterministic } : {}),
+    };
+  } else if (tc.name === "composio_list_toolkits") {
+    const args = TOOL_SCHEMAS.composio_list_toolkits.parse(tc.args);
+    const r = await tools.composioListToolkits(userId, {
+      category: args.category,
+      search: args.search,
+      limit: args.limit,
+    });
+    return {
+      summary: r.summary,
+      ...(r.deterministic ? { deterministic: r.deterministic } : {}),
+    };
+  } else if (tc.name === "composio_remote_bash") {
+    const args = TOOL_SCHEMAS.composio_remote_bash.parse(tc.args);
+    const r = await tools.composioRemoteBash(userId, { command: args.command });
+    return {
+      summary: r.summary,
+      ...(r.deterministic ? { deterministic: r.deterministic } : {}),
+    };
   } else {
     // Trailing-else guard (Task 6a): unknown / still-unwired tools NEVER
     // fall through to a wrong card. Callers check advertised-ness BEFORE
@@ -968,6 +1044,77 @@ export function defaultTools(db: SupabaseClient, admin: SupabaseClient): Assista
       return {
         summary: r.summary,
         deterministic: r.deterministic as DeterministicPayload,
+      };
+    },
+    composioSearchTools: async (userId, args) => {
+      const r = await searchComposioTools(args.query, userId);
+      return {
+        summary: r.summary,
+        deterministic: {
+          kind: "table",
+          table: r.table,
+        },
+      };
+    },
+    composioManageConnection: async (userId, args) => {
+      const r = await manageComposioConnections(args.toolkits, userId);
+      return {
+        summary: r.summary,
+        redirect_url: r.redirect_url,
+        deterministic: {
+          kind: "table",
+          table: r.table,
+        },
+      };
+    },
+    composioExecuteAction: async (userId, args) => {
+      const r = await executeComposioAction(
+        args.tool_slug,
+        args.arguments || {},
+        userId,
+        args.connected_account_id
+      );
+      return {
+        summary: r.summary,
+        deterministic: {
+          kind: "table",
+          table: {
+            columns: ["Field", "Value"],
+            rows: [
+              ["Tool Slug", args.tool_slug],
+              ["Status", r.successful ? "Success" : "Notice/Failed"],
+              ["Summary", r.summary],
+              ["Output Data", typeof r.data === "object" ? JSON.stringify(r.data, null, 2).slice(0, 500) : String(r.data ?? "")],
+            ],
+          },
+        },
+      };
+    },
+    composioListToolkits: async (userId, args) => {
+      const r = await listComposioToolkits(args);
+      return {
+        summary: r.summary,
+        deterministic: {
+          kind: "table",
+          table: r.table,
+        },
+      };
+    },
+    composioRemoteBash: async (userId, args) => {
+      const r = await executeComposioRemoteBash(args.command, userId);
+      return {
+        summary: r.summary,
+        deterministic: {
+          kind: "table",
+          table: {
+            columns: ["Stream", "Content"],
+            rows: [
+              ["stdout", r.stdout || "(empty)"],
+              ["stderr", r.stderr || "(none)"],
+              ["status", r.successful ? "Success" : "Failed"],
+            ],
+          },
+        },
       };
     },
   };
