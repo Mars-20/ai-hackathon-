@@ -5,6 +5,75 @@
 // eslint-disable-next-line @typescript-eslint/no-require-imports -- Next config is CommonJS.
 const createNextIntlPlugin = require("next-intl/plugin");
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
+
+// ── Security Headers ───────────────────────────────────────────────────────
+// Applied to every response (pages + API routes + static assets).
+// Tune CSP connect-src when adding new upstream API providers.
+// NOTE: 'unsafe-inline' and 'unsafe-eval' in script-src are required by the
+// Next.js App Router runtime (hydration scripts). Harden with nonce-based
+// CSP in a future pass once Next.js adds native nonce support for the router.
+const SECURITY_HEADERS = [
+  {
+    // Prevent MIME-type sniffing — always honor the declared Content-Type.
+    key: "X-Content-Type-Options",
+    value: "nosniff",
+  },
+  {
+    // Block all iframe embedding — eliminates clickjacking surface.
+    key: "X-Frame-Options",
+    value: "DENY",
+  },
+  {
+    // Send full URL only on same-origin requests; only origin on cross-origin.
+    key: "Referrer-Policy",
+    value: "strict-origin-when-cross-origin",
+  },
+  {
+    // Disable dangerous browser features the app does not use.
+    key: "Permissions-Policy",
+    value: "camera=(), microphone=(), geolocation=(), interest-cohort=()",
+  },
+  {
+    // Allow DNS prefetch for font/CDN performance.
+    key: "X-DNS-Prefetch-Control",
+    value: "on",
+  },
+  {
+    // HSTS: enforce HTTPS for 2 years, include subdomains, preload-eligible.
+    // Only meaningful in prod (Vercel terminates TLS; dev is HTTP).
+    key: "Strict-Transport-Security",
+    value: "max-age=63072000; includeSubDomains; preload",
+  },
+  {
+    // Content Security Policy.
+    // connect-src: every external API domain the app talks to.
+    // TODO: replace unsafe-inline/unsafe-eval with nonce-based CSP once
+    // Next.js App Router supports server-side nonce injection for hydration.
+    key: "Content-Security-Policy",
+    value: [
+      "default-src 'self'",
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://apis.google.com",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' https://fonts.gstatic.com data:",
+      "img-src 'self' data: https: blob:",
+      [
+        "connect-src 'self'",
+        "https://*.supabase.co",
+        "wss://*.supabase.co",
+        "https://api.groq.com",
+        "https://generativelanguage.googleapis.com",
+        "https://api.apollo.io",
+        "https://api.snov.io",
+        "https://api.exa.ai",
+        "https://*.upstash.io",
+      ].join(" "),
+      "frame-ancestors 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+    ].join("; "),
+  },
+];
+
 const nextConfig = {
   // Top-level (not experimental). Streaming metadata is disabled ENTIRELY:
   // Next.js streams <title>/<meta> tags into <body> for any user agent
@@ -18,7 +87,13 @@ const nextConfig = {
   htmlLimitedBots: /.*/i,
   experimental: {
     serverActions: {
-      allowedOrigins: ["localhost:3000"],
+      // Enumerate every origin that may send Server Actions.
+      // Filter out empty strings from missing NEXT_PUBLIC_SITE_URL in dev.
+      allowedOrigins: [
+        "localhost:3000",
+        process.env.NEXT_PUBLIC_SITE_URL,
+        "ai-hackathon-gray.vercel.app",
+      ].filter(Boolean),
     },
   },
   typescript: {
@@ -26,6 +101,15 @@ const nextConfig = {
   },
   eslint: {
     ignoreDuringBuilds: false,
+  },
+  // Attach SECURITY_HEADERS to every route — pages, API, and static files.
+  async headers() {
+    return [
+      {
+        source: "/(.*)",
+        headers: SECURITY_HEADERS,
+      },
+    ];
   },
 };
 

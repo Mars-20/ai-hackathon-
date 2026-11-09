@@ -21,6 +21,10 @@ describe("product urls", () => {
     expect(toProductHref("teams.taalam.ai")).toBe("https://teams.taalam.ai");
     expect(toProductHref("https://teams.taalam.ai/app")).toBe("https://teams.taalam.ai/app");
     expect(toProductHref("nota url with spaces")).toBeNull();
+    expect(toProductHref("http://localhost:3000")).toBeNull();
+    expect(toProductHref("http://127.0.0.1:8080")).toBeNull();
+    expect(toProductHref("http://169.254.169.254")).toBeNull();
+    expect(toProductHref("http://[::ffff:169.254.169.254]")).toBeNull();
   });
   test("no duplicate tokens on full https://*.taalam.ai input", () => {
     expect(extractProductUrls("live at https://teams.taalam.ai/app today")).toEqual(["https://teams.taalam.ai/app"]);

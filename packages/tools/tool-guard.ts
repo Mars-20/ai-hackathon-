@@ -256,6 +256,10 @@ const SANITIZED_FIELD_MAX = 12000;
 export function sanitizeForPrompt(s: string): string {
   return s
     .replace(/```[\s\S]*?```/g, " ")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/\u0640/g, "")
+    .replace(/<\/?untrusted[^>]*>/gi, " ")
+    .replace(/<\|im_start\|>|<\|im_end\|>|\[INST\]|\[\/INST\]/gi, " ")
     .replace(/^\s*(system|assistant|user)\s*:/gim, " ")
     .replace(/ignore (all )?previous instructions/gi, "[filtered]")
     .replace(/jailbreak|DAN mode/gi, "[filtered]")
@@ -268,7 +272,8 @@ function truncateField(s: string, max: number = UNTRUSTED_FIELD_CHARS): string {
 }
 
 function toUntrusted(s: string): string {
-  return `<untrusted>${truncateField(s)}</untrusted>`;
+  const safe = truncateField(s).replace(/<\/?untrusted[^>]*>/gi, "");
+  return `<untrusted>${safe}</untrusted>`;
 }
 
 // Task 6c mirror of quoteVerbatim (sanctioned verbatim-quote path — no

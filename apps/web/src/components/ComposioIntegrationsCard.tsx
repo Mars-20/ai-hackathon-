@@ -6,7 +6,6 @@ import {
   Search,
   CheckCircle2,
   Plug,
-  Terminal,
   RefreshCw,
   Loader2,
 } from "lucide-react";

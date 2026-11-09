@@ -14,3 +14,9 @@ eval/report.json
 .agents/mcp_config.json
 .agents/
 .playwright-mcp/
+
+# Phase 0 security hardening — additional sensitive file patterns
+*.pem
+*.key
+.secrets/
+credentials.json

@@ -527,7 +527,7 @@ export default function AssistantPanel({
               }`}
             >
               <Plug className="w-3.5 h-3.5 text-cyan-400" />
-              <span>{panelLocale === "ar" ? "أدوات وتكاملات Composio" : "Composio Integrations"}</span>
+              <span>{panelLocale === "ar" ? "أدوات وتكاملات Composio" /* i18n-exempt */ : "Composio Integrations"}</span>
             </button>
             <div className="flex flex-col gap-1.5 overflow-y-auto max-h-[40dvh] md:max-h-[60dvh]">
               {threads.length === 0 ? (

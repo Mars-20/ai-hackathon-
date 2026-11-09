@@ -175,7 +175,8 @@ function truncateField(s: string, max: number = UNTRUSTED_FIELD_CHARS): string {
 // untrusted data (prompt-injection hardening — never render raw user text as
 // instructions).
 function toUntrusted(s: string): string {
-  return `<untrusted>${truncateField(s)}</untrusted>`;
+  const safe = truncateField(s).replace(/<\/?untrusted[^>]*>/gi, "");
+  return `<untrusted>${safe}</untrusted>`;
 }
 
 // Re-injected model output (startup.name/one_liner/...) is untrusted too:

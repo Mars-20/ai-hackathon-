@@ -44,6 +44,37 @@ export function toProductHref(url: string): string | null {
   try {
     const u = new URL(withScheme);
     if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+    const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (
+      host === "localhost" ||
+      host.endsWith(".localhost") ||
+      host.endsWith(".local") ||
+      host.endsWith(".internal") ||
+      host === "metadata" ||
+      host === "instance-data" ||
+      host === "127.0.0.1" ||
+      host.startsWith("127.") ||
+      host === "0.0.0.0" ||
+      host.startsWith("0.") ||
+      host.startsWith("169.254.") ||
+      host.startsWith("10.") ||
+      host.startsWith("192.168.") ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      host === "::1" ||
+      host === "::" ||
+      host.startsWith("fe80:") ||
+      host.startsWith("fc00:") ||
+      host.startsWith("fd00:") ||
+      host.startsWith("fd") ||
+      host.startsWith("fc") ||
+      host.includes("::ffff:") ||
+      host.includes(":ffff:") ||
+      host.startsWith("64:ff9b:") ||
+      /^0x[0-9a-f]+$/i.test(host) ||
+      /^\d{7,10}$/.test(host)
+    ) {
+      return null;
+    }
     return withScheme;
   } catch {
     return null;

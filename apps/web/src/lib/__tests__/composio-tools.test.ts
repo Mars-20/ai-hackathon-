@@ -7,10 +7,9 @@ import {
   listComposioToolkits,
   manageComposioConnections,
   searchComposioTools,
-  executeComposioAction,
   executeComposioRemoteBash,
 } from "../../../../../packages/tools/composio";
-import { parseAssistantToolCall, TOOL_SCHEMAS } from "@/lib/assistant/model";
+import { parseAssistantToolCall } from "@/lib/assistant/model";
 
 describe("Composio Integration Suite", () => {
   const originalFetch = global.fetch;
@@ -53,7 +52,7 @@ describe("Composio Integration Suite", () => {
       arguments: { title: "Test issue" },
     });
     expect(executeCall.name).toBe("composio_execute_action");
-    expect((executeCall.args as any).tool_slug).toBe("GITHUB_CREATE_AN_ISSUE");
+    expect((executeCall.args as Record<string, unknown>).tool_slug).toBe("GITHUB_CREATE_AN_ISSUE");
 
     const listCall = parseAssistantToolCall("composio_list_toolkits", {
       search: "notion",
@@ -65,7 +64,7 @@ describe("Composio Integration Suite", () => {
       command: "echo hello",
     });
     expect(bashCall.name).toBe("composio_remote_bash");
-    expect((bashCall.args as any).command).toBe("echo hello");
+    expect((bashCall.args as Record<string, unknown>).command).toBe("echo hello");
   });
 
   it("rejects invalid arguments for Composio tools fail-closed", () => {

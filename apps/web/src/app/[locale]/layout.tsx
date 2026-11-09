@@ -5,6 +5,7 @@ import { getMessages, setRequestLocale } from "next-intl/server";
 import { routing } from "@/i18n/routing";
 import { getSiteUrl } from "@/lib/site-url";
 import { buildRootMetadata } from "@/lib/seo-metadata";
+import ErrorBoundary from "@/components/ErrorBoundary";
 
 export function generateStaticParams() {
   return routing.locales.map((locale) => ({ locale }));
@@ -31,5 +32,11 @@ export default async function LocaleLayout({ children, params }: { children: Rea
   if (!routing.locales.includes(locale as "ar" | "en")) notFound();
   setRequestLocale(locale);
   const messages = await getMessages();
-  return <NextIntlClientProvider messages={messages}>{children}</NextIntlClientProvider>;
+  return (
+    <NextIntlClientProvider messages={messages}>
+      <ErrorBoundary>
+        {children}
+      </ErrorBoundary>
+    </NextIntlClientProvider>
+  );
 }

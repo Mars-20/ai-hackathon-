@@ -181,6 +181,26 @@ describe("auditLandingPage (Live Teardown & Conversion Audit)", () => {
     await expect(
       auditLandingPage({ url: "http://admin.localhost:3000" })
     ).rejects.toThrow(/Blocked private\/internal host/);
+
+    await expect(
+      auditLandingPage({ url: "http://[::ffff:169.254.169.254]/latest/meta-data/" })
+    ).rejects.toThrow(/Blocked private\/internal host/);
+
+    await expect(
+      auditLandingPage({ url: "http://[::ffff:127.0.0.1]:8000" })
+    ).rejects.toThrow(/Blocked private\/internal host/);
+
+    await expect(
+      auditLandingPage({ url: "http://[fd00:ec2::254]/latest/meta-data/" })
+    ).rejects.toThrow(/Blocked private\/internal host/);
+
+    await expect(
+      auditLandingPage({ url: "http://metadata.google.internal/computeMetadata/v1/" })
+    ).rejects.toThrow(/Blocked private\/internal host/);
+
+    await expect(
+      auditLandingPage({ url: "http://2130706433/" })
+    ).rejects.toThrow(/Blocked private\/internal host/);
   });
 
   it("handles valid external URLs and produces structured diagnostic results", async () => {

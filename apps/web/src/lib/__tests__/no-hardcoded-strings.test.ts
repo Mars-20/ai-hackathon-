@@ -12,6 +12,10 @@ const SRC = join(HERE, "..", ".."); // src
 const EXEMPT = new Set([
   "src/components/consent-checkbox.tsx", // legal text stays Arabic (spec §6)
   "src/app/layout.tsx", // R13: root shell, locale-conditional metadata parked per spec
+  "src/app/global-error.tsx", // Next.js root error boundary works outside locale providers
+  "src/components/ErrorBoundary.tsx", // fallback error boundary works without next-intl
+  "src/app/[locale]/error.tsx", // route error boundary fallback
+  "src/components/ui/PageLoader.tsx", // standalone fallback loader
 ]);
 
 const AR = /[\u0600-\u06FF]/;
