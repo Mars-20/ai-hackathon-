@@ -301,6 +301,11 @@ function makeCtx(over: Partial<FakeDb & { entitlement: unknown }> = {}): {
       stressTestThesis: async () => ({ summary: "mock stress test" }),
       auditLandingPage: async () => ({ summary: "mock landing page audit" }),
       simulateCustomerPanel: async () => ({ summary: "mock customer panel" }),
+      composioSearchTools: async () => ({ summary: "mock composio search" }),
+      composioManageConnection: async () => ({ summary: "mock composio connection" }),
+      composioExecuteAction: async () => ({ summary: "mock composio execute" }),
+      composioListToolkits: async () => ({ summary: "mock composio list toolkits" }),
+      composioRemoteBash: async () => ({ summary: "mock composio bash" }),
     },
     spend: async (key: string, usd: number) => {
       db.spent.push({ key, usd });

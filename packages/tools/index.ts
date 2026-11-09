@@ -13,3 +13,5 @@ export * from "./analysis.ts";
 export * from "./plans.ts";
 export * from "./adversarial.ts";
 export * from "./market-data";
+export * from "./composio.ts";
+

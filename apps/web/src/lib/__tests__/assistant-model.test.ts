@@ -47,6 +47,11 @@ describe("assistant-model", () => {
       "simulate_customer_panel",
       "plan_task",
       "update_task_step",
+      "composio_search_tools",
+      "composio_manage_connection",
+      "composio_execute_action",
+      "composio_list_toolkits",
+      "composio_remote_bash",
     ]);
   });
 
@@ -70,6 +75,11 @@ describe("assistant-model", () => {
       [
         "audit_landing_page",
         "compare_projects",
+        "composio_execute_action",
+        "composio_list_toolkits",
+        "composio_manage_connection",
+        "composio_remote_bash",
+        "composio_search_tools",
         "create_experiment",
         "export_portfolio_csv",
         "export_startup_csv",
@@ -252,6 +262,11 @@ describe("assistant-model", () => {
     const advertised = advertisedToolNames();
     expect([...advertised].sort()).toEqual([
       "audit_landing_page",
+      "composio_execute_action",
+      "composio_list_toolkits",
+      "composio_manage_connection",
+      "composio_remote_bash",
+      "composio_search_tools",
       "create_experiment",
       "export_portfolio_csv",
       "export_startup_csv",

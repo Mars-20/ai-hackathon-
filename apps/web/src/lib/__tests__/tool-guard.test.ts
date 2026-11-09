@@ -27,6 +27,11 @@ import { familyBudgetExceededMessage } from "@/lib/assistant/quota";
 const EXPECTED_TOOL_NAMES = [
   "audit_landing_page",
   "compare_projects",
+  "composio_execute_action",
+  "composio_list_toolkits",
+  "composio_manage_connection",
+  "composio_remote_bash",
+  "composio_search_tools",
   "create_experiment",
   "export_portfolio_csv",
   "export_startup_csv",
@@ -93,6 +98,11 @@ describe("tool-guard FAMILY_OF", () => {
       save_memory: "general",
       plan_task: "plans_write",
       update_task_step: "general",
+      composio_search_tools: "general",
+      composio_manage_connection: "general",
+      composio_execute_action: "general",
+      composio_list_toolkits: "general",
+      composio_remote_bash: "general",
     });
   });
 
