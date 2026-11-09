@@ -614,6 +614,28 @@ describe("assistant-chat handlers", () => {
     expect(tokens).not.toMatch(/can't find supporting data/);
   });
 
+  it("critic passes numbers and updates stated directly by the founder in user message", async () => {
+    const { ctx } = makeCtx();
+    ctx.modelCaller = async () => ({
+      reply: "Understood! With your target price of $500/month and 20 pilot customers in Egypt, we can plan your validation.",
+      citations: [],
+      toolCalls: [],
+      usage: [{ totalTokenCount: 20 }],
+      dispatched: true,
+    });
+    const res = await handleAssistantPost(ctx, {
+      client_message_id: MSG_NEW,
+      message: "We plan to charge $500/month and target 20 pilot customers in Egypt.",
+    });
+    const text = (await readSse(res)).map((e) => JSON.parse(e));
+    const tokens = text
+      .filter((e) => e.type === "token")
+      .map((e) => e.text)
+      .join("");
+    expect(tokens).toContain("$500/month");
+    expect(tokens).not.toContain("I can't find supporting data");
+  });
+
   it("tool SSE events carry redacted args per spec §5", async () => {
     const { ctx } = makeCtx();
     ctx.modelCaller = async () => ({

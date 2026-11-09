@@ -1578,7 +1578,7 @@ export async function handleAssistantPost(
   try {
     turn = await modelCaller({
       systemPrompt: systemPrompt(effectiveLocale),
-      context: `${context}\n\nUser message (untrusted): ${promptMessage}`,
+      context: `${context}\n\nUser direct input & message:\n${promptMessage}`,
       history: promptHistory,
       message: promptMessage,
     });
@@ -1960,6 +1960,8 @@ export async function handleAssistantPost(
     ...(await ownedStartupRows(ctx)).map((claim) => ({ claim })),
     ...(await ownedEvidenceRows(ctx)),
     ...(await ownedMemoryRows(ctx)),
+    { claim: message, grounding_status: "grounded" },
+    ...history.filter((h) => h.role === "user").map((h) => ({ claim: h.content, grounding_status: "grounded" })),
   ]);
   const verdict = criticScan(reply, adapted);
   if (verdict.blocked) {

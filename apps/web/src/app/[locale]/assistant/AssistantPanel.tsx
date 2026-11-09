@@ -24,7 +24,9 @@ import {
   ListChecks,
   ThumbsUp,
   ThumbsDown,
+  Plug,
 } from "lucide-react";
+import { ComposioIntegrationsCard } from "@/components/ComposioIntegrationsCard";
 import { createSseParser } from "@/lib/sse-client";
 import { stripLocale, withLocale } from "@/lib/i18n-path";
 import {
@@ -114,6 +116,7 @@ export default function AssistantPanel({
   const [quota, setQuota] = useState<AssistantQuota | null>(null);
   const [prefs, setPrefs] = useState<AssistantPrefs | null>(null);
   const [showThreads, setShowThreads] = useState(false);
+  const [showIntegrations, setShowIntegrations] = useState(false);
   // Req 5.5 — the continuity context a new session resumes with.
   const [contextPoints, setContextPoints] = useState<SessionContextPoint[]>([]);
   // Req 5.7 — the connected decisions of the session.
@@ -515,6 +518,17 @@ export default function AssistantPanel({
             >
               <Plus className="w-3.5 h-3.5" /> {tAsst("list.newCta")}
             </button>
+            <button
+              onClick={() => setShowIntegrations((v) => !v)}
+              className={`rounded-xl px-3 py-2 text-xs font-semibold flex items-center gap-1.5 justify-center border transition-all ${
+                showIntegrations
+                  ? "bg-brand-500/20 text-brand-300 border-brand-500/40"
+                  : "glass text-slate-300 hover:text-white border-white/5"
+              }`}
+            >
+              <Plug className="w-3.5 h-3.5 text-cyan-400" />
+              <span>{panelLocale === "ar" ? "أدوات وتكاملات Composio" : "Composio Integrations"}</span>
+            </button>
             <div className="flex flex-col gap-1.5 overflow-y-auto max-h-[40dvh] md:max-h-[60dvh]">
               {threads.length === 0 ? (
                 <div className="glass rounded-xl p-6 text-center border border-dashed border-white/10">
@@ -614,6 +628,12 @@ export default function AssistantPanel({
             </Link>
           )}
         </div>
+
+        {showIntegrations && (
+          <div className="mb-4 relative">
+            <ComposioIntegrationsCard />
+          </div>
+        )}
 
         {/* ── Session context (Req 5.5) ── */}
         {contextPoints.length > 0 && (
