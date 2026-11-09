@@ -14,9 +14,19 @@ import { parseAssistantToolCall, TOOL_SCHEMAS } from "@/lib/assistant/model";
 
 describe("Composio Integration Suite", () => {
   const originalFetch = global.fetch;
+  const originalApiKey = process.env.COMPOSIO_API_KEY;
+
+  beforeEach(() => {
+    process.env.COMPOSIO_API_KEY = originalApiKey || "ak_mock_test_key_for_unit_tests";
+  });
 
   afterEach(() => {
     global.fetch = originalFetch;
+    if (originalApiKey !== undefined) {
+      process.env.COMPOSIO_API_KEY = originalApiKey;
+    } else {
+      delete process.env.COMPOSIO_API_KEY;
+    }
   });
 
   it("retrieves the active Composio API key", () => {

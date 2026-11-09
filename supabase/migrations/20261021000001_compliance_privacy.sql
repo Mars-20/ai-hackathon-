@@ -40,13 +40,14 @@
 -- sealed per value, and records the inventory of the tables that hold
 -- personal data (Req 11.6 names them explicitly).
 create schema if not exists extensions;
+create schema if not exists pgsodium;
 
 do $$
 begin
-  execute 'create extension if not exists pgsodium with schema extensions';
+  execute 'create extension if not exists pgsodium with schema pgsodium';
 exception
-  when insufficient_privilege then
-    raise notice 'pgsodium was not created (insufficient privilege); the platform volume encryption still applies.';
+  when others then
+    raise notice 'pgsodium was not created; the platform volume encryption still applies.';
 end;
 $$;
 
