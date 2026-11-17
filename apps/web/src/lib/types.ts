@@ -87,10 +87,17 @@ export type SourceType =
   | "google_trends"
   | "wikipedia";
 export type EvidenceStrength = "opinion" | "intent" | "time_given" | "contact_shared" | "commitment";
-export type ExperimentType = "interview" | "survey" | "landing_page" | "presale";
-export type ExperimentStatus = "draft" | "approved" | "running" | "completed";
-export type Verdict = "go" | "iterate" | "stop" | "test_more";
-export type Confidence = "low" | "medium" | "high";
+export const EXPERIMENT_TYPES = ["interview", "survey", "landing_page", "presale"] as const;
+export type ExperimentType = (typeof EXPERIMENT_TYPES)[number];
+
+export const EXPERIMENT_STATUSES = ["draft", "approved", "running", "completed"] as const;
+export type ExperimentStatus = (typeof EXPERIMENT_STATUSES)[number];
+
+export const VERDICTS = ["go", "iterate", "stop", "test_more"] as const;
+export type Verdict = (typeof VERDICTS)[number];
+
+export const CONFIDENCES = ["low", "medium", "high"] as const;
+export type Confidence = (typeof CONFIDENCES)[number];
 export type Direction = "outbound" | "inbound";
 export type MessageStatus = "queued" | "sent" | "delivered" | "replied" | "bounced" | "failed";
 

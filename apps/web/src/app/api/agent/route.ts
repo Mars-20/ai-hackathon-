@@ -2936,6 +2936,34 @@ async function handleAgentRequest(
     companionCtx = "";
   }
 
+  // ── HERMAS supervisor dispatch seam (Req 2.1) ───────────────────────────
+  if (rawBody.dispatch_mode === "hermas" || typeof rawBody.pack_id === "string") {
+    try {
+      const { getHermasSupervisor } = await import("@/lib/hermas/supervisor");
+      const supervisor = getHermasSupervisor();
+      if (supervisor.available) {
+        const fullBody = rawBody as Record<string, unknown>;
+        const ideaText = typeof fullBody.idea === "string" ? fullBody.idea : "";
+        const locale = (fullBody.locale === "ar" ? "ar" : "en") as "ar" | "en";
+        const outcome = await supervisor.dispatch({
+          workspaceId: peekWorkspaceId || "default",
+          userId: rateUserId,
+          content: ideaText,
+          locale,
+          sessionId: typeof fullBody.session_id === "string" ? fullBody.session_id : crypto.randomUUID(),
+        });
+        if (outcome.answered) {
+          return new Response(JSON.stringify(outcome.response), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+      }
+    } catch (hermasErr) {
+      console.warn("[agent] HERMAS dispatch fallback to platform pipeline:", hermasErr);
+    }
+  }
+
   const encoder = new TextEncoder();
   const stream = new TransformStream();
   const writer = stream.writable.getWriter();
@@ -2960,7 +2988,23 @@ async function handleAgentRequest(
     const familyLedger = createAgentFamilyLedger();
     const deadline = Date.now() + BUDGET.HARD_TIMEOUT_MS;
     const checkTimeout = () => {
+      if (req.signal?.aborted) {
+        throw new Error("Request aborted by client");
+      }
       if (Date.now() > deadline) throw new Error("Budget: hard timeout 90s exceeded");
+    };
+
+    let budgetWarningEmitted = false;
+    const checkBudgetThreshold = async (currentSpend: number) => {
+      if (currentSpend >= BUDGET.MAX_COST_USD * 0.8 && !budgetWarningEmitted) {
+        budgetWarningEmitted = true;
+        await send({
+          type: "warning",
+          code: "BUDGET_THRESHOLD_WARNING",
+          message: `Spend reached ${(currentSpend / BUDGET.MAX_COST_USD * 100).toFixed(0)}% of task limit ($${BUDGET.MAX_COST_USD})`,
+          currentSpend,
+        });
+      }
     };
 
     try {
@@ -2992,6 +3036,7 @@ async function handleAgentRequest(
       totalCost += costFromUsage(routerUsage, "groq_call");
       checkTimeout();
       assertPhaseBudget(totalCost, toolCalls);
+      await checkBudgetThreshold(totalCost);
 
       const clarificationAnswers = normalizeClarificationAnswers(body.clarification_answers);
       const clarificationQuestions = normalizeClarificationQuestions(body.clarification_questions);
@@ -3016,6 +3061,7 @@ async function handleAgentRequest(
           totalCost += costFromUsage(routerUsage.slice(usageStart), "gemini_call");
           checkTimeout();
           assertPhaseBudget(totalCost, toolCalls);
+      await checkBudgetThreshold(totalCost);
           if (questions.length > 0) {
             trace.push(makeTrace("router", "verification", { needsClarification: true, ambiguity_score: ambiguityReport.ambiguity_score, question_count: questions.length }));
             await send({ type: "clarification_needed", questions, trace: [...trace] });
@@ -3043,6 +3089,18 @@ async function handleAgentRequest(
       const workspaceId = ownerId
         ? await resolveEffectiveWorkspaceId(supabase, ownerId, requestedWorkspaceId)
         : "";
+
+      // ── Checkpoint Service setup (Phase 3 Resiliency) ────────────────────────
+      const sessionId = typeof (rawBody as { session_id?: unknown }).session_id === "string"
+        ? (rawBody as { session_id: string }).session_id
+        : crypto.randomUUID();
+      const { CheckpointService } = await import("../../../../../../packages/context/checkpoint-service");
+      const checkpointService = new CheckpointService(supabase as never);
+      const saveCheckpoint = (phaseName: string, data: Record<string, unknown> = {}) => {
+        if (workspaceId && ownerId) {
+          checkpointService.save(workspaceId, ownerId, sessionId, phaseName, data).catch(() => {});
+        }
+      };
       if (!ownerId) {
         trace.push(makeTrace("router", "verification", { warning: "unauthenticated session: persistence will be skipped" }));
       } else if (!workspaceId) {
@@ -3123,6 +3181,8 @@ async function handleAgentRequest(
       familyLedger.record(intakeFamily, costFromUsage(intakeUsage, "gemini_call"));
       checkTimeout();
       assertPhaseBudget(totalCost, toolCalls);
+      await checkBudgetThreshold(totalCost);
+      saveCheckpoint("intake", { startup_id: startup.id });
 
       // ── Phase 3: Assumption Mapping ─────────────────────────────────────────
       await send({ type: "phase", phase: "mapping", trace: [...trace] });
@@ -3134,6 +3194,8 @@ async function handleAgentRequest(
       totalCost += costFromUsage(mappingUsage, "gemini_call");
       checkTimeout();
       assertPhaseBudget(totalCost, toolCalls);
+      await checkBudgetThreshold(totalCost);
+      saveCheckpoint("mapping", { count: assumptions.length });
 
       // ── Phase 3b: ICP & Market Sizing (always runs) ────────────────────
       await send({ type: "phase", phase: "icp_sizing", trace: [...trace] });
@@ -3143,6 +3205,7 @@ async function handleAgentRequest(
       totalCost += costFromUsage(icpUsage, "gemini_call");
       checkTimeout();
       assertPhaseBudget(totalCost, toolCalls);
+      await checkBudgetThreshold(totalCost);
       const icpSummary = buildIcpSummary(icpProfile);
       startup.target_customer = truncateField(icpSummary, 500); // flattened, persisted later
       await send({ type: "icp_profile", icp_profile: icpProfile, trace: [...trace] });
@@ -3185,6 +3248,7 @@ async function handleAgentRequest(
       familyLedger.record(marketFamily, costFromUsage(researchUsage, "gemini_call"));
       checkTimeout();
       assertPhaseBudget(totalCost, toolCalls);
+      await checkBudgetThreshold(totalCost);
       // Single-producer rule: marketCtx comes ONLY from the research
       // synthesis trace payload (grounded numbers); the icp_sizing TAM/SAM/SOM
       // stay preliminary and never feed prompts.
@@ -3249,6 +3313,7 @@ async function handleAgentRequest(
       familyLedger.record(experimentFamily, costFromUsage(experimentUsage, "gemini_call"));
       checkTimeout();
       assertPhaseBudget(totalCost, toolCalls);
+      await checkBudgetThreshold(totalCost);
       await send({ type: "experiment", experiment, trace: [...trace] });
 
       // ── Phase 5.5: Lead Finder (Apollo.io REST) ────────────────────────────
@@ -3271,6 +3336,7 @@ async function handleAgentRequest(
       }
       checkTimeout();
       assertPhaseBudget(totalCost, toolCalls);
+      await checkBudgetThreshold(totalCost);
       await send({
         type: "leads",
         leads,
@@ -3292,6 +3358,7 @@ async function handleAgentRequest(
         totalCost += costFromUsage(evidenceUsage, "gemini_call");
         checkTimeout();
         assertPhaseBudget(totalCost, toolCalls);
+      await checkBudgetThreshold(totalCost);
         await send({ type: "primary_evidence", evidence: primaryEvidence, trace: [...trace] });
       }
 
@@ -3325,6 +3392,7 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
       totalCost += costFromUsage(verifierUsage, "gemini_call");
       checkTimeout();
       assertPhaseBudget(totalCost, toolCalls);
+      await checkBudgetThreshold(totalCost);
 
       // ── Phase 7: Decision Memo ──────────────────────────────────────────────
       await send({ type: "phase", phase: "memo", trace: [...trace] });
@@ -3359,6 +3427,7 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
       familyLedger.record(memoFamily, costFromUsage(memoUsage, "gemini_call"));
       checkTimeout();
       assertPhaseBudget(totalCost, toolCalls);
+      await checkBudgetThreshold(totalCost);
 
       // ── Phase 7b: Investor Readiness (gated: go/iterate only) ───────────
       let investorScorecard: InvestorScorecard | null = null;
@@ -3371,6 +3440,7 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
           totalCost += costFromUsage(invUsage, "gemini_call");
           checkTimeout();
           assertPhaseBudget(totalCost, toolCalls);
+      await checkBudgetThreshold(totalCost);
         } catch (err) {
           if (isBudgetError(err)) throw err; // budget gate stays alive
           trace.push(makeTrace("executor", "tool_result", { investor_readiness: "failed_soft", detail: err instanceof Error ? err.message : String(err) }));
@@ -3544,6 +3614,9 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
           unsupported_claims: verifierResult.unsupportedClaims.length,
         },
       });
+      if (workspaceId && ownerId) {
+        checkpointService.clear(workspaceId, sessionId).catch(() => {});
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : "Unknown error";
       const errRetryAfter =

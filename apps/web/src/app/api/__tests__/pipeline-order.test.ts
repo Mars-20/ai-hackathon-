@@ -1,5 +1,5 @@
 import { describe, test, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { checkDomainHygiene } from "@/lib/lead-gate";
 import { etld1 } from "@/lib/lead-merge";
@@ -191,10 +191,11 @@ describe("LeadsPanel lead links (scheme-gated, static integration)", () => {
   // linkedin_url must render as a link only on http(s) schemes (same
   // one-line gate as the Task 11 website fix), plain-text fallback
   // otherwise. No new i18n keys.
-  const pageSrc = readFileSync(
-    join(__dirname, "..", "..", "[locale]", "validate", "page.tsx"),
-    "utf8"
-  );
+  const leadsPanelPath = join(__dirname, "..", "..", "[locale]", "validate", "components", "LeadsPanel.tsx");
+  const validatePagePath = join(__dirname, "..", "..", "[locale]", "validate", "page.tsx");
+  const pageSrc = existsSync(leadsPanelPath)
+    ? readFileSync(leadsPanelPath, "utf8")
+    : readFileSync(validatePagePath, "utf8");
 
   test("linkedin_url renders as link only on http(s), plain text otherwise", () => {
     // Scoped to the linkedin conditional (up to the phone row) so the

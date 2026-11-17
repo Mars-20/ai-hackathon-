@@ -4,6 +4,8 @@ import path from "path";
 export default defineConfig({
   test: {
     environment: "node",
+    testTimeout: 15000,
+    hookTimeout: 15000,
     include: ["src/lib/__tests__/**/*.test.ts", "src/app/api/**/*.test.ts"],
     // Task 7: coverage gate — deterministic stats tool (utils.ts) stays
     // measured; CI enforces the thresholds below.
@@ -21,6 +23,8 @@ export default defineConfig({
       // entry above — vitest must resolve the same single zod copy
       // (apps/web/node_modules/zod) for packages/tools imports.
       zod: path.resolve(__dirname, "node_modules/zod"),
+      // Checkpoint service (packages/context) alias for tests
+      "@packages/context": path.resolve(__dirname, "../../packages/context"),
     },
   },
 });

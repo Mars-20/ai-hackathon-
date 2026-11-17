@@ -15,3 +15,8 @@ export * from "./adversarial.ts";
 export * from "./market-data";
 export * from "./composio.ts";
 
+// ── New agent tool schemas (DSH harness pattern) ─────────────────────────────
+export * from "./social-media";
+export * from "./landing-page";
+export * from "./hr-interview";
+

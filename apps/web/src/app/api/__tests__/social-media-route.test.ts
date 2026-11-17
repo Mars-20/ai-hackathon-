@@ -1,0 +1,128 @@
+import { describe, it, expect, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+import { NextRequest } from "next/server";
+import { POST } from "../agent/social-media/route";
+
+vi.mock("@/lib/rate-limit", () => ({
+  checkRateLimit: vi.fn().mockResolvedValue({ limited: false, retryAfter: 0 }),
+  resolveRateLimitKey: vi.fn().mockReturnValue("test-rate-key"),
+  getClientIp: vi.fn().mockReturnValue("127.0.0.1"),
+}));
+
+vi.mock("@/lib/company-context-helper", () => {
+  const mockMerge = vi.fn().mockResolvedValue(undefined);
+  const mockGet = vi.fn().mockResolvedValue({ workspaceId: "1", startupId: "2" });
+  return {
+    getCompanyContextService: () => ({
+      merge: mockMerge,
+      get: mockGet,
+    }),
+  };
+});
+
+describe("Social Media Agent API Route (/api/agent/social-media)", () => {
+  const workspaceId = "11111111-1111-1111-1111-111111111111";
+  const startupId = "22222222-2222-2222-2222-222222222222";
+
+  it("extracts brand voice from founder writing samples", async () => {
+    const req = new NextRequest("http://localhost/api/agent/social-media", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "extract_brand_voice",
+        payload: {
+          workspace_id: workspaceId,
+          startup_id: startupId,
+          writing_samples: [
+            "We built this because we spent 3 months validating actual customer pain before writing a single line of code.",
+            "Real metrics beat vanity projections every single time. Here is what happened.",
+          ],
+        },
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.ok).toBe(true);
+    expect(json.data.toneKeywords).toBeDefined();
+    expect(json.data.inferredLanguage).toBe("english");
+    expect(json.data.avoidKeywords).toContain("revolutionary");
+  });
+
+  it("generates platform-specific post respecting character limits", async () => {
+    const req = new NextRequest("http://localhost/api/agent/social-media", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "generate_platform_post",
+        payload: {
+          workspace_id: workspaceId,
+          startup_id: startupId,
+          platform: "linkedin",
+          core_message: "78% of freelance designers in Cairo lose at least 1 client per quarter due to payment delivery delays.",
+          post_format: "text",
+          language: "english",
+        },
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.ok).toBe(true);
+    expect(json.data.platform).toBe("linkedin");
+    expect(json.data.content).toContain("78% of freelance designers in Cairo");
+    expect(json.data.characterCount).toBeLessThanOrEqual(3000);
+  });
+
+  it("builds multi-week content calendar across requested platforms", async () => {
+    const req = new NextRequest("http://localhost/api/agent/social-media", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "build_content_calendar",
+        payload: {
+          workspace_id: workspaceId,
+          startup_id: startupId,
+          horizon_weeks: 2,
+          platforms: ["linkedin", "x"],
+          posts_per_week: 3,
+        },
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.ok).toBe(true);
+    expect(json.data.totalPosts).toBe(6);
+    expect(json.data.horizonWeeks).toBe(2);
+    expect(json.data.scheduledPosts).toHaveLength(6);
+  });
+
+  it("analyzes raw engagement metrics and computes benchmark rating", async () => {
+    const req = new NextRequest("http://localhost/api/agent/social-media", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "analyze_engagement",
+        payload: {
+          workspace_id: workspaceId,
+          startup_id: startupId,
+          platform: "linkedin",
+          raw_metrics: [
+            { post_id: "p1", likes: 50, comments: 10, shares: 5, views: 1000 },
+            { post_id: "p2", likes: 80, comments: 20, shares: 10, views: 1500 },
+          ],
+        },
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.ok).toBe(true);
+    expect(json.data.platform).toBe("linkedin");
+    expect(json.data.postsAnalyzed).toBe(2);
+    expect(json.data.averageEngagementRate).toBeGreaterThan(0);
+  });
+});

@@ -28,6 +28,105 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+// ── Market research evidence quality helpers ──────────────────────────────────
+
+/** Source tiers as defined in market-research playbook §3. */
+export type SourceTier = "T1" | "T2" | "T3";
+
+/**
+ * Classifies a source URL into the three evidence tiers.
+ * T1 = government / official / academic; T2 = established research;
+ * T3 = unverifiable aggregators and blog posts.
+ *
+ * Rules are allowlist-first: a URL not matching any T1/T2 pattern falls to T3.
+ * Adding a new trusted domain: extend T1_DOMAINS or T2_DOMAINS only.
+ */
+export function classifySourceTier(sourceUrl: string): SourceTier {
+  let host: string;
+  try {
+    host = new URL(sourceUrl).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return "T3";
+  }
+
+  const T1_DOMAINS = new Set([
+    "capmas.gov.eg",
+    "data.worldbank.org",
+    "api.worldbank.org",
+    "imf.org",
+    "data.imf.org",
+    "fred.stlouisfed.org",
+    "data.gov.eg",
+    "oecd.org",
+    "data.oecd.org",
+    "census.gov",
+    "eurostat.ec.europa.eu",
+  ]);
+
+  const T2_DOMAINS = new Set([
+    "statista.com",
+    "grandviewresearch.com",
+    "marketsandmarkets.com",
+    "idc.com",
+    "gartner.com",
+    "forrester.com",
+    "magnitt.com",
+    "wamda.com",
+    "arabnet.me",
+    "mckinsey.com",
+    "deloitte.com",
+    "pwc.com",
+    "kpmg.com",
+  ]);
+
+  if (T1_DOMAINS.has(host)) return "T1";
+  if (T2_DOMAINS.has(host)) return "T2";
+  return "T3";
+}
+
+/**
+ * Returns whether a source published_at date is within the freshness window.
+ *
+ * Freshness windows (market-research playbook §2 Rule 2):
+ *   ≤ 24 months   → fresh
+ *   25–36 months  → stale (warn, still cite)
+ *   > 36 months   → expired (do not cite as current data)
+ */
+export type SourceFreshness = "fresh" | "stale" | "expired" | "unknown";
+
+export function classifySourceFreshness(publishedAt: string | null | undefined): SourceFreshness {
+  if (!publishedAt || publishedAt === "date unknown") return "unknown";
+  const pubTime = new Date(publishedAt).getTime();
+  if (Number.isNaN(pubTime)) return "unknown";
+  const monthsAgo = (Date.now() - pubTime) / (1000 * 60 * 60 * 24 * 30.44);
+  if (monthsAgo <= 24) return "fresh";
+  if (monthsAgo <= 36) return "stale";
+  return "expired";
+}
+
+/**
+ * Returns true when an evidence row may back a numeric market claim.
+ *
+ * A row is citable for numbers when ALL of:
+ *   1. grounding_status is "grounded" (not "unverified" or "quarantined")
+ *   2. source_tier is T1 or T2 (not T3)
+ *   3. source_freshness is "fresh" or "stale" (not "expired" or "unknown")
+ *
+ * T3 sources and expired sources may appear as narrative context only —
+ * they cannot back a numeric market-line claim.
+ */
+export function isNumericallyCitable(row: {
+  grounding_status: string | null | undefined;
+  source_url: string | null | undefined;
+  published_at: string | null | undefined;
+}): boolean {
+  if (row.grounding_status !== "grounded") return false;
+  if (!row.source_url) return false;
+  if (classifySourceTier(row.source_url) === "T3") return false;
+  const freshness = classifySourceFreshness(row.published_at);
+  return freshness === "fresh" || freshness === "stale";
+}
+
 function strField(row: Record<string, unknown>, key: string): string | null {
   const v = row[key];
   return typeof v === "string" ? v : null;

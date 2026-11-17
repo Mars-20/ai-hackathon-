@@ -191,3 +191,35 @@ Map the customer's situation across three dimensions:
 ---
 
 *This skill maps directly to the market-research and icp-targeting skills in the Validation Copilot. Reference spec Section 7 (prospect_search tool), Section 11.4 (compliance boundary), and Section 8 (Skills Library) for implementation details.*
+
+---
+
+## 8. Grounding Contract (links this skill to the runtime)
+
+This skill produces numbers that are stored as `evidence` rows.
+The runtime's `isGroundedEvidence()` function determines whether each row
+can back a claim in the Verifier pass. Numbers this skill produces must meet
+all conditions or the row is stored as `grounding_status = "unverified"`:
+
+| Condition | Required value |
+|---|---|
+| `evidence_type` | `"secondary"` |
+| `source_type` | `"web_search"` or `"world_bank"` or `"apollo"` |
+| `source_url` | non-null, HTTP(S) URL |
+| `grounding_status` | `"grounded"` (set by the runtime only when `groundingMetadata` confirmed) |
+
+**Apollo-sourced counts** are always labeled `source_type = "apollo"` and
+`grounding_status = "grounded"` because they come from a live API call, not
+a language-model hallucination. They are still secondary evidence (not
+primary customer interviews) and cannot substitute for primary research.
+
+**World Bank / FRED data** (from `fetchMarketData`) is always
+`grounding_status = "grounded"` because every row carries a verifiable
+`source_url` to the live API endpoint.
+
+**grounded_search results** are `grounding_status = "grounded"` only when
+`groundingMetadata` from the Gemini API confirms the URL was tool-returned.
+Gemini text with URLs but no `groundingMetadata` → `grounding_status = "unverified"`.
+
+The Verifier strips any market-line claim backed only by `"unverified"` rows.
+This is the runtime enforcement of the Citation Mandate in the market-research playbook.

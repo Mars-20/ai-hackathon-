@@ -10,6 +10,7 @@ import {
   Brain, Plus, LogOut, Users, ChevronDown,
   ArrowRight, FlaskConical, Target, CheckCircle2, Clock,
   TrendingUp, Zap, Crown, User as UserIcon, History, ShieldCheck, MessageCircle,
+  Share2, Layout,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { MEMORY_COPY } from "@/lib/companion/copy";
@@ -440,6 +441,49 @@ export default function DashboardPage() {
                 <div className="text-2xl font-black" style={{ color: stat.color }}>{stat.value}</div>
               </div>
             ))}
+          </div>
+
+          {/* AI Agents Hub */}
+          <div className="mb-8">
+            <h2 className="font-bold text-slate-200 text-sm mb-3">AI Agents Hub</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <Link
+                href={withLocale("/hr", locale)}
+                className="glass glass-hover p-4 rounded-xl border border-white/5 flex items-center gap-3 transition-colors"
+              >
+                <div className="w-9 h-9 rounded-lg bg-brand-500/10 flex items-center justify-center text-brand-400 shrink-0">
+                  <Users className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-slate-200">HR Agent</div>
+                  <div className="text-xs text-slate-500 truncate">Job specs, interview questions, offer letters</div>
+                </div>
+              </Link>
+              <Link
+                href={withLocale("/social", locale)}
+                className="glass glass-hover p-4 rounded-xl border border-white/5 flex items-center gap-3 transition-colors"
+              >
+                <div className="w-9 h-9 rounded-lg bg-pink-500/10 flex items-center justify-center text-pink-400 shrink-0">
+                  <Share2 className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-slate-200">Social Media Agent</div>
+                  <div className="text-xs text-slate-500 truncate">Brand voice, post copy, calendars</div>
+                </div>
+              </Link>
+              <Link
+                href={withLocale("/landing", locale)}
+                className="glass glass-hover p-4 rounded-xl border border-white/5 flex items-center gap-3 transition-colors"
+              >
+                <div className="w-9 h-9 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-400 shrink-0">
+                  <Layout className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-slate-200">Landing Page Agent</div>
+                  <div className="text-xs text-slate-500 truncate">Section copy & PDPL consent</div>
+                </div>
+              </Link>
+            </div>
           </div>
 
           <div className="grid lg:grid-cols-3 gap-6">

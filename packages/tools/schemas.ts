@@ -249,6 +249,14 @@ export const FAMILY_OF: Record<ToolName, ToolFamily> = {
   composio_remote_bash: "general",
 };
 
+// ── Extended tool family map — new agents ─────────────────────────────────────
+// (These tool names are defined in social-media.ts, landing-page.ts,
+//  hr-interview.ts and registered here so the family guard stays exhaustive.)
+//
+// All new agent tools are "general" family except record_lead_capture
+// (plans_write — creates a durable lead record requiring consent).
+// ─────────────────────────────────────────────────────────────────────────────
+
 // ---- Shared report row types (Task 3 Step-7 target) ----
 // Moved here from apps/web/src/lib/reports-csv.ts so gateway executors
 // (reporting.ts/analysis.ts) and app CSV builders share one shape. The

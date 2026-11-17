@@ -1,9 +1,8 @@
 import { z } from "zod";
-import { MEMBER_ROLES } from "./types";
+import { MEMBER_ROLES, VERDICTS, CONFIDENCES } from "./types";
 
 // Enums with exported runtime constants use those constants as the single
-// source of truth. Verdict/Confidence remain local because types.ts exports
-// those as types only.
+// source of truth (Anti-Drift pattern).
 
 export const workspaceIdSchema = z.string().uuid();
 
@@ -56,8 +55,8 @@ export const searchQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(20).default(5),
 });
 
-export const historyVerdictSchema = z.enum(["go", "iterate", "stop", "test_more"]);
-export const historyConfidenceSchema = z.enum(["low", "medium", "high"]);
+export const historyVerdictSchema = z.enum(VERDICTS);
+export const historyConfidenceSchema = z.enum(CONFIDENCES);
 export const historyStageSchema = z.string().trim().min(1).max(100);
 export const historySortSchema = z.enum(["created_at", "name", "updated_at"]);
 export const historyOrderSchema = z.enum(["asc", "desc"]);

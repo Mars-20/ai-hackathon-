@@ -1,10 +1,20 @@
 {
   "name": "Ai_OS",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "AI OS Validation Copilot monorepo",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "dev": "npm run --prefix apps/web dev",
+    "build": "npm run --prefix apps/web build",
+    "start": "npm run --prefix apps/web start",
+    "lint": "npm run --prefix apps/web lint",
+    "typecheck": "npm run --prefix apps/web typecheck",
+    "test": "npm run --prefix apps/web test",
+    "test:ci": "npm run --prefix apps/web test:ci"
   },
   "keywords": [],
   "author": "",

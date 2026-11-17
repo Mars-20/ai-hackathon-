@@ -1,0 +1,162 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useLocale } from "next-intl";
+import { ArrowLeft, Users, Loader2, Briefcase, MessageSquare, FileText, AlertCircle } from "lucide-react";
+import { withLocale, type AppLocale } from "@/lib/i18n-path";
+import { cn } from "@/lib/utils";
+
+type HrTab = "jd" | "questions" | "offer";
+
+const TABS: { id: HrTab; label: string; icon: React.ReactNode }[] = [
+  { id: "jd", label: "Job Description", icon: <Briefcase className="w-4 h-4" /> },
+  { id: "questions", label: "Interview Questions", icon: <MessageSquare className="w-4 h-4" /> },
+  { id: "offer", label: "Offer Letter", icon: <FileText className="w-4 h-4" /> },
+];
+
+export default function HrDashboardPage() {
+  const locale = useLocale() as AppLocale;
+  const [role, setRole] = useState("");
+  const [department, setDepartment] = useState("");
+  const [seniority, setSeniority] = useState("Mid");
+  const [activeTab, setActiveTab] = useState<HrTab>("jd");
+  const [result, setResult] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleRun = async () => {
+    if (!role.trim() || isLoading) return;
+    setIsLoading(true);
+    setError(null);
+    setResult(null);
+    try {
+      const res = await fetch("/api/agent/hr", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role, department, seniority, task_type: activeTab }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || `Error ${res.status}`);
+      const data = json.data ?? json;
+      if (typeof data === "string") setResult(data);
+      else setResult(JSON.stringify(data, null, 2));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  return (
+    <div dir={locale === "ar" ? "rtl" : "ltr"} className="min-h-dvh flex flex-col bg-slate-950">
+      <header className="glass border-b border-white/5 sticky top-0 z-40">
+        <div className="container-app h-14 flex items-center gap-4">
+          <Link href={withLocale("/dashboard", locale)} className="flex items-center gap-2 text-slate-400 hover:text-slate-200 transition-colors">
+            <ArrowLeft className="w-4 h-4" />
+          </Link>
+          <Users className="w-5 h-5 text-brand-400" />
+          <span className="font-bold text-sm text-slate-200">HR Agent</span>
+        </div>
+      </header>
+
+      <div className="flex-1 flex flex-col lg:flex-row">
+        <aside className="w-full lg:w-72 glass border-b lg:border-b-0 lg:border-e border-white/5 p-4 flex flex-col gap-4">
+          <div>
+            <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 block">Role / Job Title</label>
+            <input
+              value={role}
+              onChange={(e) => setRole(e.target.value)}
+              placeholder="e.g. Senior Backend Engineer"
+              className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-sm text-slate-200 placeholder:text-slate-500 outline-none focus:border-brand-500/50"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 block">Department</label>
+            <input
+              value={department}
+              onChange={(e) => setDepartment(e.target.value)}
+              placeholder="e.g. Engineering"
+              className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-sm text-slate-200 placeholder:text-slate-500 outline-none focus:border-brand-500/50"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 block">Seniority</label>
+            <select
+              value={seniority}
+              onChange={(e) => setSeniority(e.target.value)}
+              className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-sm text-slate-200 outline-none focus:border-brand-500/50"
+            >
+              {["Junior","Mid","Senior","Lead","Director"].map((s) => (
+                <option key={s} value={s} className="bg-slate-900">{s}</option>
+              ))}
+            </select>
+          </div>
+          <button
+            onClick={handleRun}
+            disabled={!role.trim() || isLoading}
+            className="w-full py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 btn-glow text-white disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Users className="w-4 h-4" />}
+            {isLoading ? "Running…" : "Generate"}
+          </button>
+        </aside>
+
+        <main className="flex-1 min-w-0 flex flex-col p-4 gap-4">
+          <div className="flex gap-1 border-b border-white/5 pb-0">
+            {TABS.map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={cn(
+                  "flex items-center gap-1.5 px-4 py-2 rounded-t-lg text-sm font-medium transition-all border-b-2",
+                  activeTab === tab.id
+                    ? "text-brand-400 border-brand-500 bg-brand-500/10"
+                    : "text-slate-500 border-transparent hover:text-slate-300"
+                )}
+              >
+                {tab.icon}
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {error && (
+            <div className="glass rounded-xl p-4 border border-red-500/30 flex items-start gap-3">
+              <AlertCircle className="w-5 h-5 text-red-400 shrink-0" />
+              <p className="text-sm text-slate-300">{error}</p>
+            </div>
+          )}
+
+          {isLoading && (
+            <div className="space-y-3">
+              {[1,2,3].map((i) => (
+                <div key={i} className="glass rounded-xl p-5">
+                  <div className="h-4 rounded-lg mb-3 w-1/3 bg-white/5 animate-pulse" />
+                  <div className="h-3 rounded mb-2 bg-white/3 animate-pulse" />
+                  <div className="h-3 rounded w-2/3 bg-white/3 animate-pulse" />
+                </div>
+              ))}
+            </div>
+          )}
+
+          {result && !isLoading && (
+            <div className="glass rounded-2xl p-6 border border-white/5">
+              <pre className="text-sm text-slate-200 whitespace-pre-wrap font-mono leading-relaxed">{result}</pre>
+            </div>
+          )}
+
+          {!result && !isLoading && !error && (
+            <div className="flex flex-col items-center justify-center flex-1 min-h-64 text-center">
+              <div className="w-16 h-16 rounded-2xl bg-brand-500/10 flex items-center justify-center mb-4">
+                <Users className="w-8 h-8 text-brand-400" />
+              </div>
+              <h2 className="text-xl font-bold text-slate-200 mb-2">HR Agent</h2>
+              <p className="text-slate-400 text-sm max-w-sm">Enter a role and click Generate to create job descriptions, interview questions, or offer letters.</p>
+            </div>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}
