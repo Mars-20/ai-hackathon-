@@ -19,8 +19,7 @@ const NAME: Record<AppLocale, string> = {
   ar: "مساعد التحقق — تحقق من فكرتك قبل ما تبني",
 };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function buildLandingJsonLd({ locale, siteUrl, faqs }: { locale: AppLocale; siteUrl: string; faqs: FaqItem[] }): Record<string, any>[] {
+export function buildLandingJsonLd({ locale, siteUrl, faqs }: { locale: AppLocale; siteUrl: string; faqs: FaqItem[] }): Record<string, unknown>[] {
   const origin = siteUrl.trim().replace(/\/+$/, "");
   const canonical = `${origin}/${locale}`;
   return [
@@ -72,8 +71,7 @@ export interface ArticleInput {
   datePublished: string;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function buildArticleJsonLd({ locale, siteUrl, slug, headline, description, datePublished }: ArticleInput): Record<string, any> {
+export function buildArticleJsonLd({ locale, siteUrl, slug, headline, description, datePublished }: ArticleInput): Record<string, unknown> {
   const origin = siteUrl.trim().replace(/\/+$/, "");
   return {
     "@context": "https://schema.org",
