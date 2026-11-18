@@ -10,7 +10,7 @@ import {
   Brain, Plus, LogOut, Users, ChevronDown,
   ArrowRight, FlaskConical, Target, CheckCircle2, Clock,
   TrendingUp, Zap, Crown, User as UserIcon, History, ShieldCheck, MessageCircle,
-  Share2, Layout,
+  Share2, Layout, FileSpreadsheet,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { MEMORY_COPY } from "@/lib/companion/copy";
@@ -446,7 +446,7 @@ export default function DashboardPage() {
           {/* AI Agents Hub */}
           <div className="mb-8">
             <h2 className="font-bold text-slate-200 text-sm mb-3">AI Agents Hub</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <Link
                 href={withLocale("/hr", locale)}
                 className="glass glass-hover p-4 rounded-xl border border-white/5 flex items-center gap-3 transition-colors"
@@ -481,6 +481,18 @@ export default function DashboardPage() {
                 <div className="min-w-0">
                   <div className="text-sm font-semibold text-slate-200">Landing Page Agent</div>
                   <div className="text-xs text-slate-500 truncate">Section copy & PDPL consent</div>
+                </div>
+              </Link>
+              <Link
+                href={withLocale("/files", locale)}
+                className="glass glass-hover p-4 rounded-xl border border-white/5 flex items-center gap-3 transition-colors"
+              >
+                <div className="w-9 h-9 rounded-lg bg-violet-500/10 flex items-center justify-center text-violet-400 shrink-0">
+                  <FileSpreadsheet className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-slate-200">Files Hub</div>
+                  <div className="text-xs text-slate-500 truncate">Parse, analyze & generate all file types</div>
                 </div>
               </Link>
             </div>
