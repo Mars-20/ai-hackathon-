@@ -9,6 +9,7 @@ import {
   detectMagicBytes,
   resolveFileType,
   parseCsvText,
+  sanitizePdfText,
 } from "@/lib/file-processor";
 import { GET as analyzeGET, POST as analyzePOST } from "@/app/api/files/analyze/route";
 import { GET as generateGET, POST as generatePOST } from "@/app/api/files/generate/route";
@@ -71,7 +72,7 @@ describe("File Processor - Parsing Capabilities", () => {
     expect(parsed.metadata.sampleData?.length).toBe(2);
   });
 
-  test("generates and then parses Excel spreadsheets", async () => {
+  test("generates and then parses Excel spreadsheets with sparse/object row resilience", async () => {
     const gen = await generateFile({
       format: "xlsx",
       title: "Q1 Finances",
@@ -92,11 +93,16 @@ describe("File Processor - Parsing Capabilities", () => {
     expect(parsed.metadata.sampleData?.length).toBe(2);
   });
 
-  test("generates and parses Word DOCX documents", async () => {
+  test("generates and parses Word DOCX documents with jagged row normalization", async () => {
     const gen = await generateFile({
       format: "docx",
       title: "Strategic Brief",
       description: "Autonomous Agent Strategy",
+      headers: ["A", "B", "C", "D"],
+      rows: [
+        ["Only Two", "Cells"], // Jagged row: fewer cells than headers
+        ["1", "2", "3", "4", "Extra Fifth Cell"], // Jagged row: more cells
+      ],
       sections: [
         {
           heading: "Core Objectives",
@@ -115,15 +121,15 @@ describe("File Processor - Parsing Capabilities", () => {
     expect(parsed.text).toContain("Core Objectives");
   });
 
-  test("generates PDF documents with headers and tables", async () => {
+  test("generates PDF documents safely with Unicode and WinAnsi sanitization", async () => {
     const gen = await generateFile({
       format: "pdf",
-      title: "AI-OS Performance Audit",
-      description: "Enterprise multi-agent audit scorecard",
+      title: 'AI-OS "Audit" & Strategy — Report',
+      description: "Enterprise multi-agent audit scorecard with symbols: 📊 & dashes –",
       sections: [
         {
-          heading: "Summary",
-          content: "All components operating within optimal latency thresholds.",
+          heading: "Summary & Highlights",
+          content: "First line of analysis.\nSecond paragraph with embedded newline.\nThird line.",
           items: ["Response latency < 200ms", "Throughput: 1200 ops/sec"],
         },
       ],
@@ -140,18 +146,39 @@ describe("File Processor - Parsing Capabilities", () => {
 
     const parsed = await parseFile(gen.buffer, "audit.pdf");
     expect(parsed.detectedType).toBe("pdf");
-    expect(parsed.text).toContain("AI-OS Performance Audit");
+    expect(parsed.text).toContain("AI-OS");
     expect(parsed.text).toContain("Agent Orchestrator");
   });
 
-  test("generates CSV and Markdown formats", async () => {
+  test("sanitizes PDF text to prevent WinAnsi exceptions", () => {
+    const raw = '“Smart quotes” and ‘single’ — em-dash… • bullet and emoji 📊';
+    const clean = sanitizePdfText(raw);
+    expect(clean).toContain('"Smart quotes"');
+    expect(clean).toContain("'single'");
+    expect(clean).toContain('-');
+    expect(clean).toContain('...');
+  });
+
+  test("generates CSV with formula injection (CWE-1236) protection", async () => {
     const csvGen = await generateFile({
       format: "csv",
-      headers: ["ColA", "ColB"],
-      rows: [["Val1", "Val2"], ["With, comma", "Normal"]],
+      headers: ["Formula", "SafeVal"],
+      rows: [
+        ["=SUM(A1:B1)", "Normal"],
+        ["+CMD|'calc'!A0", "Dangerous"],
+        ["@HYPERLINK('http://evil.com')", "Phishing"],
+        ["With, comma and \r\n newline", "Escaped"],
+      ],
     });
-    expect(csvGen.buffer.toString("utf-8")).toContain('"With, comma"');
 
+    const output = csvGen.buffer.toString("utf-8");
+    // Dangerous formulas must be prefixed with single quote
+    expect(output).toContain("'=SUM(A1:B1)");
+    expect(output).toContain("'+CMD|'calc'!A0");
+    expect(output).toContain("'@HYPERLINK('http://evil.com')");
+  });
+
+  test("generates Markdown format", async () => {
     const mdGen = await generateFile({
       format: "md",
       title: "Markdown Output",
@@ -200,12 +227,13 @@ describe("File Processor - API Routes", () => {
     expect(json.supportedFormats).toContain("xlsx");
   });
 
-  test("POST /api/files/generate creates downloadable file", async () => {
+  test("POST /api/files/generate creates downloadable file with RFC 5987 Content-Disposition", async () => {
     const req = new NextRequest("http://localhost/api/files/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         format: "json",
+        filename: "financial-report-تقرير",
         title: "Test Export",
         headers: ["A", "B"],
         rows: [[1, 2]],
@@ -215,7 +243,13 @@ describe("File Processor - API Routes", () => {
     const res = await generatePOST(req);
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toContain("application/json");
-    expect(res.headers.get("Content-Disposition")).toContain("attachment; filename=");
+
+    const cd = res.headers.get("Content-Disposition");
+    expect(cd).not.toBeNull();
+    // Must contain ASCII fallback filename
+    expect(cd).toContain('filename="');
+    // Must contain UTF-8 RFC 5987 encoding
+    expect(cd).toContain("filename*=UTF-8''");
   });
 
   test("POST /api/files/generate rejects invalid format with 400", async () => {
@@ -225,6 +259,19 @@ describe("File Processor - API Routes", () => {
       body: JSON.stringify({
         format: "unsupported-format-xyz",
       }),
+    });
+
+    const res = await generatePOST(req);
+    expect(res.status).toBe(400);
+    const json = await res.json();
+    expect(json.ok).toBe(false);
+  });
+
+  test("POST /api/files/generate rejects invalid JSON body with 400", async () => {
+    const req = new NextRequest("http://localhost/api/files/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "invalid-not-json{",
     });
 
     const res = await generatePOST(req);

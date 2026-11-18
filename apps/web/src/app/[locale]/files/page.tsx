@@ -184,7 +184,8 @@ export default function FilesHubPage() {
 
       const json = await res.json();
       if (!res.ok) {
-        throw new Error(json.error || `Upload failed with status ${res.status}`);
+        const errMsg = typeof json.error === "object" && json.error?.message ? json.error.message : json.error;
+        throw new Error(errMsg || `Upload failed with status ${res.status}`);
       }
 
       setParsedData(json.data);
@@ -279,7 +280,8 @@ export default function FilesHubPage() {
 
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
-        throw new Error(json.error || `Generation failed (${res.status})`);
+        const errMsg = typeof json.error === "object" && json.error?.message ? json.error.message : json.error;
+        throw new Error(errMsg || `Generation failed (${res.status})`);
       }
 
       // Download file in browser
@@ -291,7 +293,7 @@ export default function FilesHubPage() {
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      window.URL.revokeObjectURL(url);
+      setTimeout(() => window.URL.revokeObjectURL(url), 1000);
 
       setGenerateSuccess(`Document generated & downloaded successfully (${payload.filename}.${format})`);
     } catch (err) {

@@ -1,12 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { parseFile, resolveFileType } from '@/lib/file-processor';
+import { parseFile } from '@/lib/file-processor';
+import { checkRateLimit, resolveRateLimitKey, getClientIp } from '@/lib/rate-limit';
+import { apiError, apiRateLimited } from '@/lib/api-response';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const MAX_FILE_SIZE = 25 * 1024 * 1024; // 25 MB
+const MAX_FILE_SIZE = 15 * 1024 * 1024; // 15 MB safe memory threshold
 
 export async function POST(request: NextRequest) {
+  // 1. Sliding window rate limiting
+  const ip = getClientIp(request.headers);
+  const rateLimit = await checkRateLimit({
+    key: resolveRateLimitKey({ ip, route: '/api/files/analyze' }),
+    limit: 30,
+  });
+  if (rateLimit.limited) {
+    return apiRateLimited(rateLimit.retryAfter);
+  }
+
   try {
     const contentType = request.headers.get('content-type') || '';
 
@@ -16,15 +28,17 @@ export async function POST(request: NextRequest) {
       const file = formData.get('file');
 
       if (!file || !(file instanceof Blob)) {
-        return NextResponse.json(
-          { error: 'No file uploaded or invalid form field. Expected "file".' },
+        return apiError(
+          'INVALID_FORM_FIELD',
+          'No file uploaded or invalid form field. Expected "file".',
           { status: 400 }
         );
       }
 
       if (file.size > MAX_FILE_SIZE) {
-        return NextResponse.json(
-          { error: `File size exceeds the 25MB limit (received ${(file.size / 1024 / 1024).toFixed(1)}MB).` },
+        return apiError(
+          'FILE_TOO_LARGE',
+          `File size exceeds the 15MB limit (received ${(file.size / 1024 / 1024).toFixed(1)}MB).`,
           { status: 413 }
         );
       }
@@ -37,6 +51,7 @@ export async function POST(request: NextRequest) {
       const result = await parseFile(buffer, filename, declaredMime);
 
       return NextResponse.json({
+        ok: true,
         success: true,
         data: result,
       });
@@ -44,51 +59,62 @@ export async function POST(request: NextRequest) {
 
     // Handle raw JSON payload (e.g. text/code or base64 file passed directly)
     if (contentType.includes('application/json')) {
-      const body = await request.json();
-      const filename = body.filename || 'input.txt';
+      let body: Record<string, unknown>;
+      try {
+        body = await request.json();
+      } catch {
+        return apiError('INVALID_JSON', 'Invalid JSON request body', { status: 400 });
+      }
+
+      const filename = typeof body.filename === 'string' ? body.filename : 'input.txt';
 
       let buffer: Buffer;
-      if (body.base64) {
+      if (typeof body.base64 === 'string') {
         buffer = Buffer.from(body.base64, 'base64');
-      } else if (body.content) {
+      } else if (body.content !== undefined && body.content !== null) {
         buffer = Buffer.from(String(body.content), 'utf-8');
       } else {
-        return NextResponse.json(
-          { error: 'Invalid JSON request. Expected "content" or "base64" string.' },
+        return apiError(
+          'INVALID_PAYLOAD',
+          'Invalid JSON request. Expected "content" or "base64" string.',
           { status: 400 }
         );
       }
 
       if (buffer.length > MAX_FILE_SIZE) {
-        return NextResponse.json(
-          { error: `Content exceeds the 25MB limit.` },
+        return apiError(
+          'CONTENT_TOO_LARGE',
+          `Content exceeds the 15MB limit.`,
           { status: 413 }
         );
       }
 
-      const result = await parseFile(buffer, filename, body.mimeType);
+      const mimeType = typeof body.mimeType === 'string' ? body.mimeType : undefined;
+      const result = await parseFile(buffer, filename, mimeType);
 
       return NextResponse.json({
+        ok: true,
         success: true,
         data: result,
       });
     }
 
-    return NextResponse.json(
-      { error: 'Unsupported Content-Type. Please use multipart/form-data or application/json.' },
+    return apiError(
+      'UNSUPPORTED_MEDIA_TYPE',
+      'Unsupported Content-Type. Please use multipart/form-data or application/json.',
       { status: 415 }
     );
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Unknown error during file analysis';
-    return NextResponse.json(
-      { error: 'Failed to analyze file', details: message },
-      { status: 500 }
-    );
+    return apiError('ANALYSIS_FAILED', 'Failed to analyze file', {
+      status: 500,
+      details: err instanceof Error ? err.message : String(err),
+    });
   }
 }
 
 export async function GET() {
   return NextResponse.json({
+    ok: true,
     name: 'AI-OS File Analyzer API',
     supportedFormats: ['pdf', 'docx', 'xlsx', 'csv', 'tsv', 'json', 'md', 'txt', 'png', 'jpg', 'webp', 'svg'],
     maxSizeBytes: MAX_FILE_SIZE,

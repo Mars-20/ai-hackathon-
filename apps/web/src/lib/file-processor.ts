@@ -227,12 +227,15 @@ function getImageDimensions(buffer: Buffer): { width: number; height: number } |
           continue;
         }
         const marker = buffer[offset + 1];
+        // Stop scanning if we hit Start of Scan (0xDA) or End of Image (0xD9)
+        if (marker === 0xda || marker === 0xd9) break;
         if (marker >= 0xc0 && marker <= 0xc3) {
           const height = buffer.readUInt16BE(offset + 5);
           const width = buffer.readUInt16BE(offset + 7);
           return { width, height };
         }
         const len = buffer.readUInt16BE(offset + 2);
+        if (len < 2) break;
         offset += 2 + len;
       }
     }
@@ -314,26 +317,28 @@ export async function parseFile(
     switch (type) {
       case 'pdf': {
         const parser = new PDFParse({ data: buffer });
-        await parser.load();
-        const textResult = await parser.getText();
-        const docInfo = ((await parser.getInfo().catch(() => ({}))) || {}) as Record<string, unknown>;
+        try {
+          await parser.load();
+          const textResult = await parser.getText();
+          const docInfo = ((await parser.getInfo().catch(() => ({}))) || {}) as Record<string, unknown>;
 
-        if (typeof textResult === 'string') {
-          text = textResult;
-        } else if (textResult && Array.isArray(textResult.pages)) {
-          text = textResult.pages.map((p) => p.text).join('\n\n');
-          metadata.pageCount = textResult.pages.length;
-        } else {
-          text = String(textResult?.text || '');
+          if (typeof textResult === 'string') {
+            text = textResult;
+          } else if (textResult && Array.isArray(textResult.pages)) {
+            text = textResult.pages.map((p) => p.text).join('\n\n');
+            metadata.pageCount = textResult.pages.length;
+          } else {
+            text = String(textResult?.text || '');
+          }
+
+          if (docInfo && typeof docInfo === 'object') {
+            if (docInfo.Title) metadata.title = String(docInfo.Title);
+            if (docInfo.Author) metadata.author = String(docInfo.Author);
+            if (docInfo.total && !metadata.pageCount) metadata.pageCount = Number(docInfo.total);
+          }
+        } finally {
+          await parser.destroy().catch(() => {});
         }
-
-        if (docInfo && typeof docInfo === 'object') {
-          if (docInfo.Title) metadata.title = String(docInfo.Title);
-          if (docInfo.Author) metadata.author = String(docInfo.Author);
-          if (docInfo.total && !metadata.pageCount) metadata.pageCount = Number(docInfo.total);
-        }
-
-        await parser.destroy().catch(() => {});
         break;
       }
 
@@ -366,9 +371,18 @@ export async function parseFile(
 
           const sheetHeaders: string[] = [];
           sheet.eachRow((row, rowNumber) => {
-            const values = (row.values as unknown[]);
-            // row.values is 1-indexed in ExcelJS
-            const cleanValues = values.slice(1).map((v) => (v === null || v === undefined ? '' : String(v)));
+            let cleanValues: string[] = [];
+            if (Array.isArray(row.values)) {
+              // row.values is 1-indexed in ExcelJS when an array
+              cleanValues = (row.values as unknown[])
+                .slice(1)
+                .map((v) => (v === null || v === undefined ? '' : String(v)));
+            } else if (typeof row.values === 'object' && row.values !== null) {
+              cleanValues = Object.values(row.values).map((v) =>
+                v === null || v === undefined ? '' : String(v)
+              );
+            }
+
             if (rowNumber === 1) {
               cleanValues.forEach((v, idx) => sheetHeaders.push(v || `Col${idx + 1}`));
               totalCols = Math.max(totalCols, sheetHeaders.length);
@@ -377,7 +391,7 @@ export async function parseFile(
               sheetHeaders.forEach((h, idx) => {
                 const cellVal = cleanValues[idx];
                 const num = Number(cellVal);
-                record[h] = !isNaN(num) && cellVal !== '' ? num : cellVal;
+                record[h] = !isNaN(num) && cellVal !== '' && cellVal !== undefined ? num : cellVal;
               });
               sampleRecords.push(record);
             }
@@ -489,9 +503,25 @@ export async function parseFile(
   };
 }
 
+// ── PDF Text Sanitizer (WinAnsi Safe) ─────────────────────────────────────
+export function sanitizePdfText(str: string): string {
+  if (!str) return '';
+  return str
+    .replace(/[\u2018\u2019]/g, "'") // curly single quotes
+    .replace(/[\u201C\u201D]/g, '"') // curly double quotes
+    .replace(/[\u2013\u2014]/g, '-') // en/em dashes
+    .replace(/[\u2026]/g, '...')     // ellipsis
+    .replace(/[\u2022\u25E6\u2043]/g, '-') // bullets
+    .replace(/[^\x20-\x7E\xA0-\xFF]/g, '?'); // replace unencodable glyphs with safe fallback
+}
+
 // ── File Generator ────────────────────────────────────────────────────────
 export async function generateFile(req: FileGenerateRequest): Promise<FileGenerateResult> {
-  const baseName = (req.filename || 'ai-document').replace(/\.[^.]+$/, '');
+  const sanitizedInput = (req.filename || 'ai-document')
+    .replace(/[/\\?%*:|"<>]/g, '-')
+    .replace(/[\r\n\t]/g, '')
+    .trim();
+  const baseName = (sanitizedInput.replace(/\.[^.]+$/, '') || 'document').slice(0, 100);
   const title = req.title || 'AI-OS Generated Document';
   const description = req.description || '';
   const sections = req.sections || [];
@@ -531,7 +561,7 @@ export async function generateFile(req: FileGenerateRequest): Promise<FileGenera
 
       // Title
       ensureSpace(40);
-      currentPage.drawText(title, {
+      currentPage.drawText(sanitizePdfText(title), {
         x: margin,
         y,
         size: 20,
@@ -543,7 +573,7 @@ export async function generateFile(req: FileGenerateRequest): Promise<FileGenera
       // Description / Subtitle
       if (description) {
         ensureSpace(30);
-        currentPage.drawText(description, {
+        currentPage.drawText(sanitizePdfText(description), {
           x: margin,
           y,
           size: 11,
@@ -555,7 +585,7 @@ export async function generateFile(req: FileGenerateRequest): Promise<FileGenera
 
       // Metadata line
       ensureSpace(20);
-      currentPage.drawText(`Generated on ${new Date().toLocaleDateString()} | AI-OS Engine`, {
+      currentPage.drawText(sanitizePdfText(`Generated on ${new Date().toLocaleDateString()} | AI-OS Engine`), {
         x: margin,
         y,
         size: 9,
@@ -568,7 +598,7 @@ export async function generateFile(req: FileGenerateRequest): Promise<FileGenera
       for (const section of sections) {
         if (section.heading) {
           ensureSpace(30);
-          currentPage.drawText(section.heading, {
+          currentPage.drawText(sanitizePdfText(section.heading), {
             x: margin,
             y,
             size: 14,
@@ -579,13 +609,31 @@ export async function generateFile(req: FileGenerateRequest): Promise<FileGenera
         }
 
         if (section.content) {
-          // Multi-line wrap
-          const wordsList = section.content.split(' ');
-          let currentLine = '';
-          for (const word of wordsList) {
-            const testLine = currentLine ? `${currentLine} ${word}` : word;
-            const textWidth = font.widthOfTextAtSize(testLine, 10);
-            if (textWidth > contentWidth) {
+          // Multi-paragraph wrap handling embedded newlines
+          const paragraphs = section.content.split(/\r?\n/).filter((p) => p.trim().length > 0);
+          for (const para of paragraphs) {
+            const safePara = sanitizePdfText(para);
+            const wordsList = safePara.split(/\s+/).filter(Boolean);
+            let currentLine = '';
+            for (const word of wordsList) {
+              const testLine = currentLine ? `${currentLine} ${word}` : word;
+              const textWidth = font.widthOfTextAtSize(testLine, 10);
+              if (textWidth > contentWidth && currentLine) {
+                ensureSpace(16);
+                currentPage.drawText(currentLine, {
+                  x: margin,
+                  y,
+                  size: 10,
+                  font,
+                  color: rgb(0.2, 0.25, 0.3),
+                });
+                y -= 14;
+                currentLine = word;
+              } else {
+                currentLine = testLine;
+              }
+            }
+            if (currentLine) {
               ensureSpace(16);
               currentPage.drawText(currentLine, {
                 x: margin,
@@ -594,29 +642,15 @@ export async function generateFile(req: FileGenerateRequest): Promise<FileGenera
                 font,
                 color: rgb(0.2, 0.25, 0.3),
               });
-              y -= 14;
-              currentLine = word;
-            } else {
-              currentLine = testLine;
+              y -= 18;
             }
-          }
-          if (currentLine) {
-            ensureSpace(16);
-            currentPage.drawText(currentLine, {
-              x: margin,
-              y,
-              size: 10,
-              font,
-              color: rgb(0.2, 0.25, 0.3),
-            });
-            y -= 18;
           }
         }
 
         if (section.items && section.items.length > 0) {
           for (const item of section.items) {
             ensureSpace(16);
-            currentPage.drawText(`•  ${item}`, {
+            currentPage.drawText(`-  ${sanitizePdfText(item)}`, {
               x: margin + 10,
               y,
               size: 10,
@@ -654,7 +688,7 @@ export async function generateFile(req: FileGenerateRequest): Promise<FileGenera
 
         // Headers
         headers.forEach((h, i) => {
-          currentPage.drawText(String(h).slice(0, 18), {
+          currentPage.drawText(sanitizePdfText(String(h)).slice(0, 18), {
             x: margin + i * colWidth + 4,
             y,
             size: 9,
@@ -667,9 +701,10 @@ export async function generateFile(req: FileGenerateRequest): Promise<FileGenera
         // Rows
         for (const row of rows.slice(0, 40)) {
           ensureSpace(16);
-          row.forEach((cell, i) => {
-            const val = cell === null || cell === undefined ? '' : String(cell);
-            currentPage.drawText(val.slice(0, 20), {
+          headers.forEach((_, i) => {
+            const rawCell = row[i];
+            const val = rawCell === null || rawCell === undefined ? '' : String(rawCell);
+            currentPage.drawText(sanitizePdfText(val).slice(0, 20), {
               x: margin + i * colWidth + 4,
               y,
               size: 9,
@@ -777,16 +812,14 @@ export async function generateFile(req: FileGenerateRequest): Promise<FileGenera
         ];
 
         for (const row of rows.slice(0, 100)) {
-          tableRows.push(
-            new TableRow({
-              children: row.map(
-                (cell) =>
-                  new TableCell({
-                    children: [new Paragraph(cell === null || cell === undefined ? '' : String(cell))],
-                  })
-              ),
-            })
-          );
+          // Normalize row cells to match headers.length exactly to prevent corrupt OpenXML table grids
+          const cells = headers.map((_, colIdx) => {
+            const raw = row[colIdx];
+            return new TableCell({
+              children: [new Paragraph(raw === null || raw === undefined ? '' : String(raw))],
+            });
+          });
+          tableRows.push(new TableRow({ children: cells }));
         }
 
         docChildren.push(
@@ -878,8 +911,12 @@ export async function generateFile(req: FileGenerateRequest): Promise<FileGenera
       let csvContent = '';
       const escapeCell = (val: unknown): string => {
         if (val === null || val === undefined) return '';
-        const s = String(val);
-        if (s.includes(',') || s.includes('"') || s.includes('\n')) {
+        let s = String(val);
+        // CWE-1236: Prevent CSV formula injection by prefixing with a single quote
+        if (/^[=+\-@\t\r]/.test(s)) {
+          s = `'${s}`;
+        }
+        if (s.includes(',') || s.includes('"') || s.includes('\n') || s.includes('\r')) {
           return `"${s.replace(/"/g, '""')}"`;
         }
         return s;
