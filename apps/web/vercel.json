@@ -1,0 +1,29 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    {
+      "path": "/api/cron/hard-delete-embeddings",
+      "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/cron/proactive-insights",
+      "schedule": "15 3 * * *"
+    },
+    {
+      "path": "/api/cron/data-retention-cleanup",
+      "schedule": "0 4 1 * *"
+    },
+    {
+      "path": "/api/cron/erasure-completion",
+      "schedule": "0 5 * * *"
+    },
+    {
+      "path": "/api/cron/weekly-analysis",
+      "schedule": "0 0 * * 0"
+    },
+    {
+      "path": "/api/cron/weekly-summary",
+      "schedule": "0 1 * * 0"
+    }
+  ]
+}

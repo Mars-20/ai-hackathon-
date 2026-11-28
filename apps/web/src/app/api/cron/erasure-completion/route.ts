@@ -2,8 +2,8 @@
  * Right to Erasure completion job (Req 11.3).
  *
  * Runs daily. Every erasure request whose hard-delete deadline has arrived is
- * processed: the soft-deleted tenant rows are removed permanently and the
- * written confirmation is delivered to the requester.
+ * processed: the soft-deleted tenant rows are removed permanently and a
+ * written confirmation is recorded in the workspace audit trail.
  *
  * Schedule: 05:00 every day.
  */

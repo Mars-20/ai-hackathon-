@@ -197,6 +197,24 @@ describe("Req 11.3: right to erasure storage", () => {
 });
 
 describe("the compliance routes", () => {
+  test("every protected cron route is registered with its canonical schedule", () => {
+    const config = JSON.parse(
+      readRepoFile("apps", "web", "vercel.json"),
+    ) as { crons: Array<{ path: string; schedule: string }> };
+    const registered = new Map(config.crons.map((cron) => [cron.path, cron.schedule]));
+
+    expect(registered).toEqual(
+      new Map([
+        ["/api/cron/data-retention-cleanup", CRON_SCHEDULES.dataRetentionCleanup],
+        ["/api/cron/erasure-completion", CRON_SCHEDULES.erasureCompletion],
+        ["/api/cron/hard-delete-embeddings", CRON_SCHEDULES.hardDeleteEmbeddings],
+        ["/api/cron/proactive-insights", CRON_SCHEDULES.proactiveInsights],
+        ["/api/cron/weekly-analysis", CRON_SCHEDULES.weeklyAnalysis],
+        ["/api/cron/weekly-summary", CRON_SCHEDULES.weeklySummary],
+      ]),
+    );
+  });
+
   test("the retention cron runs monthly and is protected by CRON_SECRET", () => {
     const source = readRepoFile(
       "apps",
@@ -218,7 +236,7 @@ describe("the compliance routes", () => {
     expect(source).toMatch(/DATA_RETENTION_PURGED/);
   });
 
-  test("the erasure completion cron sends the written confirmation", () => {
+  test("the erasure completion cron records the written confirmation", () => {
     const source = readRepoFile(
       "apps",
       "web",
