@@ -62,7 +62,8 @@ let startupId = "";
 let workspaceId = "";
 
 async function loginAs(page: Page, email: string, password: string): Promise<void> {
-  await page.goto("/login");
+  // Stage labels asserted below are Arabic; make the tested locale explicit.
+  await page.goto("/ar/login");
   await page.locator("#auth-email-input").fill(email);
   await page.locator("#auth-password-input").fill(password);
   await page.locator("#auth-submit-btn").click();
@@ -72,7 +73,7 @@ async function loginAs(page: Page, email: string, password: string): Promise<voi
 // The seeded workspace may not be the dashboard default (bootstrap can add a
 // personal workspace first), so switch explicitly before asserting.
 async function ensureSeedWorkspace(page: Page): Promise<void> {
-  await page.goto("/dashboard");
+  await page.goto("/ar/dashboard");
   const switcher = page.locator("#workspace-switcher-btn");
   await expect(switcher).toBeVisible({ timeout: 15_000 });
   const stepper = page.locator(`[data-stage-stepper="${startupId}"]`);
@@ -203,7 +204,7 @@ test.describe.serial("project progress journey (real backend)", () => {
   test("validate page raises the suggestion card after a Go", async ({ page }) => {
     if (!progUser) throw new Error("progress user not created (beforeAll failed)");
     await loginAs(page, progUser.email, progUser.password);
-    await page.goto(`/validate?startup_id=${startupId}`);
+    await page.goto(`/ar/validate?startup_id=${startupId}`);
     const card = page.locator('[data-testid="stage-suggestion"]');
     await expect(card, "suggestion card appears").toHaveCount(1, { timeout: 15_000 });
     await expect(card).toContainText("نموذج أولي");
@@ -212,7 +213,7 @@ test.describe.serial("project progress journey (real backend)", () => {
   test("confirming advances the stage and the stepper follows", async ({ page }) => {
     if (!progUser) throw new Error("progress user not created (beforeAll failed)");
     await loginAs(page, progUser.email, progUser.password);
-    await page.goto(`/validate?startup_id=${startupId}`);
+    await page.goto(`/ar/validate?startup_id=${startupId}`);
     const card = page.locator('[data-testid="stage-suggestion"]');
     await expect(card).toHaveCount(1, { timeout: 15_000 });
     await card.locator('[data-testid="stage-confirm"]').click();
@@ -240,7 +241,7 @@ test.describe.serial("project progress journey (real backend)", () => {
     });
     if (!dec.ok) throw new Error(`decision re-seed failed: ${dec.status}`);
     await loginAs(page, progUser.email, progUser.password);
-    await page.goto(`/validate?startup_id=${startupId}`);
+    await page.goto(`/ar/validate?startup_id=${startupId}`);
     const card = page.locator('[data-testid="stage-suggestion"]');
     await expect(card).toHaveCount(1, { timeout: 15_000 });
     await card.locator('[data-testid="stage-dismiss"]').click();
@@ -255,7 +256,7 @@ test.describe.serial("project progress journey (real backend)", () => {
   test("switching track preserves the row and re-renders the stepper", async ({ page }) => {
     if (!progUser) throw new Error("progress user not created (beforeAll failed)");
     await loginAs(page, progUser.email, progUser.password);
-    await page.goto(`/validate?startup_id=${startupId}`);
+    await page.goto(`/ar/validate?startup_id=${startupId}`);
     const picker = page.locator('[data-testid="track-picker"]');
     await expect(picker).toBeVisible({ timeout: 15_000 });
     // Stage is prototype by now (confirmed in the earlier test): switching to

@@ -61,6 +61,7 @@ const svcHeaders = {
 
 const PENDING_LABEL = "بانتظار موافقتك";
 const APPROVE_LABEL = "اعتماد";
+const APPROVED_LABEL = "المعتمدة";
 const FORGET_LABEL = "نسيان نهائي";
 const DISABLE_LABEL = "إيقاف الذاكرة مؤقتًا";
 
@@ -74,7 +75,9 @@ type CompanionUser = {
 let companionUser: CompanionUser | null = null;
 
 async function loginAs(page: Page, email: string, password: string): Promise<void> {
-  await page.goto("/login");
+  // These assertions use the Arabic copy and landmarks, so pin the locale
+  // instead of relying on the browser's or deployment's default locale.
+  await page.goto("/ar/login");
   await page.locator("#auth-email-input").fill(email);
   await page.locator("#auth-password-input").fill(password);
   await page.locator("#auth-submit-btn").click();
@@ -184,12 +187,12 @@ test.describe.serial("companion console (real backend)", () => {
     const value = `e2e prefers async standup notes ${Date.now().toString(36)}`;
     await seedPending(value);
 
-    await page.goto("/memories");
+    await page.goto("/ar/memories");
     const pending = page.locator(`section[aria-label="${PENDING_LABEL}"]`);
     await expect(pending.getByText(value)).toBeVisible({ timeout: 15_000 });
     await pending.getByRole("button", { name: APPROVE_LABEL }).first().click();
 
-    const approved = page.locator('section[aria-label="Approved"]');
+    const approved = page.locator(`section[aria-label="${APPROVED_LABEL}"]`);
     await expect(approved.getByText(value)).toBeVisible({ timeout: 15_000 });
     // §9 provenance line (verbatim template renders "من جلسة …").
     await expect(approved.getByText("من جلسة")).toBeVisible();
@@ -221,8 +224,8 @@ test.describe.serial("companion console (real backend)", () => {
     });
     expect(ok.status()).toBe(200);
 
-    await page.goto("/memories");
-    const approved = page.locator('section[aria-label="Approved"]');
+    await page.goto("/ar/memories");
+    const approved = page.locator(`section[aria-label="${APPROVED_LABEL}"]`);
     await expect(approved.getByText(value)).toBeVisible({ timeout: 15_000 });
     await approved.getByRole("button", { name: FORGET_LABEL }).first().click();
     const dialog = page.getByRole("dialog");
@@ -238,13 +241,13 @@ test.describe.serial("companion console (real backend)", () => {
 
   test("toggle off flips the injection state", async ({ page }) => {
     test.setTimeout(120_000);
-    await page.goto("/memories");
+    await page.goto("/ar/memories");
     const toggle = page.getByRole("button", { name: DISABLE_LABEL });
     await expect(toggle).toBeVisible({ timeout: 15_000 });
     if ((await toggle.getAttribute("aria-pressed")) === "true") {
       await toggle.click();
       await expect(toggle).toHaveAttribute("aria-pressed", "false", { timeout: 15_000 });
     }
-    await expect(toggle).toHaveText("Off");
+    await expect(toggle).toHaveText("مقفول");
   });
 });

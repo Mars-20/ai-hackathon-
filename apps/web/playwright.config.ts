@@ -1,19 +1,8 @@
 import { defineConfig } from "@playwright/test";
-import path from "node:path";
 
-// Reuse the pre-installed Playwright Chromium (no browser download needed).
-// Override with PW_CHROME_EXE if your build differs.
-const CHROME_EXE =
-  process.env.PW_CHROME_EXE ??
-  path.join(
-    process.env.USERPROFILE ?? "C:\\Users\\Marslino",
-    "AppData",
-    "Local",
-    "ms-playwright",
-    "chromium-1247",
-    "chrome-win64",
-    "chrome.exe"
-  );
+// Prefer the browser revision managed by the installed Playwright package.
+// CI may provide a preinstalled browser explicitly through PW_CHROME_EXE.
+const executablePath = process.env.PW_CHROME_EXE;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -23,7 +12,7 @@ export default defineConfig({
   use: {
     baseURL: process.env.E2E_BASE_URL ?? "http://127.0.0.1:3100",
     trace: "retain-on-failure",
-    launchOptions: { executablePath: CHROME_EXE },
+    ...(executablePath ? { launchOptions: { executablePath } } : {}),
   },
   // Serves the production build (run `npm run build` first).
   // Set E2E_BASE_URL to point at an already-running server instead.

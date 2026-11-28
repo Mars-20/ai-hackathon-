@@ -150,7 +150,8 @@ async function mintOwnerSession(ownerEmail: string): Promise<unknown> {
 }
 
 async function loginAs(page: Page, email: string, password: string): Promise<void> {
-  await page.goto("/login");
+  // The paywall journey asserts Arabic UI copy; do not inherit default locale.
+  await page.goto("/ar/login");
   await page.locator("#auth-email-input").fill(email);
   await page.locator("#auth-password-input").fill(password);
   await page.locator("#auth-submit-btn").click();
@@ -330,12 +331,12 @@ test.describe.serial("trial paywall journeys (real backend)", () => {
     // Dev-server first-compile of /validate is heavy (900+ modules); the
     // document is served fast but `load` stalls on client hydration, so sync
     // on DOM readiness — the expects below still gate on real content.
-    await page.goto(`/validate?startup_id=${trialStartupId}`, {
+    await page.goto(`/ar/validate?startup_id=${trialStartupId}`, {
       waitUntil: "domcontentloaded",
       timeout: 120_000,
     });
-    await expect(page.getByText("انتهت تجربتك المجانية")).toBeVisible({ timeout: 20_000 });
-    await expect(page.locator("#paywall-cta")).toHaveAttribute("href", "/plans");
+    await expect(page.getByText("خلصت تجربتك المجانية — مشروعك محفوظ كامل")).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator("#paywall-cta")).toHaveAttribute("href", "/ar/plans");
     // Fill the idea so the disabled state proves the frozen lock (not the
     // empty-composer lock).
     await page.locator("#idea-textarea").fill("An idea typed after the trial was consumed.");
@@ -345,19 +346,19 @@ test.describe.serial("trial paywall journeys (real backend)", () => {
   test("journey 4 — dashboard New validation opens the paywall modal (no redirect)", async ({
     page,
   }) => {
-    await page.goto("/dashboard");
+    await page.goto("/ar/dashboard");
     const trigger = page.locator("#new-startup-btn");
     await expect(trigger).toBeVisible({ timeout: 20_000 });
     await trigger.click();
     await expect(page.locator("#paywall-modal-title")).toBeVisible({ timeout: 10_000 });
     await expect(page).toHaveURL(/\/dashboard\/?$/);
-    await expect(page.locator("#paywall-modal-cta")).toHaveAttribute("href", "/plans");
+    await expect(page.locator("#paywall-modal-cta")).toHaveAttribute("href", "/ar/plans");
   });
 
   test("journey 5 — plans request form 201, duplicate 409 DUPLICATE_PENDING", async ({
     page,
   }) => {
-    await page.goto("/plans");
+    await page.goto("/ar/plans");
     await page.locator("#req-full-name").fill("E2E Tester");
     await page.locator("#req-phone").fill("01001234567");
     await page.locator('#request-form button[type="submit"], form button[type="submit"]').first().click();

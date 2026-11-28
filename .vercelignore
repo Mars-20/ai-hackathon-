@@ -1,0 +1,21 @@
+# Repository tooling and local worktrees are not part of the deployed app.
+/.agents/
+/.worktrees/
+/.opencode/
+/.superpowers/
+/.playwright-mcp/
+/.kiro/
+
+# Local research, test, and source material outside the Next.js app.
+/docs/
+/eval/
+/AUDIT_REPORTS/
+/extract/
+/AI_OS_*.md
+/SECURITY.md
+
+# Local credentials are injected through Vercel project environment settings.
+/.env
+/.env.*
+/**/.env
+/**/.env.*
