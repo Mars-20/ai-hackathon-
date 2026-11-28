@@ -4,6 +4,7 @@ import { apiSuccess, apiError, apiRateLimited } from "@/lib/api-response";
 import { checkRateLimit, resolveRateLimitKey, getClientIp } from "@/lib/rate-limit";
 import { getCompanyContextService } from "@/lib/company-context-helper";
 import { sanitizeForPrompt } from "../../../../../../../packages/tools/tool-guard";
+import { validateQuestionText } from "@/lib/hr-question-validation";
 import {
   writeJobDescriptionArgs,
   buildQuestionBankArgs,
@@ -13,7 +14,6 @@ import {
   draftOfferLetterArgs,
   type JobDescriptionResult,
   type QuestionBankResult,
-  type QuestionValidationResult,
   type InterviewScoreResult,
 } from "../../../../../../../packages/tools/hr-interview";
 
@@ -43,82 +43,6 @@ const hrRequestSchema = z.discriminatedUnion("action", [
     payload: draftOfferLetterArgs,
   }),
 ]);
-
-const LEADING_PATTERNS_EN = [
-  /don'?t you think/i,
-  /wouldn'?t you agree/i,
-  /obviously you/i,
-  /surely you'?ve/i,
-  /as you know/i,
-  /isn'?t it true/i,
-];
-
-const LEADING_PATTERNS_AR = [
-  /أليس صحيح/,
-  /ألا تعتقد/,
-  /بالتأكيد أنت/,
-  /كما تعلم/,
-  /من الواضح أنك/,
-];
-
-const HYPOTHETICAL_PATTERNS_EN = [
-  /would you ever/i,
-  /if you were given/i,
-  /imagine you had/i,
-  /would you be willing to/i,
-];
-
-const HYPOTHETICAL_PATTERNS_AR = [
-  /هل يمكن أن/,
-  /لو كنت مكان/,
-  /تخيل لو أنك/,
-  /ماذا ستفعل لو/,
-];
-
-export function validateQuestionText(
-  question: string,
-  language: "arabic" | "english"
-): QuestionValidationResult {
-  const sanitized = sanitizeForPrompt(question);
-
-  // Filter 1: Leading questions
-  const leadingPatterns = language === "arabic" ? LEADING_PATTERNS_AR : LEADING_PATTERNS_EN;
-  for (const pat of leadingPatterns) {
-    if (pat.test(sanitized)) {
-      return {
-        question: sanitized,
-        status: "rejected",
-        rejectionReason: "leading_question: Question biases or presupposes the candidate's answer.",
-        rewriteSuggestion:
-          language === "arabic"
-            ? "صف موقفاً واجهت فيه هذا التحدي وكيف تعاملت معه بالتحديد."
-            : "Tell me about a specific situation where you encountered this and how you handled it.",
-      };
-    }
-  }
-
-  // Filter 2: Pure hypothetical questions (requires behavioral anchor)
-  const hypPatterns = language === "arabic" ? HYPOTHETICAL_PATTERNS_AR : HYPOTHETICAL_PATTERNS_EN;
-  for (const pat of hypPatterns) {
-    if (pat.test(sanitized)) {
-      return {
-        question: sanitized,
-        status: "rejected",
-        rejectionReason:
-          "hypothetical_only: Question lacks a past behavioral anchor (STAR method violation).",
-        rewriteSuggestion:
-          language === "arabic"
-            ? "اذكر مثالاً واقعياً من عملك السابق قمت فيه بحل مشكلة مشابهة."
-            : "Describe a past project where you actually took action on this problem.",
-      };
-    }
-  }
-
-  return {
-    question: sanitized,
-    status: "approved",
-  };
-}
 
 export async function POST(req: NextRequest) {
   // 1. Rate limiting

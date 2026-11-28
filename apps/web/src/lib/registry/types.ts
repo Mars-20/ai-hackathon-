@@ -79,6 +79,18 @@ export interface SkillPackManifest {
 
   /** Pack author name or team identifier. */
   author: string;
+
+  /**
+   * Optional SHA-256 hex digest of the pack's playbook file content.
+   *
+   * When present, the registry verifies the computed digest of
+   * `playbooks/main.md` against this value at registration time and rejects
+   * the pack if they differ (Sec Gap SEC-003). Absent → no verification.
+   *
+   * Format: 64 lowercase hex characters, e.g.
+   * "a3f1...c8d9" (full SHA-256 of playbooks/main.md, UTF-8, no BOM).
+   */
+  integrity?: string;
 }
 
 // ── Register Result ───────────────────────────────────────────────────────────

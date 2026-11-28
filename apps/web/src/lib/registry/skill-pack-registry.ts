@@ -13,6 +13,7 @@
 
 import * as nodeFs from "node:fs";
 import * as path from "node:path";
+import { createHash } from "node:crypto";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import {
   SUPPORTED_API_VERSION,
@@ -172,6 +173,10 @@ export class SkillPackRegistry {
       );
     }
 
+    if (manifest.integrity !== undefined && !/^[a-f0-9]{64}$/.test(manifest.integrity)) {
+      errors.push('"integrity" must be a 64-character lowercase SHA-256 hex digest.');
+    }
+
     return { valid: errors.length === 0, errors };
   }
 
@@ -224,6 +229,46 @@ export class SkillPackRegistry {
           details: errors,
         },
       };
+    }
+
+    // Step 3.5: SHA-256 integrity verification (Gap SEC-003)
+    // When the manifest declares an `integrity` field, compute the SHA-256 hex
+    // digest of `playbooks/main.md` and compare. A mismatch is a hard reject —
+    // a tampered playbook must never reach the runtime.
+    if (manifest.integrity) {
+      const playbookPath = path.join(
+        path.dirname(manifestPath),
+        "playbooks",
+        "main.md"
+      );
+      let playbookContent: string;
+      try {
+        playbookContent = this._fs.readFileSync(playbookPath, "utf-8");
+      } catch (err) {
+        return {
+          success: false,
+          error: {
+            code: "INVALID_MANIFEST",
+            message: `manifest.integrity is set but playbooks/main.md could not be read.`,
+            details: err instanceof Error ? err.message : String(err),
+          },
+        };
+      }
+      const computedHash = createHash("sha256")
+        .update(playbookContent, "utf8")
+        .digest("hex");
+      if (computedHash !== manifest.integrity) {
+        return {
+          success: false,
+          error: {
+            code: "INVALID_MANIFEST",
+            message:
+              `Integrity check failed for pack "${manifest.id}". ` +
+              `Expected ${manifest.integrity} but computed ${computedHash}.`,
+            details: { expected: manifest.integrity, computed: computedHash },
+          },
+        };
+      }
     }
 
     const client = createServiceRoleClient();

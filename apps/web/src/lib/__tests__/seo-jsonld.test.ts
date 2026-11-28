@@ -1,6 +1,6 @@
 // apps/web/src/lib/__tests__/seo-jsonld.test.ts
 import { describe, it, expect } from "vitest";
-import { buildLandingJsonLd, buildArticleJsonLd } from "@/lib/seo-jsonld";
+import { buildLandingJsonLd, buildArticleJsonLd, type JsonLdBlock } from "@/lib/seo-jsonld";
 
 const FAQS = [
   { q: "What does Validation Copilot do?", a: "It maps startup risks and gathers grounded evidence." },
@@ -21,9 +21,10 @@ describe("buildLandingJsonLd", () => {
   it("emits FAQPage with one entity per visible question", () => {
     const blocks = buildLandingJsonLd({ locale: "en", siteUrl: "https://example.com", faqs: FAQS });
     const faq = blocks.find((b) => b["@type"] === "FAQPage")!;
-    expect(faq.mainEntity).toHaveLength(2);
-    expect(faq.mainEntity[0]["@type"]).toBe("Question");
-    expect(faq.mainEntity[0].name).toBe(FAQS[0].q);
+    const mainEntity = faq.mainEntity as JsonLdBlock[];
+    expect(mainEntity).toHaveLength(2);
+    expect(mainEntity[0]["@type"]).toBe("Question");
+    expect(mainEntity[0].name).toBe(FAQS[0].q);
   });
   it("localizes app url and description for ar", () => {
     const blocks = buildLandingJsonLd({ locale: "ar", siteUrl: "https://example.com", faqs: FAQS });

@@ -19,7 +19,13 @@ const NAME: Record<AppLocale, string> = {
   ar: "مساعد التحقق — تحقق من فكرتك قبل ما تبني",
 };
 
-export function buildLandingJsonLd({ locale, siteUrl, faqs }: { locale: AppLocale; siteUrl: string; faqs: FaqItem[] }): Record<string, unknown>[] {
+// JsonLdBlock is a JSON-LD object whose leaf values are unknown but whose
+// top-level keys are always strings.  Using a branded alias keeps the return
+// type non-any while still letting callers index it with string keys.
+export type JsonLdBlock = { [key: string]: JsonLdValue };
+export type JsonLdValue = string | number | boolean | null | JsonLdBlock | JsonLdValue[];
+
+export function buildLandingJsonLd({ locale, siteUrl, faqs }: { locale: AppLocale; siteUrl: string; faqs: FaqItem[] }): JsonLdBlock[] {
   const origin = siteUrl.trim().replace(/\/+$/, "");
   const canonical = `${origin}/${locale}`;
   return [
@@ -71,7 +77,7 @@ export interface ArticleInput {
   datePublished: string;
 }
 
-export function buildArticleJsonLd({ locale, siteUrl, slug, headline, description, datePublished }: ArticleInput): Record<string, unknown> {
+export function buildArticleJsonLd({ locale, siteUrl, slug, headline, description, datePublished }: ArticleInput): JsonLdBlock {
   const origin = siteUrl.trim().replace(/\/+$/, "");
   return {
     "@context": "https://schema.org",

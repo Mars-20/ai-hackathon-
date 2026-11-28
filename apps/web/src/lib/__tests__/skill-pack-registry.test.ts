@@ -171,6 +171,17 @@ describe("SkillPackRegistry.validateVersion", () => {
     }
   });
 
+  test("rejects an integrity value that is not a lowercase SHA-256 hex digest", () => {
+    const result = registry.validateVersion(
+      validManifest({ integrity: "not-a-sha256-digest" })
+    );
+
+    expect(result.valid).toBe(false);
+    expect(result.errors).toContain(
+      '"integrity" must be a 64-character lowercase SHA-256 hex digest.'
+    );
+  });
+
   test("accumulates multiple errors — does not short-circuit", () => {
     const m: SkillPackManifest = {
       id: "",

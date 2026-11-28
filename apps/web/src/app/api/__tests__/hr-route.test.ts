@@ -3,7 +3,8 @@ import { describe, it, expect, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import { NextRequest } from "next/server";
-import { POST, validateQuestionText } from "../agent/hr/route";
+import { POST } from "../agent/hr/route";
+import { validateQuestionText } from "../../../lib/hr-question-validation";
 
 vi.mock("@/lib/rate-limit", () => ({
   checkRateLimit: vi.fn().mockResolvedValue({ limited: false, retryAfter: 0 }),
