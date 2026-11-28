@@ -2,7 +2,6 @@
 // R8 (Task 3): next-intl plugin wires ./src/i18n/request.ts so that
 // getLocale()/getMessages() resolve the [locale] param at runtime.
 // Without this, /ar renders English/LTR.
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- Next config is CommonJS.
 const createNextIntlPlugin = require("next-intl/plugin");
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
