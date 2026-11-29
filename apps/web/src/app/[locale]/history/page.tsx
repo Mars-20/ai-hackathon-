@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef, Suspense, type ReactElement } from "react";
+import { useState, useEffect, useRef, Suspense, type ReactElement } from "react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
@@ -138,6 +138,7 @@ export default function HistoryPage() {
   const [meta, setMeta] = useState<Meta>({ total: 0, page: 1, limit: 20, pages: 0 });
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
 
   // ── Global search state ──────────────────────────────────────────────────────
   const [globalSearch, setGlobalSearch] = useState("");
@@ -150,9 +151,9 @@ export default function HistoryPage() {
   const debouncedGlobal = useDebounce(globalSearch, 300);
 
   // ── Fetch history ────────────────────────────────────────────────────────────
-  const fetchHistory = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
     const params = new URLSearchParams();
     if (debouncedQ) params.set("q", debouncedQ);
     if (verdictFilter.size) params.set("verdict", [...verdictFilter].join(","));
@@ -165,28 +166,40 @@ export default function HistoryPage() {
     params.set("page", String(page));
     params.set("limit", "20");
 
-    try {
-      const res = await fetch(`/api/history?${params}`);
-      if (!res.ok) throw new Error(tH("states.error"));
-      const json = await res.json();
-      setRecords(json.data || []);
-      setMeta(json.meta || { total: 0, page: 1, limit: 20, pages: 0 });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : tShared("errors.unknownError"));
-    } finally {
-      setIsLoading(false);
-    }
-  }, [debouncedQ, verdictFilter, stageFilter, confidenceFilter, dateFrom, dateTo, sortKey, sortOrder, page, tH, tShared]);
+    void fetch(`/api/history?${params}`, { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(tH("states.error"));
+        return res.json();
+      })
+      .then((json) => {
+        if (!active) return;
+        setError(null);
+        setRecords(json.data || []);
+        setMeta(json.meta || { total: 0, page: 1, limit: 20, pages: 0 });
+      })
+      .catch((err: unknown) => {
+        if (!active || (err instanceof DOMException && err.name === "AbortError")) return;
+        setError(err instanceof Error ? err.message : tShared("errors.unknownError"));
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
 
-  useEffect(() => { fetchHistory(); }, [fetchHistory]);
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [debouncedQ, verdictFilter, stageFilter, confidenceFilter, dateFrom, dateTo, sortKey, sortOrder, page, retryKey, tH, tShared]);
 
   // ── Global search ────────────────────────────────────────────────────────────
   useEffect(() => {
-    if (debouncedGlobal.length < 2) { setSearchResults(null); return; }
-    setIsSearching(true);
-    fetch(`/api/search?q=${encodeURIComponent(debouncedGlobal)}&limit=4`)
+    if (debouncedGlobal.length < 2) return;
+    let active = true;
+    const controller = new AbortController();
+    fetch(`/api/search?q=${encodeURIComponent(debouncedGlobal)}&limit=4`, { signal: controller.signal })
       .then(r => r.json())
       .then(json => {
+        if (!active) return;
         const all: SearchResult[] = [
           ...(json.results?.startups || []),
           ...(json.results?.assumptions || []),
@@ -195,8 +208,16 @@ export default function HistoryPage() {
         setSearchResults(all);
         setShowSearchDropdown(true);
       })
-      .catch(() => setSearchResults(null))
-      .finally(() => setIsSearching(false));
+      .catch((error: unknown) => {
+        if (active && !(error instanceof DOMException && error.name === "AbortError")) {
+          setSearchResults(null);
+        }
+      })
+      .finally(() => { if (active) setIsSearching(false); });
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, [debouncedGlobal]);
 
   // Close dropdown on outside click
@@ -272,7 +293,13 @@ export default function HistoryPage() {
             <input
               type="text"
               value={globalSearch}
-              onChange={e => { setGlobalSearch(e.target.value); setShowSearchDropdown(true); }}
+              onChange={e => {
+                const value = e.target.value;
+                setGlobalSearch(value);
+                setShowSearchDropdown(true);
+                setIsSearching(value.length >= 2);
+                if (value.length < 2) setSearchResults(null);
+              }}
               placeholder={tH("header.searchPlaceholder")}
               className="w-full glass rounded-xl ps-9 pe-4 py-2 text-xs text-slate-200 placeholder:text-slate-500 outline-none border border-white/5 focus:border-brand-500/50 transition-all"
               id="global-search-input"
@@ -539,7 +566,15 @@ export default function HistoryPage() {
             <div className="glass rounded-2xl p-10 text-center border border-red-500/20">
               <AlertTriangle className="w-8 h-8 text-red-400 mx-auto mb-3" />
               <p className="text-red-300 text-sm mb-4">{error}</p>
-              <button onClick={fetchHistory} className="text-xs text-brand-400 hover:underline">{tH("states.retry")}</button>
+              <button
+                onClick={() => {
+                  setIsLoading(true);
+                  setRetryKey((key) => key + 1);
+                }}
+                className="text-xs text-brand-400 hover:underline"
+              >
+                {tH("states.retry")}
+              </button>
             </div>
           ) : records.length === 0 ? (
             <div className="glass rounded-2xl p-16 text-center border border-dashed border-white/10">

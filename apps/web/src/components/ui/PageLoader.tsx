@@ -9,8 +9,8 @@
 // - Seamless dark-theme styling consistent with AI-OS Validation Copilot tokens.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { useEffect, useState } from "react";
 import { clsx } from "clsx";
+import { useDocumentLocale } from "@/lib/use-document-locale";
 
 export interface PageLoaderProps {
   /** Optional custom message shown beneath the spinner */
@@ -34,13 +34,7 @@ export function PageLoader({
   fullScreen = false,
   className,
 }: PageLoaderProps) {
-  const [isRtl, setIsRtl] = useState(false);
-
-  useEffect(() => {
-    if (typeof document !== "undefined") {
-      setIsRtl(document.documentElement.dir === "rtl" || document.documentElement.lang === "ar");
-    }
-  }, []);
+  const { isRtl } = useDocumentLocale();
 
   const displayMessage = isRtl
     ? (messageAr || message || DEFAULT_MESSAGES.ar)

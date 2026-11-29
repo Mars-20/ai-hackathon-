@@ -65,8 +65,19 @@ export function StageProgressSection({
   }, [startupId]);
 
   useEffect(() => {
-    load();
-  }, [load, stage, track]);
+    let active = true;
+    void fetch(`/api/startups/${encodeURIComponent(startupId)}/stage`, {
+      cache: "no-store",
+    })
+      .then(async (res) => (res.ok ? (await res.json()) as ProgressPayload : null))
+      .then((nextPayload) => {
+        if (active && nextPayload) setPayload(nextPayload);
+      })
+      .catch(() => {
+        /* card stays hidden when the read endpoint is unavailable */
+      });
+    return () => { active = false; };
+  }, [startupId, stage, track]);
 
   const suggestion = payload?.suggestion ?? null;
   const suggestionStep = suggestion && payload

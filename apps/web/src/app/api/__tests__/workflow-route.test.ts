@@ -38,8 +38,8 @@ describe("Workflow API Route (/api/agent/workflow)", () => {
     const req = new NextRequest("http://localhost/api/agent/workflow", {
       method: "POST",
       body: JSON.stringify({
-        workspace_id: "11111111-1111-1111-1111-111111111111",
-        startup_id: "22222222-2222-2222-2222-222222222222",
+        workspace_id: "11111111-1111-4111-8111-111111111111",
+        startup_id: "22222222-2222-4222-8222-222222222222",
         workflow_name: "non-existent-flow",
       }),
     });
@@ -55,8 +55,8 @@ describe("Workflow API Route (/api/agent/workflow)", () => {
     const req = new NextRequest("http://localhost/api/agent/workflow", {
       method: "POST",
       body: JSON.stringify({
-        workspace_id: "11111111-1111-1111-1111-111111111111",
-        startup_id: "22222222-2222-2222-2222-222222222222",
+        workspace_id: "11111111-1111-4111-8111-111111111111",
+        startup_id: "22222222-2222-4222-8222-222222222222",
         workflow_name: "full-launch-workflow",
       }),
     });

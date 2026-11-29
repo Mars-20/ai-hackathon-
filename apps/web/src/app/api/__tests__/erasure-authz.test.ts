@@ -56,6 +56,19 @@ function userClientWithRole(role: string | null, userId = "user-1") {
   } as never;
 }
 
+function serviceClientWithRequest(data: Record<string, unknown> | null = null) {
+  const query = {
+    select: vi.fn(() => query),
+    eq: vi.fn(() => query),
+    in: vi.fn(() => query),
+    order: vi.fn(() => query),
+    limit: vi.fn(() => query),
+    maybeSingle: vi.fn(async () => ({ data, error: null })),
+    insert: vi.fn(async () => ({ error: null })),
+  };
+  return { from: vi.fn(() => query) } as never;
+}
+
 function request(): Request {
   return new Request("http://localhost/api/workspace/ws-1/erasure", {
     method: "POST",
@@ -67,11 +80,7 @@ const params = Promise.resolve({ id: "ws-1" });
 describe("the erasure endpoint only accepts an owner", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockedService.mockReturnValue({
-      from: vi.fn(() => ({
-        insert: vi.fn(async () => ({ error: null })),
-      })),
-    } as never);
+    mockedService.mockReturnValue(serviceClientWithRequest());
     mockedStore.mockReturnValue({
       insert: vi.fn(async () => {}),
       softDeleteWorkspace: vi.fn(async () => []),
@@ -115,6 +124,30 @@ describe("the erasure endpoint only accepts an owner", () => {
     });
   });
 
+  it("returns the existing open request instead of duplicating deletion work", async () => {
+    mockedUserClient.mockReturnValue(userClientWithRole("owner"));
+    mockedService.mockReturnValue(serviceClientWithRequest({
+      id: "request-1",
+      status: "soft_deleted",
+      requested_at: "2026-11-01T00:00:00.000Z",
+      soft_deleted_at: "2026-11-01T00:00:00.000Z",
+      hard_delete_due_at: "2026-12-01T00:00:00.000Z",
+      deleted_tables: ["startups"],
+    }));
+
+    const res = await erasurePOST(request(), { params });
+    expect(res.status).toBe(202);
+    await expect(res.json()).resolves.toMatchObject({
+      ok: true,
+      duplicate: true,
+      request_id: "request-1",
+      status: "soft_deleted",
+    });
+    const store = mockedStore.mock.results[0]?.value;
+    expect(store.insert).not.toHaveBeenCalled();
+    expect(store.softDeleteWorkspace).not.toHaveBeenCalled();
+  });
+
   it("does not leak the reason of a failure", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     mockedUserClient.mockReturnValue(userClientWithRole("owner"));
@@ -130,7 +163,7 @@ describe("the erasure endpoint only accepts an owner", () => {
   });
 });
 
-describe("the erasure request list is read by a member", () => {
+describe("the erasure request list is private to the workspace owner", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -145,6 +178,12 @@ describe("the erasure request list is read by a member", () => {
 
   it("rejects a caller who is not a member", async () => {
     mockedUserClient.mockReturnValue(userClientWithRole(null));
+    const res = await erasureGET(request(), { params });
+    expect(res.status).toBe(403);
+  });
+
+  it("rejects a non-owner member", async () => {
+    mockedUserClient.mockReturnValue(userClientWithRole("admin"));
     const res = await erasureGET(request(), { params });
     expect(res.status).toBe(403);
   });

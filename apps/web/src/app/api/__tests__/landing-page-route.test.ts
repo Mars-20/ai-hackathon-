@@ -23,8 +23,8 @@ vi.mock("@/lib/company-context-helper", () => {
 });
 
 describe("Landing Page Agent API Route (/api/agent/landing-page)", () => {
-  const workspaceId = "11111111-1111-1111-1111-111111111111";
-  const startupId = "22222222-2222-2222-2222-222222222222";
+  const workspaceId = "11111111-1111-4111-8111-111111111111";
+  const startupId = "22222222-2222-4222-8222-222222222222";
 
   it("generates landing page with mandatory validation sections and NO features section", async () => {
     const req = new NextRequest("http://localhost/api/agent/landing-page", {

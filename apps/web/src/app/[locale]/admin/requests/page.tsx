@@ -75,7 +75,6 @@ export default function AdminRequestsPage() {
   }
 
   const fetchQueue = useCallback(async () => {
-    setLoading(true);
     try {
       const res = await fetch("/api/admin/requests?status=pending", {
         cache: "no-store",
@@ -100,8 +99,41 @@ export default function AdminRequestsPage() {
   }, [t]);
 
   useEffect(() => {
-    void fetchQueue();
-  }, [fetchQueue]);
+    let active = true;
+    const controller = new AbortController();
+    void fetch("/api/admin/requests?status=pending", {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (!active) return;
+        if (res.status === 403) {
+          setForbidden(true);
+          setRequests([]);
+          return;
+        }
+        if (!res.ok) {
+          setToast({ kind: "error", text: t("loadFailed") });
+          return;
+        }
+        const body = (await res.json()) as { requests?: QueueRequest[] };
+        if (!active) return;
+        setForbidden(false);
+        setRequests(Array.isArray(body.requests) ? body.requests : []);
+      })
+      .catch((error: unknown) => {
+        if (active && !(error instanceof DOMException && error.name === "AbortError")) {
+          setToast({ kind: "error", text: t("loadFailed") });
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [t]);
 
   useEffect(() => {
     if (!toast) return;

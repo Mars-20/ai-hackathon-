@@ -145,7 +145,7 @@ const composioManageConnectionArgs = z.object({
 
 const composioExecuteActionArgs = z.object({
   tool_slug: z.string().min(1).max(200),
-  arguments: z.record(z.unknown()).default({}),
+  arguments: z.record(z.string(), z.unknown()).default({}),
   connected_account_id: z.string().optional(),
 });
 

@@ -5,8 +5,8 @@
 // Catches unhandled errors within the localized route segment.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useDocumentLocale } from "@/lib/use-document-locale";
 
 interface LocaleErrorProps {
   error: Error & { digest?: string };
@@ -29,13 +29,7 @@ const COPY = {
 } as const;
 
 export default function LocaleError({ error, reset }: LocaleErrorProps) {
-  const [isRtl, setIsRtl] = useState(false);
-
-  useEffect(() => {
-    if (typeof document !== "undefined") {
-      setIsRtl(document.documentElement.dir === "rtl" || document.documentElement.lang === "ar");
-    }
-  }, []);
+  const { isRtl } = useDocumentLocale();
 
   const t = isRtl ? COPY.ar : COPY.en;
 

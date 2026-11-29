@@ -172,19 +172,39 @@ export default function AssistantPanel({
   }, []);
 
   useEffect(() => {
-    void refreshThreads();
+    let active = true;
+    const controller = new AbortController();
+    fetch("/api/assistant/conversations", { signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: { conversations?: AssistantListItem[]; quota?: AssistantQuota } | null) => {
+        if (!active || !body) return;
+        if (Array.isArray(body.conversations)) {
+          setThreads(body.conversations.map((conversation) => ({
+            id: conversation.id,
+            title: conversation.title,
+            created_at: conversation.updated_at,
+          })));
+        }
+        if (body.quota) setQuota(body.quota);
+      })
+      .catch(() => {
+        // Threads remain empty until the next user action retries the request.
+      });
     if (!embedded) {
       void fetch("/api/assistant/prefs")
         .then((r) => (r.ok ? r.json() : null))
         .then((b) => {
-          if (b && typeof b.float_enabled === "boolean") {
+          if (active && b && typeof b.float_enabled === "boolean") {
             setPrefs({ float_enabled: b.float_enabled });
           }
         })
         .catch(() => {});
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [embedded]);
 
   const openThread = useCallback(async (id: string) => {
     setActiveId(id);

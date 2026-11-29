@@ -101,7 +101,11 @@ function toErasureRequest(row: Record<string, unknown>): ErasureRequest {
     hardDeleteDueAt: String(row.hard_delete_due_at ?? ""),
     status: (row.status ?? "requested") as ErasureStatus,
     confirmationEmail: row.confirmation_email ? String(row.confirmation_email) : null,
-    confirmationSentAt: row.confirmation_sent_at ? String(row.confirmation_sent_at) : null,
+    confirmationRecordedAt: row.confirmation_recorded_at
+      ? String(row.confirmation_recorded_at)
+      : row.confirmation_sent_at
+        ? String(row.confirmation_sent_at)
+        : null,
     completedAt: row.completed_at ? String(row.completed_at) : null,
     deletedTables: Array.isArray(row.deleted_tables)
       ? (row.deleted_tables as string[])
@@ -294,11 +298,16 @@ export function createErasureStore(
       const { data, error } = await client
         .from("erasure_requests")
         .select("*")
-        .in("status", ["requested", "soft_deleted"])
+        .in("status", ["requested", "soft_deleted", "completed"])
         .lte("hard_delete_due_at", now)
         .order("hard_delete_due_at", { ascending: true });
       if (error) throw new Error(`erasure request scan failed: ${error.message}`);
-      return (data ?? []).map((row) => toErasureRequest(row as Record<string, unknown>));
+      return (data ?? [])
+        .filter((row) =>
+          row.status !== "completed" ||
+          (row.confirmation_email && !row.confirmation_recorded_at && !row.confirmation_sent_at),
+        )
+        .map((row) => toErasureRequest(row as Record<string, unknown>));
     },
 
     async markSoftDeleted(requestId: string, at: string): Promise<void> {
@@ -326,10 +335,10 @@ export function createErasureStore(
       if (queueError) throw new Error(`erasure queue update failed: ${queueError.message}`);
     },
 
-    async markConfirmed(requestId: string, at: string): Promise<void> {
+    async markConfirmationRecorded(requestId: string, at: string): Promise<void> {
       const { error } = await client
         .from("erasure_requests")
-        .update({ status: "confirmed", confirmation_sent_at: at })
+        .update({ status: "confirmed", confirmation_recorded_at: at })
         .eq("id", requestId);
       if (error) throw new Error(`erasure confirmation failed: ${error.message}`);
     },
@@ -387,12 +396,23 @@ export function createRetentionStore(client: SupabaseClient): RetentionStore {
 export function createErasureConfirmationSender(client: SupabaseClient): ErasureConfirmationSender {
   return {
     async send(message: ErasureConfirmationEmail): Promise<void> {
+      const { data: existing, error: lookupError } = await client
+        .from("audit_trail")
+        .select("id")
+        .eq("workspace_id", message.workspaceId)
+        .eq("action_type", AUDIT_ACTION_TYPES.DATA_ERASURE_COMPLETED)
+        .eq("entity_type", "erasure_confirmation")
+        .eq("entity_id", message.requestId)
+        .maybeSingle();
+      if (lookupError) throw new Error(`erasure confirmation lookup failed: ${lookupError.message}`);
+      if (existing) return;
+
       const { error } = await client.from("audit_trail").insert({
         workspace_id: message.workspaceId,
         actor_id: "system:erasure-completion",
         action_type: AUDIT_ACTION_TYPES.DATA_ERASURE_COMPLETED,
         entity_type: "erasure_confirmation",
-        entity_id: message.to,
+        entity_id: message.requestId,
         payload: {
           to: message.to,
           subject: message.subject,

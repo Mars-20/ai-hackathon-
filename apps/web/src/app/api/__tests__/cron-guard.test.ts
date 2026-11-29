@@ -48,6 +48,7 @@ vi.mock("@/lib/continuity/continuity-layer", () => ({
 
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import {
+  createErasureConfirmationSender,
   createErasureStore,
   createRetentionStore,
 } from "@/lib/compliance/compliance-server";
@@ -62,6 +63,7 @@ const CRON_SECRET = "test-cron-secret";
 const mockedService = vi.mocked(createServiceRoleClient);
 const mockedRetentionStore = vi.mocked(createRetentionStore);
 const mockedErasureStore = vi.mocked(createErasureStore);
+const mockedErasureSender = vi.mocked(createErasureConfirmationSender);
 const mockedHardDelete = vi.mocked(hardDeleteExpiredEmbeddings);
 
 function cronRequest(path: string, secret: string | null = CRON_SECRET): NextRequest {
@@ -143,6 +145,87 @@ describe("the compliance cron jobs do not leak the reason of a failure", () => {
     );
     expect(res.status).toBe(500);
     await expect(res.json()).resolves.toEqual({ error: "Internal error" });
+    logged.mockRestore();
+  });
+
+  it("re-stages due requests before hard deletion so a partial earlier stage cannot strand rows", async () => {
+    const store = {
+      findDue: vi.fn(async () => [{
+        id: "request-1",
+        workspaceId: "workspace-1",
+        requestedBy: "user-1",
+        requestedAt: "2026-10-01T00:00:00.000Z",
+        softDeletedAt: "2026-10-01T00:00:00.000Z",
+        hardDeleteDueAt: "2026-10-31T00:00:00.000Z",
+        status: "soft_deleted" as const,
+        confirmationEmail: null,
+        confirmationRecordedAt: null,
+        completedAt: null,
+        deletedTables: ["startups"],
+      }]),
+      softDeleteWorkspace: vi.fn(async () => ["evidence"]),
+      hardDeleteWorkspace: vi.fn(async () => ["startups", "evidence"]),
+      markCompleted: vi.fn(async () => {}),
+      markConfirmationRecorded: vi.fn(async () => {}),
+    };
+    mockedErasureStore.mockReturnValue(store as never);
+
+    const res = await erasureCompletionGET(cronRequest("/api/cron/erasure-completion"));
+
+    expect(res.status).toBe(200);
+    expect(store.softDeleteWorkspace).toHaveBeenCalledWith(
+      "workspace-1",
+      "2026-10-01T00:00:00.000Z",
+    );
+    expect(store.hardDeleteWorkspace).toHaveBeenCalledWith("workspace-1");
+    expect(store.markCompleted).toHaveBeenCalledWith(
+      "request-1",
+      expect.any(String),
+      ["startups", "evidence"],
+    );
+  });
+
+  it("continues after one request fails and reports the batch for scheduler retry", async () => {
+    const dueRequest = (id: string) => ({
+      id,
+      workspaceId: `workspace-${id}`,
+      requestedBy: "user-1",
+      requestedAt: "2026-10-01T00:00:00.000Z",
+      softDeletedAt: "2026-10-01T00:00:00.000Z",
+      hardDeleteDueAt: "2026-10-31T00:00:00.000Z",
+      status: "soft_deleted" as const,
+      confirmationEmail: null,
+      confirmationRecordedAt: null,
+      completedAt: null,
+      deletedTables: [],
+    });
+    const store = {
+      findDue: vi.fn(async () => [dueRequest("first"), dueRequest("second")]),
+      softDeleteWorkspace: vi.fn(async (workspaceId: string) => {
+        if (workspaceId === "workspace-first") throw new Error("database detail");
+        return [];
+      }),
+      hardDeleteWorkspace: vi.fn(async () => []),
+      markCompleted: vi.fn(async () => {}),
+      markConfirmationRecorded: vi.fn(async () => {}),
+    };
+    mockedErasureStore.mockReturnValue(store as never);
+    const sendConfirmation = vi.fn(async () => {});
+    mockedErasureSender.mockReturnValue({ send: sendConfirmation } as never);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const res = await erasureCompletionGET(cronRequest("/api/cron/erasure-completion"));
+
+    expect(res.status).toBe(500);
+    await expect(res.json()).resolves.toMatchObject({ completed: 1, failed: 1 });
+    expect(store.softDeleteWorkspace).toHaveBeenCalledTimes(2);
+    expect(store.markCompleted).toHaveBeenCalledTimes(1);
+    expect(store.markCompleted).toHaveBeenCalledWith("second", expect.any(String), []);
+    expect(sendConfirmation).not.toHaveBeenCalled();
+    expect(logged).toHaveBeenCalledWith("[cron/erasure-completion] request failed", {
+      requestId: "first",
+      errorName: "Error",
+    });
     logged.mockRestore();
   });
 });

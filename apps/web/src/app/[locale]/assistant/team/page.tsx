@@ -20,6 +20,7 @@ import {
   Layers,
 } from "lucide-react";
 import { withLocale, type AppLocale } from "@/lib/i18n-path";
+import WorkspaceErasurePanel from "@/components/compliance/WorkspaceErasurePanel";
 
 interface AuditLogRow {
   id: string;
@@ -86,6 +87,8 @@ export default function TeamAssistantDashboard() {
   const [auditLogs, setAuditLogs] = useState<AuditLogRow[]>([]);
   const [tasks, setTasks] = useState<AssistantTask[]>([]);
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
+  const [workspaceId, setWorkspaceId] = useState<string | null>(null);
+  const [workspaceRole, setWorkspaceRole] = useState<string | null>(null);
 
   // Filtering
   const [activeTab, setActiveTab] = useState<"tasks" | "audit" | "team">("tasks");
@@ -93,11 +96,12 @@ export default function TeamAssistantDashboard() {
   const [searchQuery, setSearchQuery] = useState("");
 
   const fetchData = async () => {
-    setLoading(true);
     try {
       const res = await fetch("/api/assistant/team");
       if (res.ok) {
         const data = await res.json();
+        setWorkspaceId(typeof data.workspace_id === "string" ? data.workspace_id : null);
+        setWorkspaceRole(typeof data.workspace_role === "string" ? data.workspace_role : null);
         if (data.metrics) setMetrics(data.metrics);
         setAuditLogs(data.audit_logs || []);
         setTasks(data.tasks || []);
@@ -111,7 +115,32 @@ export default function TeamAssistantDashboard() {
   };
 
   useEffect(() => {
-    void fetchData();
+    let active = true;
+    const controller = new AbortController();
+    void fetch("/api/assistant/team", { signal: controller.signal })
+      .then(async (res) => {
+        if (!active || !res.ok) return null;
+        return res.json();
+      })
+      .then((data) => {
+        if (!active || !data) return;
+        setWorkspaceId(typeof data.workspace_id === "string" ? data.workspace_id : null);
+        setWorkspaceRole(typeof data.workspace_role === "string" ? data.workspace_role : null);
+        if (data.metrics) setMetrics(data.metrics);
+        setAuditLogs(data.audit_logs || []);
+        setTasks(data.tasks || []);
+        setTeamMembers(data.team_members || []);
+      })
+      .catch(() => {
+        // Best-effort load; an unmounted page has no state to update.
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, []);
 
   const filteredLogs = auditLogs.filter((log) => {
@@ -239,6 +268,12 @@ export default function TeamAssistantDashboard() {
             </div>
           </div>
         </div>
+
+        <WorkspaceErasurePanel
+          workspaceId={workspaceId}
+          workspaceRole={workspaceRole}
+          locale={locale}
+        />
 
         {/* KPI Metrics Grid */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

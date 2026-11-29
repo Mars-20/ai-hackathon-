@@ -82,7 +82,6 @@ export default function DashboardPage() {
 
 
   const loadDashboard = useCallback(async () => {
-    setIsLoading(true);
     const { data: { user: authUser } } = await supabase.auth.getUser();
     if (!authUser) { router.replace(withLocale("/login", locale)); return; }
 
@@ -158,7 +157,8 @@ export default function DashboardPage() {
 
   // ── Load user + workspace data ─────────────────────────────────────────────
   useEffect(() => {
-    loadDashboard();
+    const timer = window.setTimeout(() => void loadDashboard(), 0);
+    return () => window.clearTimeout(timer);
   }, [loadDashboard]);
 
   // ── Task 5: persist account locale ─────────────────────────────────────────

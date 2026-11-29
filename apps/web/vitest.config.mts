@@ -1,5 +1,8 @@
 import { defineConfig } from "vitest/config";
+import { fileURLToPath } from "node:url";
 import path from "path";
+
+const appDir = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   test: {
@@ -18,13 +21,13 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      "@": path.resolve(__dirname, "src"),
+      "@": path.resolve(appDir, "src"),
       // Ruling R11 (tools-gateway Task 3): mirror of the tsconfig `paths`
       // entry above — vitest must resolve the same single zod copy
       // (apps/web/node_modules/zod) for packages/tools imports.
-      zod: path.resolve(__dirname, "node_modules/zod"),
+      zod: path.resolve(appDir, "node_modules/zod"),
       // Checkpoint service (packages/context) alias for tests
-      "@packages/context": path.resolve(__dirname, "../../packages/context"),
+      "@packages/context": path.resolve(appDir, "../../packages/context"),
     },
   },
 });

@@ -748,6 +748,25 @@
       "colLastActive": "Last Active"
     }
   },
+  "workspaceErasure": {
+    "title": "Delete workspace data",
+    "description": "Request permanent deletion of this workspace’s tenant data. Only the workspace owner can submit this request.",
+    "retentionNotice": "Deletion is staged for 30 days. After that deadline, the scheduled job permanently removes the eligible workspace records.",
+    "requestButton": "Request data deletion",
+    "requestPending": "Deletion requested",
+    "loading": "Loading status…",
+    "loadFailed": "Could not load deletion status.",
+    "requestFailed": "The deletion request could not be submitted.",
+    "pendingUntil": "Deletion is scheduled after {date}.",
+    "completedAt": "Workspace data deletion completed on {date}.",
+    "confirmTitle": "Confirm workspace data deletion",
+    "confirmDescription": "This starts an irreversible deletion process for this workspace. The request is staged for 30 days, then the scheduled service removes the tenant records. This does not immediately delete your sign-in account.",
+    "confirmLabel": "Type {phrase} to continue.",
+    "confirmationPhrase": "DELETE",
+    "cancel": "Cancel",
+    "confirmButton": "Submit deletion request",
+    "submitting": "Submitting…"
+  },
   "plans": {
     "page": {
       "metadataTitle": "Plans — Validation Copilot",

@@ -15,8 +15,8 @@
 //   because Next.js injects them even when this page is active.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { useEffect, useState } from "react";
 import { clsx } from "clsx";
+import { useDocumentLocale } from "@/lib/use-document-locale";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -77,17 +77,8 @@ function CriticalIcon({ className }: { className?: string }) {
  * RootLayout — it persists in the DOM even when this error page activates.
  */
 export default function GlobalError({ error, reset }: GlobalErrorProps) {
-  const [isRtl, setIsRtl] = useState(false);
-  const [lang, setLang] = useState<"en" | "ar">("en");
+  const { isRtl, lang } = useDocumentLocale();
   const isDev = process.env.NODE_ENV === "development";
-
-  // Detect locale/direction from the existing <html> element (set by RootLayout).
-  useEffect(() => {
-    const htmlEl = document.documentElement;
-    const detectedLang = htmlEl.lang === "ar" ? "ar" : "en";
-    setLang(detectedLang);
-    setIsRtl(htmlEl.dir === "rtl" || detectedLang === "ar");
-  }, []);
 
   const t = COPY[lang];
 

@@ -64,13 +64,14 @@ export default function ConversationalSurveyPage() {
   const [isCompleted, setIsCompleted] = useState(false);
 
   // Time tracker
-  const startTimeRef = useRef<number>(Date.now());
+  const startTimeRef = useRef<number>(0);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     async function loadSurvey() {
       try {
+        startTimeRef.current = Date.now();
         setLoading(true);
         const res = await fetch(`/api/surveys/${token}`);
         if (!res.ok) {

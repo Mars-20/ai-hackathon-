@@ -59,7 +59,7 @@ export function resolveSkillPacksDir(
   fsAdapter: PackFsAdapter,
   startDir: string = process.cwd()
 ): string {
-  let dir = path.resolve(startDir);
+  let dir = path.resolve(/*turbopackIgnore: true*/ startDir);
 
   for (let depth = 0; depth <= MAX_ROOT_SEARCH_DEPTH; depth++) {
     const candidate = path.join(dir, "packages", "skill-packs");
@@ -72,7 +72,7 @@ export function resolveSkillPacksDir(
 
   // Not found yet — fall back to the cwd-relative path so the error message
   // and any later creation point stay predictable.
-  return path.join(path.resolve(startDir), "packages", "skill-packs");
+  return path.join(path.resolve(/*turbopackIgnore: true*/ startDir), "packages", "skill-packs");
 }
 
 /**

@@ -13,10 +13,7 @@ export function useAssistantFloatPref(loggedIn: boolean) {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    if (!loggedIn) {
-      setReady(true);
-      return;
-    }
+    if (!loggedIn) return;
     let stored = false;
     try {
       stored = localStorage.getItem(LS_KEY) === "1";
@@ -44,5 +41,5 @@ export function useAssistantFloatPref(loggedIn: boolean) {
     }
   }, []);
 
-  return { open, setOpen: setOpenPersist, enabled, ready };
+  return { open, setOpen: setOpenPersist, enabled, ready: !loggedIn || ready };
 }

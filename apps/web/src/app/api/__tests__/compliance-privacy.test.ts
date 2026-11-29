@@ -15,6 +15,8 @@ import { CRON_SCHEDULES } from "@/lib/cron-schedules";
 const REPO_ROOT = path.resolve(process.cwd(), "..", "..");
 const MIGRATIONS_DIR = path.join(REPO_ROOT, "supabase", "migrations");
 const COMPLIANCE_MIGRATION = "20261021000001_compliance_privacy.sql";
+const ERASURE_RELIABILITY_MIGRATION = "20261129000000_erasure_active_request_uniqueness.sql";
+const ERASURE_VISIBILITY_MIGRATION = "20261129010000_erasure_hide_staged_rows.sql";
 
 function readMigration(file: string): string {
   return fs.readFileSync(path.join(MIGRATIONS_DIR, file), "utf8");
@@ -173,6 +175,21 @@ describe("Req 11.2 / 11.3: tenant data registry", () => {
       expect(statement).not.toBeNull();
     }
   });
+
+  test("the erasure migration hides staged rows with restrictive RLS policies", () => {
+    const sql = readMigration(ERASURE_VISIBILITY_MIGRATION);
+
+    expect(sql).toMatch(/as\s+restrictive\s+for\s+all\s+to\s+anon,\s*authenticated/i);
+    expect(sql).toMatch(/using\s*\(\s*deleted_at\s+is\s+null\s*\)/i);
+    expect(sql).toMatch(/with\s+check\s*\(\s*deleted_at\s+is\s+null\s*\)/i);
+    expect(sql).toMatch(/where\s+erasure_managed\s*=\s*true/i);
+    for (const table of TENANT_DATA_TABLES) {
+      if (!table.erasureManaged) continue;
+      expect(table.softDeleteColumn).toBe("deleted_at");
+      expect(sql).toContain("where erasure_managed = true");
+    }
+    expect(sql).toMatch(/create\s+policy\s+erasure_hide_staged_rows[\s\S]*?\bto\s+anon,\s*authenticated/i);
+  });
 });
 
 describe("Req 11.3: right to erasure storage", () => {
@@ -193,6 +210,15 @@ describe("Req 11.3: right to erasure storage", () => {
     expect(sql).toMatch(/alter\s+table\s+public\.erasure_queue\s+enable\s+row\s+level\s+security/i);
     expect(sql).toMatch(/create\s+policy\s+"?erasure_requests_insert"?/i);
     expect(sql).toMatch(/create\s+policy\s+"?erasure_queue_select"?/i);
+  });
+
+  test("only one active request can exist and confirmation timestamps match audit delivery", () => {
+    const sql = readMigration(ERASURE_RELIABILITY_MIGRATION);
+
+    expect(sql).toMatch(/create unique index if not exists idx_erasure_one_active_per_workspace/i);
+    expect(sql).toMatch(/where status in \('requested', 'soft_deleted'\)/i);
+    expect(sql).toMatch(/add column if not exists confirmation_recorded_at/i);
+    expect(sql).toMatch(/confirmation_sent_at/i);
   });
 });
 
@@ -253,7 +279,7 @@ describe("the compliance routes", () => {
     expect(source).toMatch(/status: 401/);
     expect(source).toMatch(/buildErasureConfirmation/);
     expect(source).toMatch(/sender\.send\(confirmation\)/);
-    expect(source).toMatch(/markConfirmed/);
+    expect(source).toMatch(/markConfirmationRecorded/);
 
     const adapter = readRepoFile(
       "apps",

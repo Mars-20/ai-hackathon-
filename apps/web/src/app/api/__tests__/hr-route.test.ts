@@ -24,8 +24,8 @@ vi.mock("@/lib/company-context-helper", () => {
 });
 
 describe("HR Agent API Route (/api/agent/hr)", () => {
-  const workspaceId = "11111111-1111-1111-1111-111111111111";
-  const startupId = "22222222-2222-2222-2222-222222222222";
+  const workspaceId = "11111111-1111-4111-8111-111111111111";
+  const startupId = "22222222-2222-4222-8222-222222222222";
 
   it("validates interview questions rejecting leading and hypothetical-only questions", () => {
     // English leading

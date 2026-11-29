@@ -3,7 +3,7 @@
  *
  * POST requests the erasure of every tenant row. The data is soft deleted
  * immediately and the hard delete is queued with a 30 day deadline. A written
- * confirmation is sent once the deletion completes.
+ * confirmation record is written to the audit trail once deletion completes.
  *
  * GET returns the state of the erasure requests of the workspace.
  */
@@ -69,19 +69,56 @@ export async function POST(
     const client = createServiceRoleClient();
     const store = createErasureStore(client, erasureManagedTables());
 
-    await store.insert({
-      id: requestId,
-      workspaceId,
-      requestedBy: user.id,
-      requestedAt: deadlines.requestedAt,
-      softDeletedAt: null,
-      hardDeleteDueAt: deadlines.hardDeleteDueAt,
-      status: "requested",
-      confirmationEmail: user.email ?? null,
-      confirmationSentAt: null,
-      completedAt: null,
-      deletedTables: [],
-    });
+    const findOpenRequest = async () => {
+      const { data, error } = await client
+        .from("erasure_requests")
+        .select("id, requested_at, soft_deleted_at, hard_delete_due_at, status, deleted_tables")
+        .eq("workspace_id", workspaceId)
+        .in("status", ["requested", "soft_deleted"])
+        .order("requested_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    };
+    const respondWithOpenRequest = (activeRequest: Record<string, unknown>) =>
+      NextResponse.json(
+        {
+          ok: true,
+          duplicate: true,
+          request_id: activeRequest.id,
+          status: activeRequest.status,
+          requested_at: activeRequest.requested_at,
+          soft_deleted_at: activeRequest.soft_deleted_at,
+          hard_delete_due_at: activeRequest.hard_delete_due_at,
+          deleted_tables: activeRequest.deleted_tables,
+        },
+        { status: 202 },
+      );
+    const activeRequest = await findOpenRequest();
+    if (activeRequest) return respondWithOpenRequest(activeRequest as Record<string, unknown>);
+
+    try {
+      await store.insert({
+        id: requestId,
+        workspaceId,
+        requestedBy: user.id,
+        requestedAt: deadlines.requestedAt,
+        softDeletedAt: null,
+        hardDeleteDueAt: deadlines.hardDeleteDueAt,
+        status: "requested",
+        confirmationEmail: user.email ?? null,
+        confirmationRecordedAt: null,
+        completedAt: null,
+        deletedTables: [],
+      });
+    } catch (insertError) {
+      // The partial unique index closes the concurrent request race. If the
+      // other request committed first, return its status as an idempotent 202.
+      const racedRequest = await findOpenRequest();
+      if (racedRequest) return respondWithOpenRequest(racedRequest as Record<string, unknown>);
+      throw insertError;
+    }
 
     const deletedTables = await store.softDeleteWorkspace(workspaceId, deadlines.softDeletedAt);
     await store.markSoftDeleted(requestId, deadlines.softDeletedAt);
@@ -142,7 +179,7 @@ export async function GET(
   }
 
   const role = await callerRole(supabase, workspaceId, user.id);
-  if (!role) {
+  if (role !== "owner") {
     return NextResponse.json({ error: "Insufficient permissions" }, { status: 403 });
   }
 
@@ -151,7 +188,7 @@ export async function GET(
     const { data, error } = await client
       .from("erasure_requests")
       .select(
-        "id, requested_at, soft_deleted_at, hard_delete_due_at, status, confirmation_email, confirmation_sent_at, completed_at",
+        "id, requested_at, soft_deleted_at, hard_delete_due_at, status, confirmation_recorded_at, completed_at, deleted_tables",
       )
       .eq("workspace_id", workspaceId)
       .order("requested_at", { ascending: false });

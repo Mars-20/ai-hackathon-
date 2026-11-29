@@ -70,12 +70,16 @@ export default async function MemoriesPage({
   if (!data.user) redirect(withLocale("/login", appLocale));
   const userId = data.user.id;
 
+  let initialItems: MemoryItem[] = [];
+  let initialEnabled = false;
+  let isPaywall = false;
+
   try {
     const [listed, profile] = await Promise.all([
       listMemories(userId, "all", 100),
       getCompanionProfile(userId),
     ]);
-    const items: MemoryItem[] = listed.rows.map((r) => ({
+    initialItems = listed.rows.map((r) => ({
       id: r.id,
       kind: r.kind,
       value: r.value,
@@ -84,27 +88,30 @@ export default async function MemoriesPage({
       source_ref: r.source_ref ?? null,
       created_at: r.created_at,
     }));
-    return (
-      <Shell locale={appLocale} {...shellCopy}>
-        <MemoriesClient initialItems={items} initialEnabled={profile.memory_enabled} />
-      </Shell>
-    );
+    initialEnabled = profile.memory_enabled;
   } catch (e) {
     if (e instanceof CompanionError && PAYWALL_CODES.has(e.code)) {
-      return (
-        <Shell locale={appLocale} {...shellCopy}>
-          <div className="glass rounded-xl p-8 text-center border border-white/5">
-            <p className="text-slate-300 text-sm mb-4">{tMem("paywallTitle")}</p>
-            <Link
-              href={withLocale("/plans", appLocale)}
-              className="inline-flex items-center px-4 py-2 rounded-lg text-sm font-semibold bg-brand-500 text-white hover:bg-brand-400"
-            >
-              {tMem("paywallCta")}
-            </Link>
-          </div>
-        </Shell>
-      );
+      isPaywall = true;
+    } else {
+      throw e;
     }
-    throw e;
   }
+
+  return (
+    <Shell locale={appLocale} {...shellCopy}>
+      {isPaywall ? (
+        <div className="glass rounded-xl p-8 text-center border border-white/5">
+          <p className="text-slate-300 text-sm mb-4">{tMem("paywallTitle")}</p>
+          <Link
+            href={withLocale("/plans", appLocale)}
+            className="inline-flex items-center px-4 py-2 rounded-lg text-sm font-semibold bg-brand-500 text-white hover:bg-brand-400"
+          >
+            {tMem("paywallCta")}
+          </Link>
+        </div>
+      ) : (
+        <MemoriesClient initialItems={initialItems} initialEnabled={initialEnabled} />
+      )}
+    </Shell>
+  );
 }

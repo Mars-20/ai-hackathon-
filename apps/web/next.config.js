@@ -4,6 +4,7 @@
 // Without this, /ar renders English/LTR.
 const createNextIntlPlugin = require("next-intl/plugin");
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
+const path = require("node:path");
 
 // ── Security Headers ───────────────────────────────────────────────────────
 // Applied to every response (pages + API routes + static assets).
@@ -74,6 +75,12 @@ const SECURITY_HEADERS = [
 ];
 
 const nextConfig = {
+  // Keep the monorepo root available to Vercel's file tracer for runtime
+  // Skill Pack reads while tracing only the explicit pack asset directory.
+  outputFileTracingRoot: path.join(__dirname, "../../"),
+  outputFileTracingIncludes: {
+    "/api/*": ["../../packages/skill-packs/**/*"],
+  },
   // Top-level (not experimental). Streaming metadata is disabled ENTIRELY:
   // Next.js streams <title>/<meta> tags into <body> for any user agent
   // outside its built-in bot list — a list that misses plain Googlebot and
@@ -97,9 +104,6 @@ const nextConfig = {
   },
   typescript: {
     ignoreBuildErrors: false,
-  },
-  eslint: {
-    ignoreDuringBuilds: false,
   },
   // Attach SECURITY_HEADERS to every route — pages, API, and static files.
   async headers() {

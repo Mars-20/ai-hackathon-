@@ -95,6 +95,7 @@ export function buildErasurePlan(
 }
 
 export interface ErasureConfirmationInput {
+  requestId: string;
   email: string;
   workspaceId: string;
   deletedTables: string[];
@@ -102,6 +103,7 @@ export interface ErasureConfirmationInput {
 }
 
 export interface ErasureConfirmationEmail {
+  requestId: string;
   to: string;
   subject: string;
   body: string;
@@ -109,8 +111,8 @@ export interface ErasureConfirmationEmail {
 }
 
 /**
- * Written confirmation sent once the deletion completes (Req 11.3). The text
- * is deliberately explicit about what was removed.
+ * Confirmation text recorded once the deletion completes (Req 11.3). The text
+ * describes the actual deletion scope and does not claim backup removal.
  */
 export function buildErasureConfirmation(
   input: ErasureConfirmationInput,
@@ -120,6 +122,7 @@ export function buildErasureConfirmation(
       ? input.deletedTables.map((table) => `  - ${table}`).join("\n")
       : "  - (no tenant tables were outstanding)";
   return {
+    requestId: input.requestId,
     to: input.email,
     subject: "Your data erasure request is complete",
     workspaceId: input.workspaceId,
@@ -128,8 +131,10 @@ export function buildErasureConfirmation(
       "",
       "Your Right to Erasure request for workspace " + input.workspaceId + " is complete.",
       "",
-      "All data held for this workspace has been permanently deleted from the platform",
-      "database and from scheduled backups, as of " + input.completedAt + ".",
+      "The tenant records listed below were removed from the active platform database as of " +
+        input.completedAt + ".",
+      "Provider-managed backups follow their own retention schedules and are not",
+      "deleted by this application job.",
       "",
       "The following data stores were processed:",
       tableList,
@@ -157,7 +162,7 @@ export interface ErasureRequest {
   hardDeleteDueAt: string;
   status: ErasureStatus;
   confirmationEmail: string | null;
-  confirmationSentAt: string | null;
+  confirmationRecordedAt: string | null;
   completedAt: string | null;
   deletedTables: string[];
 }
@@ -178,7 +183,7 @@ export interface ErasureStore {
   findDue(now: string): Promise<ErasureRequest[]>;
   markSoftDeleted(requestId: string, at: string): Promise<void>;
   markCompleted(requestId: string, at: string, deletedTables: string[]): Promise<void>;
-  markConfirmed(requestId: string, at: string): Promise<void>;
+  markConfirmationRecorded(requestId: string, at: string): Promise<void>;
 }
 
 /** Port for delivering the written erasure confirmation. */

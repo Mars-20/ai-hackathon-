@@ -21,6 +21,7 @@ export async function GET() {
 
     // Check workspace admin/owner role to mirror RLS audit_log_workspace_read policy
     let isWorkspaceAdmin = false;
+    let workspaceRole: string | null = null;
     if (workspaceId) {
       const { data: member } = await admin
         .from("workspace_members")
@@ -28,6 +29,7 @@ export async function GET() {
         .eq("workspace_id", workspaceId)
         .eq("user_id", user.id)
         .maybeSingle();
+      workspaceRole = typeof member?.role === "string" ? member.role : null;
       if (member && (member.role === "admin" || member.role === "owner")) {
         isWorkspaceAdmin = true;
       }
@@ -115,6 +117,7 @@ export async function GET() {
 
     return NextResponse.json({
       workspace_id: workspaceId,
+      workspace_role: workspaceRole,
       metrics: {
         total_operations: totalOps,
         reliability_rate: reliabilityRate,

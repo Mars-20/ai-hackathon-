@@ -41,34 +41,63 @@ export async function GET(request: Request) {
 
     let completed = 0;
     let overdue = 0;
+    let failed = 0;
     for (const erasure of due) {
-      if (!withinErasureWindow(erasure.hardDeleteDueAt, now)) {
-        // The contractual ceiling has been passed: the deletion is still due,
-        // but the breach is reported instead of being hidden.
-        overdue += 1;
-      }
-      const deletedTables = await store.hardDeleteWorkspace(erasure.workspaceId);
-      await store.markCompleted(erasure.id, now.toISOString(), deletedTables);
+      try {
+        if (!withinErasureWindow(erasure.hardDeleteDueAt, now)) {
+          // The contractual ceiling has been passed: the deletion is still due,
+          // but the breach is reported instead of being hidden.
+          overdue += 1;
+        }
+        // Retrying the staging pass repairs requests that were partially staged
+        // before a database/network failure, and catches rows written before the
+        // workspace lost access. The pass is idempotent: it only stamps nulls.
+        const newlyStaged = erasure.status === "completed"
+          ? []
+          : await store.softDeleteWorkspace(
+              erasure.workspaceId,
+              erasure.softDeletedAt ?? now.toISOString(),
+            );
+        const hardDeleted = erasure.status === "completed"
+          ? []
+          : await store.hardDeleteWorkspace(erasure.workspaceId);
+        const deletedTables = [...new Set([...erasure.deletedTables, ...newlyStaged, ...hardDeleted])];
 
-      if (erasure.confirmationEmail) {
-        const confirmation = buildErasureConfirmation({
-          email: erasure.confirmationEmail,
-          workspaceId: erasure.workspaceId,
-          deletedTables,
-          completedAt: now.toISOString(),
+        if (erasure.status !== "completed") {
+          await store.markCompleted(erasure.id, now.toISOString(), deletedTables);
+        }
+
+        if (erasure.confirmationEmail) {
+          const confirmation = buildErasureConfirmation({
+            requestId: erasure.id,
+            email: erasure.confirmationEmail,
+            workspaceId: erasure.workspaceId,
+            deletedTables,
+            completedAt: now.toISOString(),
+          });
+          await sender.send(confirmation);
+          await store.markConfirmationRecorded(erasure.id, now.toISOString());
+        }
+        completed += 1;
+      } catch (err) {
+        // Isolate failures so one malformed workspace cannot starve other due
+        // deletions; the cron returns 500 so the scheduler records a retry.
+        failed += 1;
+        console.error("[cron/erasure-completion] request failed", {
+          requestId: erasure.id,
+          errorName: err instanceof Error ? err.name : "UnknownError",
         });
-        await sender.send(confirmation);
-        await store.markConfirmed(erasure.id, now.toISOString());
       }
-      completed += 1;
     }
 
-    return NextResponse.json({
+    const response = {
       ok: true,
       completed,
+      failed,
       overdue,
       ranAt: now.toISOString(),
-    });
+    };
+    return NextResponse.json(response, { status: failed > 0 ? 500 : 200 });
   } catch (err) {
     console.error("[cron/erasure-completion] the erasure sweep failed", err);
     return NextResponse.json({ error: "Internal error" }, { status: 500 });

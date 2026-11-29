@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// Middleware — Auth Session Refresh + Route Protection + Locale Routing
+// Proxy — Auth Session Refresh + Route Protection + Locale Routing
 // Runs on every request to keep Supabase session cookies fresh
 // Protected routes: /validate, /dashboard, /history, /assistant, /workspace/*, /admin/*
 // Locale routing: every page path carries an /ar|/en prefix (detect + redirect)
@@ -23,7 +23,7 @@ function detectLocale(req: NextRequest): Locale {
   return /^ar\b/i.test(al.split(",")[0]?.trim() ?? "") ? "ar" : "en";
 }
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   // Mirror next-intl's own middleware: expose the path locale to Server
   // Components via header. The root layout resolves getLocale() before
   // [locale]/layout calls setRequestLocale — without this header the
