@@ -457,10 +457,15 @@
     },
     "form": {
       "evidenceHint": "Paste CSV, interview notes, or survey results",
+      "evidenceCounter": "{count}/{max} characters",
+      "evidenceTooLong": "Shorten the evidence text to continue.",
       "evidenceLabel": "Primary Evidence (optional)",
       "evidencePlaceholder": "Paste interview notes, survey responses, or CSV data here. The agent will analyze the real evidence and factor it into the decision memo.",
+      "ideaCounter": "{count}/{max} characters",
       "ideaLabel": "Startup Idea",
-      "ideaPlaceholder": "Describe your startup idea in detail. What problem does it solve? Who is the target customer? What's your business model?"
+      "ideaPlaceholder": "Describe your startup idea in detail. What problem does it solve? Who is the target customer? What's your business model?",
+      "ideaTooLong": "Keep the idea under 2,000 characters; put supporting notes in Primary Evidence.",
+      "inputTooLong": "The idea or evidence text is over its character limit. Shorten it and try again."
     },
     "header": {
       "callsUsed": "{used}/{max} calls",

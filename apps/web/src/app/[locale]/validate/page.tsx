@@ -80,6 +80,9 @@ import {
   DecisionMemoPanel,
 } from "./components";
 
+const MAX_IDEA_CHARS = 2000;
+const MAX_EVIDENCE_CHARS = 8000;
+
 // ── Main Dashboard ────────────────────────────────────────────────────────────
 
 function ValidateDashboard() {
@@ -152,6 +155,10 @@ function ValidateDashboard() {
     verifier_approved?: boolean;
     unsupported_claims?: number;
   }>({});
+
+  const ideaTooLong = idea.length > MAX_IDEA_CHARS;
+  const evidenceTooLong = uploadedData.length > MAX_EVIDENCE_CHARS;
+  const inputTooLong = ideaTooLong || evidenceTooLong;
 
   const abortRef = useRef<AbortController | null>(null);
 
@@ -242,6 +249,11 @@ function ValidateDashboard() {
 
   const runAgent = useCallback(async (clarification?: { questions: string[]; answers: string[] }) => {
     if (!idea.trim() || isLoading) return;
+    if (idea.length > MAX_IDEA_CHARS || uploadedData.length > MAX_EVIDENCE_CHARS) {
+      setError(tVal("form.inputTooLong"));
+      setPhase("error");
+      return;
+    }
     setIsLoading(true);
     setError(null);
     setPersistNotice(null);
@@ -601,6 +613,10 @@ function ValidateDashboard() {
               rows={6}
               className="w-full bg-white/5 border border-white/10 rounded-xl p-3 text-sm text-slate-200 placeholder:text-slate-500 outline-none focus:border-brand-500/50 resize-none transition-colors"
             />
+            <p className={cn("text-xs mt-1", ideaTooLong ? "text-red-400" : "text-slate-500")}>
+              {tVal("form.ideaCounter", { count: idea.length, max: MAX_IDEA_CHARS })}
+              {ideaTooLong && ` · ${tVal("form.ideaTooLong")}`}
+            </p>
           </div>
 
           <div>
@@ -618,6 +634,10 @@ function ValidateDashboard() {
             />
             <p className="text-xs text-slate-500 mt-1">
               {tVal("form.evidenceHint")}
+            </p>
+            <p className={cn("text-xs mt-1", evidenceTooLong ? "text-red-400" : "text-slate-500")}>
+              {tVal("form.evidenceCounter", { count: uploadedData.length, max: MAX_EVIDENCE_CHARS })}
+              {evidenceTooLong && ` · ${tVal("form.evidenceTooLong")}`}
             </p>
           </div>
 
@@ -639,7 +659,7 @@ function ValidateDashboard() {
 
           <button
             onClick={isLoading ? handleStop : () => runAgent()}
-            disabled={(!idea.trim() && !isLoading) || (paywallFrozen && !isLoading)}
+            disabled={(!idea.trim() && !isLoading) || (inputTooLong && !isLoading) || (paywallFrozen && !isLoading)}
             id="run-agent-btn"
             className={cn(
               "w-full py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all",
@@ -694,7 +714,7 @@ function ValidateDashboard() {
               <button
                 type="button"
                 onClick={() => runAgent({ questions: clarificationQuestions, answers: clarificationAnswers })}
-                disabled={isLoading || !clarificationAnswers.some((answer) => answer.trim().length > 0) || (paywallFrozen && !isLoading)}
+                disabled={isLoading || inputTooLong || !clarificationAnswers.some((answer) => answer.trim().length > 0) || (paywallFrozen && !isLoading)}
                 className="btn-glow text-white text-sm font-semibold px-4 py-2 rounded-lg w-full disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 {tVal("clarification.continue")}
@@ -809,9 +829,11 @@ function ValidateDashboard() {
                   <div>
                     <div className="text-sm font-semibold text-red-400 mb-1">{tVal("results.agentError")}</div>
                     <div className="text-sm text-slate-300">{error}</div>
-                    <div className="text-xs text-slate-500 mt-2">
-                      {tVal("results.apiKeyHint")}
-                    </div>
+                    {/(provider|gemini|api key)/i.test(error) && (
+                      <div className="text-xs text-slate-500 mt-2">
+                        {tVal("results.apiKeyHint")}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
