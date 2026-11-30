@@ -3,6 +3,12 @@ import { z } from "zod";
 import { apiSuccess, apiError, apiRateLimited } from "@/lib/api-response";
 import { checkRateLimit, resolveRateLimitKey, getClientIp } from "@/lib/rate-limit";
 import { getCompanyContextService } from "@/lib/company-context-helper";
+import {
+  clampText,
+  detectLanguageFromText,
+  persistContextIfScoped,
+  resolveUiContextIds,
+} from "@/lib/agent/ui-adapter";
 import { sanitizeForPrompt } from "../../../../../../../packages/tools/tool-guard";
 import {
   generateLandingPageArgs,
@@ -37,6 +43,64 @@ const landingPageRequestSchema = z.discriminatedUnion("action", [
   }),
 ]);
 
+// ── UI adapter: maps the simplified dashboard payload → full action/payload ──
+function adaptLandingUiPayload(rawBody: unknown): unknown {
+  if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+    return rawBody;
+  }
+  const raw = rawBody as Record<string, unknown>;
+  if (raw.action) return raw; // already full format
+
+  const { workspace_id, startup_id } = resolveUiContextIds(raw);
+
+  const valueProp = clampText(
+    raw.validated_value_prop,
+    "Validated value proposition",
+    10,
+    500
+  );
+  const assumption = clampText(
+    raw.riskiest_assumption || raw.riskiest_assumption_statement,
+    "Customers will adopt the product",
+    10,
+    300
+  );
+  const icp = clampText(
+    raw.icp_description || raw.target_icp_description,
+    "Early adopter professionals",
+    10,
+    500
+  );
+  const language = detectLanguageFromText(raw.language, valueProp);
+
+  // Map UI cta_goal values → schema-valid enum values
+  const ctaMap: Record<string, string> = {
+    sign_up: "email_capture",
+    book_demo: "demo_booking",
+    download: "email_capture",
+    waitlist: "waitlist_signup",
+    contact: "email_capture",
+  };
+  const rawCta = String(raw.cta_goal || "sign_up");
+  const cta_goal = ctaMap[rawCta] ?? (
+    ["email_capture", "waitlist_signup", "demo_booking", "presale"].includes(rawCta) ? rawCta : "email_capture"
+  );
+
+  return {
+    action: "generate_landing_page",
+    payload: {
+      workspace_id,
+      startup_id,
+      validated_value_prop: valueProp,
+      riskiest_assumption_statement: assumption,
+      target_icp_description: icp,
+      cta_goal,
+      language,
+      layout_direction: language === "arabic" ? "rtl" : "ltr",
+    },
+  };
+}
+
 export async function POST(req: NextRequest) {
   // 1. Rate limiting
   const ip = getClientIp(req.headers);
@@ -54,7 +118,10 @@ export async function POST(req: NextRequest) {
     return apiError("INVALID_JSON", "Invalid JSON request body", { status: 400 });
   }
 
-  const parsed = landingPageRequestSchema.safeParse(body);
+  // 2a. Adapt simple UI payload → full action/payload schema
+  const adapted = adaptLandingUiPayload(body);
+
+  const parsed = landingPageRequestSchema.safeParse(adapted);
   if (!parsed.success) {
     return apiError("VALIDATION_ERROR", "Invalid landing page agent request parameters", {
       status: 400,
@@ -165,7 +232,7 @@ export async function POST(req: NextRequest) {
       };
 
       // Patch CompanyContext
-      await contextService.merge(p.workspace_id, p.startup_id, {
+      await persistContextIfScoped(contextService, p.workspace_id, p.startup_id, {
         publishedLandingPage: {
           pageId,
           url: `https://preview.ai-os.dev/p/${pageId}`,
@@ -225,7 +292,7 @@ export async function POST(req: NextRequest) {
       const capturedAt = new Date().toISOString();
 
       // Persist to CompanyContext
-      await contextService.merge(p.workspace_id, p.startup_id, {
+      await persistContextIfScoped(contextService, p.workspace_id, p.startup_id, {
         leadPipeline: [
           {
             id: leadId,
@@ -282,7 +349,7 @@ export async function POST(req: NextRequest) {
         lastComputedAt: new Date().toISOString(),
       };
 
-      await contextService.merge(p.workspace_id, p.startup_id, {
+      await persistContextIfScoped(contextService, p.workspace_id, p.startup_id, {
         conversionMetrics: metrics,
       });
 

@@ -130,4 +130,24 @@ describe("Landing Page Agent API Route (/api/agent/landing-page)", () => {
     expect(json.data.uniqueVisitors).toBe(1000);
     expect(json.data.leadsCaptured).toBe(120);
   });
+
+  it("accepts simplified UI payload with sign_up cta_goal and short inputs", async () => {
+    const req = new NextRequest("http://localhost/api/agent/landing-page", {
+      method: "POST",
+      body: JSON.stringify({
+        validated_value_prop: "Fast tool",
+        riskiest_assumption: "",
+        icp_description: "",
+        cta_goal: "sign_up",
+        pdpl_consent: true,
+      }),
+    });
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.ok).toBe(true);
+    expect(json.data.sections).toHaveLength(6);
+    expect(json.data.sections[0].sectionType).toBe("hero");
+    expect(json.data.sections[0].ctaLabel).toBe("Get Early Access");
+  });
 });

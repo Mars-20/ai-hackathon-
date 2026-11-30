@@ -8,10 +8,14 @@ import { withLocale, type AppLocale } from "@/lib/i18n-path";
 import { cn } from "@/lib/utils";
 
 interface GeneratedSection {
-  section_type: string;
+  sectionType?: string;
+  section_type?: string;
   headline?: string;
+  bodyText?: string;
   body?: string;
+  ctaLabel?: string;
   cta_text?: string;
+  layoutNotes?: string;
 }
 
 export default function LandingDashboardPage() {
@@ -21,7 +25,12 @@ export default function LandingDashboardPage() {
   const [icpDescription, setIcpDescription] = useState("");
   const [ctaGoal, setCtaGoal] = useState("sign_up");
   const [pdplConsent, setPdplConsent] = useState(false);
-  const [result, setResult] = useState<{ sections?: GeneratedSection[]; audit?: unknown } | null>(null);
+  const [result, setResult] = useState<{
+    heroHeadline?: string;
+    heroCta?: string;
+    sections?: GeneratedSection[];
+    audit?: unknown;
+  } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openSection, setOpenSection] = useState<string | null>(null);
@@ -44,8 +53,20 @@ export default function LandingDashboardPage() {
         }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || `Error ${res.status}`);
-      setResult(json.data ?? json);
+      if (!res.ok) {
+        const errMsg =
+          typeof json.error === "object" && json.error?.message
+            ? json.error.message
+            : typeof json.error === "string"
+              ? json.error
+              : `Error ${res.status}`;
+        throw new Error(errMsg);
+      }
+      const data = json.data ?? json;
+      setResult(data);
+      if (Array.isArray(data?.sections) && data.sections.length > 0) {
+        setOpenSection("0");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -159,30 +180,38 @@ export default function LandingDashboardPage() {
                   {result.sections.length} sections generated
                 </span>
               </div>
-              {result.sections.map((section, idx) => (
-                <div key={idx} className="glass rounded-xl overflow-hidden border border-white/5">
-                  <button
-                    onClick={() => setOpenSection(openSection === `${idx}` ? null : `${idx}`)}
-                    className="w-full flex items-center justify-between px-4 py-3 text-start hover:bg-white/5 transition-colors"
-                  >
-                    <span className="text-sm font-semibold text-slate-200 capitalize">
-                      {section.section_type?.replace(/_/g, " ")}
-                    </span>
-                    <span className="text-xs text-slate-500">{openSection === `${idx}` ? "▲" : "▼"}</span>
-                  </button>
-                  {openSection === `${idx}` && (
-                    <div className="px-4 pb-4 space-y-2">
-                      {section.headline && <p className="text-sm font-bold text-slate-100">{section.headline}</p>}
-                      {section.body && <p className="text-sm text-slate-300">{section.body}</p>}
-                      {section.cta_text && (
-                        <span className="inline-block text-xs font-semibold px-3 py-1 rounded-lg bg-brand-500/20 text-brand-400 border border-brand-500/30">
-                          CTA: {section.cta_text}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-              ))}
+              {result.sections.map((section, idx) => {
+                const sectionTitle = (section.sectionType ?? section.section_type ?? `section_${idx + 1}`).replace(/_/g, " ");
+                const sectionBody = section.bodyText ?? section.body;
+                const sectionCta = section.ctaLabel ?? section.cta_text;
+                return (
+                  <div key={idx} className="glass rounded-xl overflow-hidden border border-white/5">
+                    <button
+                      onClick={() => setOpenSection(openSection === `${idx}` ? null : `${idx}`)}
+                      className="w-full flex items-center justify-between px-4 py-3 text-start hover:bg-white/5 transition-colors"
+                    >
+                      <span className="text-sm font-semibold text-slate-200 capitalize">
+                        {sectionTitle}
+                      </span>
+                      <span className="text-xs text-slate-500">{openSection === `${idx}` ? "▲" : "▼"}</span>
+                    </button>
+                    {openSection === `${idx}` && (
+                      <div className="px-4 pb-4 space-y-2">
+                        {section.headline && <p className="text-sm font-bold text-slate-100">{section.headline}</p>}
+                        {sectionBody && <p className="text-sm text-slate-300">{sectionBody}</p>}
+                        {sectionCta && (
+                          <span className="inline-block text-xs font-semibold px-3 py-1 rounded-lg bg-brand-500/20 text-brand-400 border border-brand-500/30">
+                            CTA: {sectionCta}
+                          </span>
+                        )}
+                        {section.layoutNotes && (
+                          <p className="text-xs text-slate-500">{section.layoutNotes}</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
 

@@ -22,6 +22,7 @@ export default function SocialDashboardPage() {
   const [platform, setPlatform] = useState("LinkedIn");
   const [message, setMessage] = useState("");
   const [brandName, setBrandName] = useState("");
+  const [writingSample, setWritingSample] = useState("");
   const [result, setResult] = useState<Record<string, unknown> | string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -35,7 +36,7 @@ export default function SocialDashboardPage() {
       const payload = activeTab === "post"
         ? { task_type: "post", platform, core_message: message }
         : activeTab === "brand_voice"
-        ? { task_type: "brand_voice", brand_name: brandName }
+        ? { task_type: "brand_voice", brand_name: brandName, writing_sample: writingSample }
         : { task_type: "calendar", platform, brand_name: brandName };
       const res = await fetch("/api/agent/social-media", {
         method: "POST",
@@ -43,7 +44,15 @@ export default function SocialDashboardPage() {
         body: JSON.stringify(payload),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || `Error ${res.status}`);
+      if (!res.ok) {
+        const errMsg =
+          typeof json.error === "object" && json.error?.message
+            ? json.error.message
+            : typeof json.error === "string"
+              ? json.error
+              : `Error ${res.status}`;
+        throw new Error(errMsg);
+      }
       setResult(json.data ?? json);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -75,29 +84,41 @@ export default function SocialDashboardPage() {
               className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-sm text-slate-200 placeholder:text-slate-500 outline-none focus:border-brand-500/50"
             />
           </div>
+          {activeTab === "brand_voice" && (
+            <div>
+              <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 block">Writing Sample (Optional)</label>
+              <textarea
+                value={writingSample}
+                onChange={(e) => setWritingSample(e.target.value)}
+                placeholder="Paste a sample post or founder note to infer tone..."
+                rows={4}
+                className="w-full bg-white/5 border border-white/10 rounded-xl p-3 text-sm text-slate-200 placeholder:text-slate-500 outline-none focus:border-brand-500/50 resize-none"
+              />
+            </div>
+          )}
+          {(activeTab === "post" || activeTab === "calendar") && (
+            <div>
+              <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 block">Platform</label>
+              <select
+                value={platform}
+                onChange={(e) => setPlatform(e.target.value)}
+                className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-sm text-slate-200 outline-none focus:border-brand-500/50"
+              >
+                {PLATFORMS.map((p) => <option key={p} value={p} className="bg-slate-900">{p}</option>)}
+              </select>
+            </div>
+          )}
           {activeTab === "post" && (
-            <>
-              <div>
-                <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 block">Platform</label>
-                <select
-                  value={platform}
-                  onChange={(e) => setPlatform(e.target.value)}
-                  className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-sm text-slate-200 outline-none focus:border-brand-500/50"
-                >
-                  {PLATFORMS.map((p) => <option key={p} value={p} className="bg-slate-900">{p}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 block">Core Message</label>
-                <textarea
-                  value={message}
-                  onChange={(e) => setMessage(e.target.value)}
-                  placeholder="What do you want to communicate?"
-                  rows={4}
-                  className="w-full bg-white/5 border border-white/10 rounded-xl p-3 text-sm text-slate-200 placeholder:text-slate-500 outline-none focus:border-brand-500/50 resize-none"
-                />
-              </div>
-            </>
+            <div>
+              <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 block">Core Message</label>
+              <textarea
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+                placeholder="What do you want to communicate?"
+                rows={4}
+                className="w-full bg-white/5 border border-white/10 rounded-xl p-3 text-sm text-slate-200 placeholder:text-slate-500 outline-none focus:border-brand-500/50 resize-none"
+              />
+            </div>
           )}
           <button
             onClick={handleRun}
@@ -112,7 +133,7 @@ export default function SocialDashboardPage() {
         <main className="flex-1 min-w-0 flex flex-col p-4 gap-4">
           <div className="flex gap-1 border-b border-white/5 pb-0">
             {TABS.map((tab) => (
-              <button key={tab.id} onClick={() => setActiveTab(tab.id)}
+              <button key={tab.id} onClick={() => { setActiveTab(tab.id); setError(null); setResult(null); }}
                 className={cn(
                   "flex items-center gap-1.5 px-4 py-2 rounded-t-lg text-sm font-medium transition-all border-b-2",
                   activeTab === tab.id ? "text-brand-400 border-brand-500 bg-brand-500/10" : "text-slate-500 border-transparent hover:text-slate-300"

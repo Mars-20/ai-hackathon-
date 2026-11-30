@@ -125,4 +125,40 @@ describe("Social Media Agent API Route (/api/agent/social-media)", () => {
     expect(json.data.postsAnalyzed).toBe(2);
     expect(json.data.averageEngagementRate).toBeGreaterThan(0);
   });
+
+  it("accepts simplified UI payloads for brand_voice (even short brand names), post, and calendar", async () => {
+    const bvReq = new NextRequest("http://localhost/api/agent/social-media", {
+      method: "POST",
+      body: JSON.stringify({ task_type: "brand_voice", brand_name: "Acme Corp" }),
+    });
+    const bvRes = await POST(bvReq);
+    expect(bvRes.status).toBe(200);
+    const bvJson = await bvRes.json();
+    expect(bvJson.ok).toBe(true);
+    expect(bvJson.data.toneKeywords).toBeDefined();
+
+    const postReq = new NextRequest("http://localhost/api/agent/social-media", {
+      method: "POST",
+      body: JSON.stringify({
+        task_type: "post",
+        platform: "Twitter/X",
+        core_message: "Short",
+      }),
+    });
+    const postRes = await POST(postReq);
+    expect(postRes.status).toBe(200);
+    const postJson = await postRes.json();
+    expect(postJson.ok).toBe(true);
+    expect(postJson.data.platform).toBe("x");
+
+    const calReq = new NextRequest("http://localhost/api/agent/social-media", {
+      method: "POST",
+      body: JSON.stringify({ task_type: "calendar", platform: "Instagram", brand_name: "Acme" }),
+    });
+    const calRes = await POST(calReq);
+    expect(calRes.status).toBe(200);
+    const calJson = await calRes.json();
+    expect(calJson.ok).toBe(true);
+    expect(calJson.data.totalPosts).toBe(12);
+  });
 });

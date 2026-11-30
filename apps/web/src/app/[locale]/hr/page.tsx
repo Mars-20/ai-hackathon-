@@ -20,6 +20,8 @@ export default function HrDashboardPage() {
   const [role, setRole] = useState("");
   const [department, setDepartment] = useState("");
   const [seniority, setSeniority] = useState("Mid");
+  const [candidateName, setCandidateName] = useState("");
+  const [baseSalaryEgp, setBaseSalaryEgp] = useState("");
   const [activeTab, setActiveTab] = useState<HrTab>("jd");
   const [result, setResult] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -34,10 +36,25 @@ export default function HrDashboardPage() {
       const res = await fetch("/api/agent/hr", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ role, department, seniority, task_type: activeTab }),
+        body: JSON.stringify({
+          role,
+          department,
+          seniority,
+          task_type: activeTab,
+          ...(candidateName.trim() ? { candidate_name: candidateName.trim() } : {}),
+          ...(baseSalaryEgp.trim() ? { base_salary_egp: Number(baseSalaryEgp) } : {}),
+        }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || `Error ${res.status}`);
+      if (!res.ok) {
+        const errMsg =
+          typeof json.error === "object" && json.error?.message
+            ? json.error.message
+            : typeof json.error === "string"
+              ? json.error
+              : `Error ${res.status}`;
+        throw new Error(errMsg);
+      }
       const data = json.data ?? json;
       if (typeof data === "string") setResult(data);
       else setResult(JSON.stringify(data, null, 2));
@@ -92,6 +109,30 @@ export default function HrDashboardPage() {
               ))}
             </select>
           </div>
+          {activeTab === "offer" && (
+            <>
+              <div>
+                <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 block">Candidate Name (Optional)</label>
+                <input
+                  value={candidateName}
+                  onChange={(e) => setCandidateName(e.target.value)}
+                  placeholder="e.g. Omar Hassan"
+                  className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-sm text-slate-200 placeholder:text-slate-500 outline-none focus:border-brand-500/50"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 block">Base Salary (EGP)</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={baseSalaryEgp}
+                  onChange={(e) => setBaseSalaryEgp(e.target.value)}
+                  placeholder="15000"
+                  className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-sm text-slate-200 placeholder:text-slate-500 outline-none focus:border-brand-500/50"
+                />
+              </div>
+            </>
+          )}
           <button
             onClick={handleRun}
             disabled={!role.trim() || isLoading}
@@ -107,7 +148,7 @@ export default function HrDashboardPage() {
             {TABS.map((tab) => (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => { setActiveTab(tab.id); setError(null); setResult(null); }}
                 className={cn(
                   "flex items-center gap-1.5 px-4 py-2 rounded-t-lg text-sm font-medium transition-all border-b-2",
                   activeTab === tab.id

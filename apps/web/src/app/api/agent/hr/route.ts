@@ -3,6 +3,12 @@ import { z } from "zod";
 import { apiSuccess, apiError, apiRateLimited } from "@/lib/api-response";
 import { checkRateLimit, resolveRateLimitKey, getClientIp } from "@/lib/rate-limit";
 import { getCompanyContextService } from "@/lib/company-context-helper";
+import {
+  clampText,
+  detectLanguageFromText,
+  persistContextIfScoped,
+  resolveUiContextIds,
+} from "@/lib/agent/ui-adapter";
 import { sanitizeForPrompt } from "../../../../../../../packages/tools/tool-guard";
 import { validateQuestionText } from "@/lib/hr-question-validation";
 import {
@@ -44,6 +50,88 @@ const hrRequestSchema = z.discriminatedUnion("action", [
   }),
 ]);
 
+// ── UI adapter: maps the simplified dashboard payload → full action/payload ──
+function adaptHrUiPayload(rawBody: unknown): unknown {
+  if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+    return rawBody;
+  }
+  const raw = rawBody as Record<string, unknown>;
+  if (raw.action) return raw; // already full format
+
+  const task = String(raw.task_type || "jd");
+  const { workspace_id, startup_id } = resolveUiContextIds(raw);
+  const roleTitle = clampText(raw.role || raw.role_title, "Software Engineer", 2, 200);
+  const rawDept = String(raw.department ?? "").trim();
+  const department = rawDept.length >= 2 ? rawDept.slice(0, 100) : "Engineering";
+  const seniority = String(raw.seniority || "Mid").trim() || "Mid";
+  const language = detectLanguageFromText(raw.language, roleTitle);
+
+  if (task === "jd") {
+    return {
+      action: "write_job_description",
+      payload: {
+        workspace_id,
+        startup_id,
+        role_title: roleTitle,
+        department,
+        startup_stage: "scaling",
+        must_have_skills: [`${seniority}-level ${roleTitle}`.slice(0, 100)],
+        nice_to_have_skills: [],
+        language,
+      },
+    };
+  }
+  if (task === "questions") {
+    return {
+      action: "build_question_bank",
+      payload: {
+        workspace_id,
+        startup_id,
+        role_id: crypto.randomUUID(),
+        interview_stage: "technical",
+        evaluation_dimensions: [
+          {
+            dimension: "Technical Expertise",
+            weight: 0.5,
+            passCriteria: `Demonstrates core ${roleTitle} skills`.slice(0, 300),
+          },
+          {
+            dimension: "Problem Solving",
+            weight: 0.3,
+            passCriteria: "Structures solutions clearly",
+          },
+          {
+            dimension: "Communication",
+            weight: 0.2,
+            passCriteria: "Explains ideas concisely",
+          },
+        ],
+        questions_per_dimension: 2,
+      },
+    };
+  }
+  if (task === "offer") {
+    const candidateName = clampText(raw.candidate_name, "Candidate", 2, 120);
+    const parsedSalary = Number(raw.base_salary_egp);
+    const salary = Number.isFinite(parsedSalary) && parsedSalary > 0 ? parsedSalary : 15000;
+    return {
+      action: "draft_offer_letter",
+      payload: {
+        workspace_id,
+        startup_id,
+        candidate_id: crypto.randomUUID(),
+        candidate_full_name: candidateName,
+        role_id: crypto.randomUUID(),
+        base_salary_egp: salary,
+        start_date: new Date(Date.now() + 14 * 86400000).toISOString().split("T")[0],
+        language: language === "bilingual" ? "english" : language,
+      },
+    };
+  }
+
+  return raw;
+}
+
 export async function POST(req: NextRequest) {
   // 1. Rate limiting
   const ip = getClientIp(req.headers);
@@ -61,7 +149,10 @@ export async function POST(req: NextRequest) {
     return apiError("INVALID_JSON", "Invalid JSON request body", { status: 400 });
   }
 
-  const parsed = hrRequestSchema.safeParse(body);
+  // 2a. Adapt simple UI payload → full action/payload schema
+  const adapted = adaptHrUiPayload(body);
+
+  const parsed = hrRequestSchema.safeParse(adapted);
   if (!parsed.success) {
     return apiError("VALIDATION_ERROR", "Invalid HR agent request parameters", {
       status: 400,
@@ -120,7 +211,7 @@ export async function POST(req: NextRequest) {
       };
 
       // Patch CompanyContext
-      await contextService.merge(p.workspace_id, p.startup_id, {
+      await persistContextIfScoped(contextService, p.workspace_id, p.startup_id, {
         openRoles: [
           {
             id: roleId,
@@ -171,7 +262,7 @@ export async function POST(req: NextRequest) {
         coverageReport,
       };
 
-      await contextService.merge(p.workspace_id, p.startup_id, {
+      await persistContextIfScoped(contextService, p.workspace_id, p.startup_id, {
         hiringRubrics: [
           {
             roleId: p.role_id,

@@ -3,6 +3,13 @@ import { z } from "zod";
 import { apiSuccess, apiError, apiRateLimited } from "@/lib/api-response";
 import { checkRateLimit, resolveRateLimitKey, getClientIp } from "@/lib/rate-limit";
 import { getCompanyContextService } from "@/lib/company-context-helper";
+import {
+  clampText,
+  detectLanguageFromText,
+  normalizeSocialPlatform,
+  persistContextIfScoped,
+  resolveUiContextIds,
+} from "@/lib/agent/ui-adapter";
 import { sanitizeForPrompt } from "../../../../../../../packages/tools/tool-guard";
 import {
   extractBrandVoiceArgs,
@@ -42,6 +49,60 @@ const PLATFORM_CHAR_LIMITS: Record<string, number> = {
   tiktok: 1000,
 };
 
+// ── UI adapter: maps the simplified dashboard payload → full action/payload ──
+function adaptUiPayload(rawBody: unknown): unknown {
+  if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+    return rawBody;
+  }
+  const raw = rawBody as Record<string, unknown>;
+  if (raw.action) return raw;
+
+  const task = raw.task_type as string | undefined;
+  const { workspace_id, startup_id } = resolveUiContextIds(raw);
+
+  if (task === "brand_voice") {
+    const brand = String(raw.brand_name || raw.core_message || "").trim();
+    const writingSample = String(raw.writing_sample || "").trim();
+    const candidate =
+      writingSample ||
+      (brand ? `Brand voice sample for ${brand}` : "Brand sample text from dashboard");
+    const sample = candidate.length < 10 ? candidate.padEnd(10, ".") : candidate;
+    return {
+      action: "extract_brand_voice",
+      payload: { workspace_id, startup_id, writing_samples: [sample] },
+    };
+  }
+  if (task === "post") {
+    const core_message = clampText(raw.core_message, "Share our latest update", 10, 500);
+    return {
+      action: "generate_platform_post",
+      payload: {
+        workspace_id,
+        startup_id,
+        platform: normalizeSocialPlatform(raw.platform),
+        core_message,
+        post_format: "text",
+        language: detectLanguageFromText(raw.language, core_message),
+      },
+    };
+  }
+  if (task === "calendar") {
+    return {
+      action: "build_content_calendar",
+      payload: {
+        workspace_id,
+        startup_id,
+        horizon_weeks: 4,
+        platforms: [normalizeSocialPlatform(raw.platform)],
+        posts_per_week: 3,
+      },
+    };
+  }
+
+  // Unknown task_type — return raw and let schema validation produce a clear error
+  return raw;
+}
+
 export async function POST(req: NextRequest) {
   // 1. Rate limiting
   const ip = getClientIp(req.headers);
@@ -59,7 +120,10 @@ export async function POST(req: NextRequest) {
     return apiError("INVALID_JSON", "Invalid JSON request body", { status: 400 });
   }
 
-  const parsed = socialMediaRequestSchema.safeParse(body);
+  // 2a. Adapt simple UI payload → full action/payload schema
+  const adapted = adaptUiPayload(body);
+
+  const parsed = socialMediaRequestSchema.safeParse(adapted);
   if (!parsed.success) {
     return apiError("VALIDATION_ERROR", "Invalid social media agent request parameters", {
       status: 400,
@@ -98,7 +162,7 @@ export async function POST(req: NextRequest) {
         representativeSample: sanitizeForPrompt(p.writing_samples[0]),
       };
 
-      await contextService.merge(p.workspace_id, p.startup_id, {
+      await persistContextIfScoped(contextService, p.workspace_id, p.startup_id, {
         brandVoice: {
           toneKeywords,
           avoidKeywords,
@@ -230,7 +294,7 @@ export async function POST(req: NextRequest) {
         lastUpdatedAt: new Date().toISOString(),
       };
 
-      await contextService.merge(p.workspace_id, p.startup_id, {
+      await persistContextIfScoped(contextService, p.workspace_id, p.startup_id, {
         platformMetrics: [metricEntry],
       });
 

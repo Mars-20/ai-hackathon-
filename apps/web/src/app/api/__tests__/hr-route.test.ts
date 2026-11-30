@@ -136,4 +136,22 @@ describe("HR Agent API Route (/api/agent/hr)", () => {
     expect(json.data.score).toBe(85);
     expect(json.data.rubricPassCriteriaMet).toBe(true);
   });
+
+  it("accepts simplified UI payloads for jd, questions, and offer tabs", async () => {
+    for (const task_type of ["jd", "questions", "offer"] as const) {
+      const req = new NextRequest("http://localhost/api/agent/hr", {
+        method: "POST",
+        body: JSON.stringify({
+          role: "A",
+          department: "",
+          seniority: "Senior",
+          task_type,
+        }),
+      });
+      const res = await POST(req);
+      expect(res.status).toBe(200);
+      const json = await res.json();
+      expect(json.ok).toBe(true);
+    }
+  });
 });
