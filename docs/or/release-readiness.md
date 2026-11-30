@@ -20,6 +20,7 @@ Enabling one family does not unlock any other family.
 - **Code Review Remediation (11/11):** All code review findings remediated across Python solvers (`wsm_solver.py`, `mip_solver.py`, `solver.py`, `main.py`), TypeScript tool dispatch/auth (`http.ts`, `protocol.ts`, `tickets.ts`, `queue.ts`, worker routes), multi-family service (`service.ts`, `protocol.ts`), and SQL migration (`20261129150000_or_multi_family_and_registry.sql`).
 
 ## 3. Pending Live-Environment Release Gates (Must Pass Before Public Release)
-- [ ] Live Supabase migration replay (`20261129120000_or_engine_schema_privacy.sql` through `20261129150000_or_multi_family_and_registry.sql` — `20261129150000` reviewed & PGlite-verified) and multi-connection RLS verification.
-- [ ] Pinned Docker container build & `/health` + `/ready` smoke drill for `services/or-engine`.
+- [x] Live Supabase migration replay (`20261129120000_or_engine_schema_privacy.sql` through `20261129150000_or_multi_family_and_registry.sql`), `or_privacy_controls` policy approval, `or_model_library` activation (`allocation_lp_default`, `portfolio_mip_default`, `mcda_wsm_default`), and `or_workspace_fences` initialization on project `qgolznxdfokbggsdmxlu`.
+- [ ] Multi-connection RLS verification on live Supabase.
+- [ ] Railway container deployment (`railway.toml` + `services/or-engine/Dockerfile`) & `/health/live` + `/health/ready` smoke drill.
 - [ ] End-to-end 30s P95 latency measurement on S/M workloads + 50 pilot run review before flipping any `OR_*_ENABLED` flag.
