@@ -22,5 +22,5 @@ Enabling one family does not unlock any other family.
 ## 3. Pending Live-Environment Release Gates (Must Pass Before Public Release)
 - [x] Live Supabase migration replay (`20261129120000_or_engine_schema_privacy.sql` through `20261129150000_or_multi_family_and_registry.sql`), `or_privacy_controls` policy approval, `or_model_library` activation (`allocation_lp_default`, `portfolio_mip_default`, `mcda_wsm_default`), and `or_workspace_fences` initialization on project `qgolznxdfokbggsdmxlu`.
 - [ ] Multi-connection RLS verification on live Supabase.
-- [ ] Railway container deployment (`railway.toml` + `services/or-engine/Dockerfile`) & `/health/live` + `/health/ready` smoke drill.
+- [x] Railway container deployment (`railway.toml` + `services/or-engine/Dockerfile` on `https://or-engine-production.up.railway.app`) & `/health/live` + `/health/ready` smoke drill passed (`200 OK`).
 - [ ] End-to-end 30s P95 latency measurement on S/M workloads + 50 pilot run review before flipping any `OR_*_ENABLED` flag.
