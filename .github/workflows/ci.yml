@@ -1,4 +1,4 @@
-name: ci
+﻿name: ci
 
 on:
   push:
@@ -7,9 +7,6 @@ on:
 jobs:
   gate:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: apps/web
     steps:
       - uses: actions/checkout@v4
 
@@ -17,21 +14,26 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: apps/web/package-lock.json
+          # Root lock resolves @ai-os/* workspace packages (or-contracts, or-engine-core)
+          cache-dependency-path: package-lock.json
 
-      - name: Install
+      - name: Install (workspace root)
         run: npm ci
 
       - name: Typecheck
+        working-directory: apps/web
         run: npm run typecheck
 
       - name: Lint
+        working-directory: apps/web
         run: npx eslint .
 
       - name: Unit tests
+        working-directory: apps/web
         run: npm run test:ci
 
       - name: Build
+        working-directory: apps/web
         run: npm run build
 
       - name: schema-hash
@@ -50,9 +52,6 @@ jobs:
   # (golden tasks + meta-checks) + vitest coverage thresholds.
   e2e:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: apps/web
     # Smoke tests run against a real server: middleware + API routes construct
     # Supabase clients at request time and throw on missing env (500s). CI has
     # no .env.local, so inject obviously-fake values: logged-out behavior
@@ -69,24 +68,27 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: apps/web/package-lock.json
+          # Root lock resolves @ai-os/* workspace packages
+          cache-dependency-path: package-lock.json
 
-      - name: Install
+      - name: Install (workspace root)
         run: npm ci
 
       - name: Build
+        working-directory: apps/web
         run: npm run build
 
       - name: Playwright smoke
+        working-directory: apps/web
         run: |
           node ./scripts/mock-upstash.mjs > "$RUNNER_TEMP/mock-upstash.log" 2>&1 &
           MOCK_UPSTASH_PID=$!
           trap 'kill "$MOCK_UPSTASH_PID" 2>/dev/null || true' EXIT
           for attempt in {1..20}; do
-            if curl --fail --silent http://127.0.0.1:8787/health >/dev/null; then break; fi
+            if curl --fail --silent http://127.0.0.1:8787/health > /dev/null; then break; fi
             sleep 1
           done
-          curl --fail --silent http://127.0.0.1:8787/health >/dev/null
+          curl --fail --silent http://127.0.0.1:8787/health > /dev/null
           npx playwright install --with-deps chromium
           export PW_CHROME_EXE=$(find "$HOME/.cache/ms-playwright" -type f \( -path '*/chrome-linux/chrome' -o -path '*/chrome-linux64/chrome' \) -print -quit)
           test -n "$PW_CHROME_EXE"
@@ -114,9 +116,6 @@ jobs:
 
   coverage:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: apps/web
     steps:
       - uses: actions/checkout@v4
 
@@ -124,12 +123,14 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: apps/web/package-lock.json
+          # Root lock resolves @ai-os/* workspace packages (or-contracts, or-engine-core)
+          cache-dependency-path: package-lock.json
 
-      - name: Install
+      - name: Install (workspace root — resolves @ai-os/* local packages)
         run: npm ci
 
       - name: Coverage gate (v8 thresholds)
+        working-directory: apps/web
         run: |
           npm install --no-save --package-lock=false --legacy-peer-deps --workspaces=false vitest@5.0.3 @vitest/coverage-v8@5.0.3
           npx vitest run --coverage
