@@ -1,0 +1,12 @@
+{
+  "schema_version": "or.problem-spec.v1",
+  "problem_id": "problem_lp_invalid",
+  "family": "allocation_lp",
+  "assumptions": [],
+  "scenarios": [],
+  "model": {
+    "objective": { "sense": "maximize", "unit": "EGP", "terms": [{ "variable_id": "x", "coefficient": { "id": "profit", "value": 10, "unit": "EGP/item", "provenance": { "source_type": "user_confirmed", "source_ref": "source_1" } } }] },
+    "variables": [{ "id": "x", "unit": "item", "kind": "continuous" }],
+    "constraints": [{ "id": "capacity", "sense": "le", "unit": "kg", "rhs": { "id": "limit", "value": 10, "provenance": { "source_type": "user_confirmed", "source_ref": "source_1" } }, "terms": [{ "variable_id": "x", "coefficient": { "id": "use", "value": 1, "unit": "kg/item", "provenance": { "source_type": "user_confirmed", "source_ref": "source_1" } } }] }]
+  }
+}

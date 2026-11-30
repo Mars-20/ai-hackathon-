@@ -1,0 +1,7 @@
+{
+  "schema_version": "or.service-error.v1",
+  "request_id": "request_01",
+  "code": "SERVICE_UNAVAILABLE",
+  "http_status": 503,
+  "retryable": true
+}

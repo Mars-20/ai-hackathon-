@@ -1,0 +1,57 @@
+{
+  "schema_version": "or.problem-spec.v1",
+  "problem_id": "problem_lp_001",
+  "family": "allocation_lp",
+  "horizon": { "periods": 1, "unit": "month" },
+  "assumptions": [
+    { "id": "assumption_linearity", "code": "linear_relationship_assumed", "provenance": { "source_type": "user_confirmed", "source_ref": "src_owner_01" } }
+  ],
+  "scenarios": [
+    {
+      "id": "scenario_optimistic",
+      "kind": "optimistic",
+      "provenance": { "source_type": "document_extracted", "source_ref": "src_budget_v2", "source_version": "2" },
+      "overrides": [
+        { "input_id": "profit_bread", "value": 115, "unit": "EGP/item", "provenance": { "source_type": "user_confirmed", "source_ref": "src_owner_01" } }
+      ]
+    },
+    {
+      "id": "scenario_pessimistic",
+      "kind": "pessimistic",
+      "provenance": { "source_type": "document_extracted", "source_ref": "src_budget_v2", "source_version": "2" },
+      "overrides": [
+        { "input_id": "profit_bread", "value": 85, "unit": "EGP/item", "provenance": { "source_type": "user_confirmed", "source_ref": "src_owner_01" } }
+      ]
+    }
+  ],
+  "model": {
+    "objective": {
+      "sense": "maximize",
+      "unit": "EGP",
+      "terms": [
+        { "variable_id": "bread", "coefficient": { "id": "profit_bread", "value": 100, "unit": "EGP/item", "provenance": { "source_type": "document_extracted", "source_ref": "src_budget_v2", "source_version": "2" } } },
+        { "variable_id": "cake", "coefficient": { "id": "profit_cake", "value": 150, "unit": "EGP/item", "provenance": { "source_type": "document_extracted", "source_ref": "src_budget_v2", "source_version": "2" } } }
+      ]
+    },
+    "variables": [
+      { "id": "bread", "unit": "item", "kind": "continuous", "lower_bound": { "id": "bread_min", "value": 0, "unit": "item", "provenance": { "source_type": "user_confirmed", "source_ref": "src_owner_01" } }, "upper_bound": { "id": "bread_max", "value": 100, "unit": "item", "provenance": { "source_type": "user_confirmed", "source_ref": "src_owner_01" } } },
+      { "id": "cake", "unit": "item", "kind": "continuous", "lower_bound": { "id": "cake_min", "value": 0, "unit": "item", "provenance": { "source_type": "user_confirmed", "source_ref": "src_owner_01" } }, "upper_bound": { "id": "cake_max", "value": 60, "unit": "item", "provenance": { "source_type": "user_confirmed", "source_ref": "src_owner_01" } } }
+    ],
+    "constraints": [
+      {
+        "id": "flour_capacity",
+        "sense": "le",
+        "unit": "kg",
+        "rhs": { "id": "flour_limit", "value": 80, "unit": "kg", "provenance": { "source_type": "user_confirmed", "source_ref": "src_owner_01" } },
+        "terms": [
+          { "variable_id": "bread", "coefficient": { "id": "flour_per_bread", "value": 0.5, "unit": "kg/item", "provenance": { "source_type": "document_extracted", "source_ref": "src_recipe_v3", "source_version": "3" } } },
+          { "variable_id": "cake", "coefficient": { "id": "flour_per_cake", "value": 1.2, "unit": "kg/item", "provenance": { "source_type": "document_extracted", "source_ref": "src_recipe_v3", "source_version": "3" } } }
+        ],
+        "relaxation_policy": {
+          "max_violation": { "id": "flour_max_slack", "value": 5, "unit": "kg", "provenance": { "source_type": "user_confirmed", "source_ref": "src_owner_01" } },
+          "priority_weight": { "id": "flour_weight", "value": 1, "unit": "1", "provenance": { "source_type": "user_confirmed", "source_ref": "src_owner_01" } }
+        }
+      }
+    ]
+  }
+}

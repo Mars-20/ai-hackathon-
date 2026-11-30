@@ -69,60 +69,48 @@ export async function POST(
     const client = createServiceRoleClient();
     const store = createErasureStore(client, erasureManagedTables());
 
-    const findOpenRequest = async () => {
-      const { data, error } = await client
-        .from("erasure_requests")
-        .select("id, requested_at, soft_deleted_at, hard_delete_due_at, status, deleted_tables")
-        .eq("workspace_id", workspaceId)
-        .in("status", ["requested", "soft_deleted"])
-        .order("requested_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (error) throw error;
-      return data;
-    };
-    const respondWithOpenRequest = (activeRequest: Record<string, unknown>) =>
-      NextResponse.json(
+    const admission = await store.beginErasure({
+      id: requestId,
+      workspaceId,
+      requestedBy: user.id,
+      requestedAt: deadlines.requestedAt,
+      softDeletedAt: null,
+      hardDeleteDueAt: deadlines.hardDeleteDueAt,
+      status: "requested",
+      confirmationEmail: user.email ?? null,
+      confirmationRecordedAt: null,
+      completedAt: null,
+      deletedTables: [],
+    });
+    if (admission.status === "blocked") {
+      return NextResponse.json(
+        { error: "Workspace erasure is already completed or unavailable" },
+        { status: 409 },
+      );
+    }
+    if (!admission.requestId) throw new Error("erasure admission omitted request id");
+
+    // The transaction returns duplicates only after fencing. Retry the
+    // idempotent staging pass too, so a previous partial failure is repaired.
+    const softDeletedAt = admission.softDeletedAt ?? deadlines.softDeletedAt;
+    const deletedTables = await store.softDeleteWorkspace(workspaceId, softDeletedAt);
+    const allStagedTables = [...new Set([...(admission.deletedTables ?? []), ...deletedTables])];
+    await store.markSoftDeleted(admission.requestId, workspaceId, softDeletedAt, allStagedTables);
+    if (admission.status === "duplicate") {
+      return NextResponse.json(
         {
           ok: true,
           duplicate: true,
-          request_id: activeRequest.id,
-          status: activeRequest.status,
-          requested_at: activeRequest.requested_at,
-          soft_deleted_at: activeRequest.soft_deleted_at,
-          hard_delete_due_at: activeRequest.hard_delete_due_at,
-          deleted_tables: activeRequest.deleted_tables,
+          request_id: admission.requestId,
+          status: "soft_deleted",
+          requested_at: admission.requestedAt,
+          soft_deleted_at: softDeletedAt,
+          hard_delete_due_at: admission.hardDeleteDueAt,
+          deleted_tables: allStagedTables,
         },
         { status: 202 },
       );
-    const activeRequest = await findOpenRequest();
-    if (activeRequest) return respondWithOpenRequest(activeRequest as Record<string, unknown>);
-
-    try {
-      await store.insert({
-        id: requestId,
-        workspaceId,
-        requestedBy: user.id,
-        requestedAt: deadlines.requestedAt,
-        softDeletedAt: null,
-        hardDeleteDueAt: deadlines.hardDeleteDueAt,
-        status: "requested",
-        confirmationEmail: user.email ?? null,
-        confirmationRecordedAt: null,
-        completedAt: null,
-        deletedTables: [],
-      });
-    } catch (insertError) {
-      // The partial unique index closes the concurrent request race. If the
-      // other request committed first, return its status as an idempotent 202.
-      const racedRequest = await findOpenRequest();
-      if (racedRequest) return respondWithOpenRequest(racedRequest as Record<string, unknown>);
-      throw insertError;
     }
-
-    const deletedTables = await store.softDeleteWorkspace(workspaceId, deadlines.softDeletedAt);
-    await store.markSoftDeleted(requestId, deadlines.softDeletedAt);
-    await store.enqueue(requestId, workspaceId, deadlines.hardDeleteDueAt);
 
     const { error: auditError } = await client.from("audit_trail").insert({
       workspace_id: workspaceId,
@@ -131,11 +119,11 @@ export async function POST(
       entity_type: "workspace",
       entity_id: workspaceId,
       payload: {
-        request_id: requestId,
+        request_id: admission.requestId,
         soft_deleted_at: deadlines.softDeletedAt,
         operational_deadline_at: deadlines.operationalDeadlineAt,
         hard_delete_due_at: deadlines.hardDeleteDueAt,
-        deleted_tables: deletedTables,
+        deleted_tables: allStagedTables,
       },
     });
     if (auditError) {
@@ -145,12 +133,12 @@ export async function POST(
     return NextResponse.json(
       {
         ok: true,
-        request_id: requestId,
+        request_id: admission.requestId,
         status: "soft_deleted",
         soft_deleted_at: deadlines.softDeletedAt,
         operational_deadline_at: deadlines.operationalDeadlineAt,
         hard_delete_due_at: deadlines.hardDeleteDueAt,
-        deleted_tables: deletedTables,
+        deleted_tables: allStagedTables,
       },
       { status: 202 },
     );

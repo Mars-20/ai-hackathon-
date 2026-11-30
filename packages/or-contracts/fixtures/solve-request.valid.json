@@ -1,0 +1,20 @@
+{
+  "schema_version": "or.solve-request.v1",
+  "request_id": "request_01",
+  "spec_digest": "sha256:69baf7f7bee46beec483298c464526a53af31369afcbccaf58a0d1043f1f726b",
+  "confirmation": { "digest": "sha256:5ecc39826ff62248c948089744f965e8a8871e36c8665fb568e81908269433fa", "spec_version": 1, "assumption_ids": [], "scenario_ids": [] },
+  "model": { "key": "allocation_lp_default", "version": "1.0.0", "solver_profile_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" },
+  "limits": { "deadline_ms": 10000, "max_magnitude": 1000000000000, "max_variables": 500, "max_constraints": 1000, "seed": 23 },
+  "problem_spec": {
+    "schema_version": "or.problem-spec.v1",
+    "problem_id": "problem_lp_001",
+    "family": "allocation_lp",
+    "assumptions": [],
+    "scenarios": [],
+    "model": {
+      "objective": { "sense": "maximize", "unit": "EGP", "terms": [{ "variable_id": "bread", "coefficient": { "id": "profit_bread", "value": 100, "unit": "EGP/item", "provenance": { "source_type": "user_confirmed", "source_ref": "src_owner_01" } } }] },
+      "variables": [{ "id": "bread", "unit": "item", "kind": "continuous" }],
+      "constraints": []
+    }
+  }
+}

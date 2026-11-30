@@ -1461,5 +1461,27 @@
   "guides": {
     "indexTitle": "Validation guides",
     "indexDescription": "Practical bilingual guides to validating startup ideas and researching markets."
+  },
+  "or": {
+    "title": "Operations Research & Optimization Engine",
+    "gatedTitle": "Optimization Engine Disabled",
+    "gatedDescription": "This capability is disabled by default until security and verification gates are approved.",
+    "workspaceLabel": "Workspace",
+    "confirmTitle": "Confirmation Summary",
+    "reportTitle": "Verified Decision Report",
+    "factsHeading": "Grounded Numeric Facts",
+    "decisions": {
+      "approve": "Approve Decision",
+      "modify": "Request Revision",
+      "reject": "Reject",
+      "resolve": "Re-solve"
+    },
+    "questions": {
+      "problemId": "What is the unique problem identifier?",
+      "model": "Which optimization model should be configured?",
+      "variables": "Provide the decision variables and their units.",
+      "objective": "Specify the objective function and coefficients.",
+      "assumptions": "Confirm critical assumptions before solving."
+    }
   }
 }

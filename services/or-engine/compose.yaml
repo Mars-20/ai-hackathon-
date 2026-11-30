@@ -1,0 +1,27 @@
+services:
+  or-engine:
+    build:
+      context: ../..
+      dockerfile: services/or-engine/Dockerfile
+    environment:
+      OR_ENGINE_HMAC_SECRET: ${OR_ENGINE_HMAC_SECRET:?Set OR_ENGINE_HMAC_SECRET to at least 32 random bytes}
+      OR_ENGINE_JWT_ISSUER: ${OR_ENGINE_JWT_ISSUER:-ai-os-platform}
+      OR_ENGINE_JWT_AUDIENCE: ${OR_ENGINE_JWT_AUDIENCE:-or-engine}
+    ports:
+      - "127.0.0.1:8080:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 64
+    ulimits:
+      nofile:
+        soft: 1024
+        hard: 1024
+    init: true
+    restart: unless-stopped

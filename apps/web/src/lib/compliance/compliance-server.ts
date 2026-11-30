@@ -241,29 +241,35 @@ export function createErasureStore(
   }
 
   return {
-    async insert(request: ErasureRequest): Promise<void> {
-      const { error } = await client.from("erasure_requests").insert({
-        id: request.id,
-        workspace_id: request.workspaceId,
-        requested_by: request.requestedBy,
-        requested_at: request.requestedAt,
-        soft_deleted_at: request.softDeletedAt,
-        hard_delete_due_at: request.hardDeleteDueAt,
-        status: request.status,
-        confirmation_email: request.confirmationEmail,
-        deleted_tables: request.deletedTables,
+    async beginErasure(request: ErasureRequest) {
+      const { data, error } = await client.rpc("or_begin_erasure", {
+        p_workspace_id: request.workspaceId,
+        p_actor_id: request.requestedBy,
+        p_request_id: request.id,
+        p_requested_at: request.requestedAt,
+        p_soft_deleted_at: request.softDeletedAt,
+        p_hard_delete_due_at: request.hardDeleteDueAt,
+        p_confirmation_email: request.confirmationEmail,
       });
-      if (error) throw new Error(`erasure request insert failed: ${error.message}`);
-    },
-
-    async enqueue(requestId: string, workspaceId: string, dueAt: string): Promise<void> {
-      const { error } = await client.from("erasure_queue").insert({
-        request_id: requestId,
-        workspace_id: workspaceId,
-        due_at: dueAt,
-        status: "queued",
-      });
-      if (error) throw new Error(`erasure queue insert failed: ${error.message}`);
+      if (error) throw new Error(`erasure admission failed: ${error.message}`);
+      const result = data as Record<string, unknown> | null;
+      if (!result || !["created", "duplicate", "blocked"].includes(String(result.status))) {
+        throw new Error("erasure admission returned an invalid result");
+      }
+      return {
+        status: result.status as "created" | "duplicate" | "blocked",
+        requestId: typeof result.request_id === "string" ? result.request_id : undefined,
+        requestStatus: typeof result.request_status === "string"
+          ? result.request_status as ErasureRequest["status"]
+          : undefined,
+        requestedAt: typeof result.requested_at === "string" ? result.requested_at : undefined,
+        softDeletedAt: typeof result.soft_deleted_at === "string" ? result.soft_deleted_at : null,
+        hardDeleteDueAt: typeof result.hard_delete_due_at === "string" ? result.hard_delete_due_at : undefined,
+        deletedTables: Array.isArray(result.deleted_tables)
+          ? result.deleted_tables.filter((value): value is string => typeof value === "string")
+          : [],
+        reason: typeof result.reason === "string" ? result.reason : undefined,
+      };
     },
 
     async softDeleteWorkspace(workspaceId: string, at: string): Promise<string[]> {
@@ -310,37 +316,52 @@ export function createErasureStore(
         .map((row) => toErasureRequest(row as Record<string, unknown>));
     },
 
-    async markSoftDeleted(requestId: string, at: string): Promise<void> {
-      const { error } = await client
-        .from("erasure_requests")
-        .update({ status: "soft_deleted", soft_deleted_at: at })
-        .eq("id", requestId);
+    async canHardDeleteWorkspace(workspaceId: string): Promise<boolean> {
+      const { data, error } = await client.rpc("or_erasure_preflight", {
+        p_workspace_id: workspaceId,
+      });
+      if (error) throw new Error(`erasure preflight failed: ${error.message}`);
+      return (data as Record<string, unknown> | null)?.status === "ready";
+    },
+
+    async markSoftDeleted(requestId: string, workspaceId: string, at: string, deletedTables: string[]): Promise<void> {
+      const { data, error } = await client.rpc("or_mark_erasure_soft_deleted", {
+        p_request_id: requestId,
+        p_workspace_id: workspaceId,
+        p_soft_deleted_at: at,
+        p_deleted_tables: deletedTables,
+      });
       if (error) throw new Error(`erasure soft delete failed: ${error.message}`);
+      if (data !== true) throw new Error("erasure soft delete was fenced or stale");
     },
 
     async markCompleted(
       requestId: string,
+      workspaceId: string,
       at: string,
       deletedTables: string[],
     ): Promise<void> {
-      const { error } = await client
-        .from("erasure_requests")
-        .update({ status: "completed", completed_at: at, deleted_tables: deletedTables })
-        .eq("id", requestId);
+      const { data, error } = await client.rpc("or_complete_erasure", {
+        p_request_id: requestId,
+        p_workspace_id: workspaceId,
+        p_completed_at: at,
+        p_deleted_tables: deletedTables,
+      });
       if (error) throw new Error(`erasure completion failed: ${error.message}`);
-      const { error: queueError } = await client
-        .from("erasure_queue")
-        .update({ status: "done", attempts: 1 })
-        .eq("request_id", requestId);
-      if (queueError) throw new Error(`erasure queue update failed: ${queueError.message}`);
+      const result = data as Record<string, unknown> | null;
+      if (result?.status !== "completed") {
+        const reason = typeof result?.reason === "string" ? `: ${result.reason}` : "";
+        throw new Error(`erasure completion was blocked${reason}`);
+      }
     },
 
     async markConfirmationRecorded(requestId: string, at: string): Promise<void> {
-      const { error } = await client
-        .from("erasure_requests")
-        .update({ status: "confirmed", confirmation_recorded_at: at })
-        .eq("id", requestId);
+      const { data, error } = await client.rpc("or_record_erasure_confirmation", {
+        p_request_id: requestId,
+        p_recorded_at: at,
+      });
       if (error) throw new Error(`erasure confirmation failed: ${error.message}`);
+      if (data !== true) throw new Error("erasure confirmation was rejected");
     },
   };
 }

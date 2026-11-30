@@ -1,0 +1,403 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://ai-os.invalid/or/schemas/problem-spec-v1.schema.json",
+  "title": "OR Problem Specification v1",
+  "description": "Canonical numeric-only problem specification. Human labels, prompts, credentials, workspace IDs, and raw solver options are not part of this contract.",
+  "oneOf": [
+    { "$ref": "#/definitions/allocation_lp" },
+    { "$ref": "#/definitions/portfolio_mip" },
+    { "$ref": "#/definitions/mcda_wsm" }
+  ],
+  "definitions": {
+    "opaque_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+    },
+    "unit_code": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "pattern": "^[A-Za-z0-9]+(\\*[A-Za-z0-9]+)*(?:/[A-Za-z0-9]+(\\*[A-Za-z0-9]+)*)?$"
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_type", "source_ref"],
+      "properties": {
+        "source_type": {
+          "type": "string",
+          "enum": ["user_confirmed", "document_extracted", "system_derived"]
+        },
+        "source_ref": { "$ref": "#/definitions/opaque_id" },
+        "source_version": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+        }
+      }
+    },
+    "measurement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "value", "unit", "provenance"],
+      "properties": {
+        "id": { "$ref": "#/definitions/opaque_id" },
+        "value": { "type": "number", "minimum": -1000000000000, "maximum": 1000000000000 },
+        "unit": { "$ref": "#/definitions/unit_code" },
+        "provenance": { "$ref": "#/definitions/provenance" }
+      }
+    },
+    "horizon": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["periods", "unit"],
+      "properties": {
+        "periods": { "type": "integer", "minimum": 1, "maximum": 120 },
+        "unit": { "type": "string", "enum": ["day", "week", "month", "quarter", "year"] }
+      }
+    },
+    "assumption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "code", "provenance"],
+      "properties": {
+        "id": { "$ref": "#/definitions/opaque_id" },
+        "code": {
+          "type": "string",
+          "enum": [
+            "linear_relationship_assumed",
+            "divisibility_assumed",
+            "constant_capacity_assumed",
+            "complete_alternative_set_assumed",
+            "criteria_independence_assumed",
+            "other_owner_confirmed"
+          ]
+        },
+        "provenance": { "$ref": "#/definitions/provenance" }
+      }
+    },
+    "scenario": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "provenance", "overrides"],
+      "properties": {
+        "id": { "$ref": "#/definitions/opaque_id" },
+        "kind": { "type": "string", "enum": ["optimistic", "pessimistic"] },
+        "provenance": { "$ref": "#/definitions/provenance" },
+        "overrides": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["input_id", "value", "unit", "provenance"],
+            "properties": {
+              "input_id": { "$ref": "#/definitions/opaque_id" },
+              "value": { "type": "number", "minimum": -1000000000000, "maximum": 1000000000000 },
+              "unit": { "$ref": "#/definitions/unit_code" },
+              "provenance": { "$ref": "#/definitions/provenance" }
+            }
+          }
+        }
+      }
+    },
+    "common": {
+      "type": "object",
+      "required": ["schema_version", "problem_id", "family", "model", "assumptions", "scenarios"],
+      "properties": {
+        "schema_version": { "const": "or.problem-spec.v1" },
+        "problem_id": { "$ref": "#/definitions/opaque_id" },
+        "family": { "type": "string", "enum": ["allocation_lp", "portfolio_mip", "mcda_wsm"] },
+        "model": { "type": "object" },
+        "horizon": { "$ref": "#/definitions/horizon" },
+        "assumptions": {
+          "type": "array",
+          "maxItems": 100,
+          "items": { "$ref": "#/definitions/assumption" }
+        },
+        "scenarios": {
+          "type": "array",
+          "maxItems": 2,
+          "items": { "$ref": "#/definitions/scenario" }
+        }
+      }
+    },
+    "allocation_lp": {
+      "allOf": [
+        { "$ref": "#/definitions/common" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["family", "model"],
+          "properties": {
+            "schema_version": { "const": "or.problem-spec.v1" },
+            "problem_id": { "$ref": "#/definitions/opaque_id" },
+            "family": { "const": "allocation_lp" },
+            "horizon": { "$ref": "#/definitions/horizon" },
+            "assumptions": { "type": "array", "maxItems": 100, "items": { "$ref": "#/definitions/assumption" } },
+            "scenarios": { "type": "array", "maxItems": 2, "items": { "$ref": "#/definitions/scenario" } },
+            "model": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["objective", "variables", "constraints"],
+              "properties": {
+                "objective": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["sense", "unit", "terms"],
+                  "properties": {
+                    "sense": { "type": "string", "enum": ["maximize", "minimize"] },
+                    "unit": { "$ref": "#/definitions/unit_code" },
+                    "terms": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 500,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["variable_id", "coefficient"],
+                        "properties": {
+                          "variable_id": { "$ref": "#/definitions/opaque_id" },
+                          "coefficient": { "$ref": "#/definitions/measurement" }
+                        }
+                      }
+                    }
+                  }
+                },
+                "variables": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 500,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["id", "unit", "kind"],
+                    "properties": {
+                      "id": { "$ref": "#/definitions/opaque_id" },
+                      "unit": { "$ref": "#/definitions/unit_code" },
+                      "kind": { "type": "string", "enum": ["continuous"] },
+                      "lower_bound": { "$ref": "#/definitions/measurement" },
+                      "upper_bound": { "$ref": "#/definitions/measurement" }
+                    }
+                  }
+                },
+                "constraints": {
+                  "type": "array",
+                  "maxItems": 1000,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["id", "sense", "unit", "rhs", "terms"],
+                    "properties": {
+                      "id": { "$ref": "#/definitions/opaque_id" },
+                      "sense": { "type": "string", "enum": ["le", "ge", "eq"] },
+                      "unit": { "$ref": "#/definitions/unit_code" },
+                      "rhs": { "$ref": "#/definitions/measurement" },
+                      "terms": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 500,
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": ["variable_id", "coefficient"],
+                          "properties": {
+                            "variable_id": { "$ref": "#/definitions/opaque_id" },
+                            "coefficient": { "$ref": "#/definitions/measurement" }
+                          }
+                        }
+                      },
+                      "relaxation_policy": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["max_violation", "priority_weight"],
+                        "properties": {
+                          "max_violation": { "$ref": "#/definitions/measurement" },
+                          "priority_weight": { "$ref": "#/definitions/measurement" }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "portfolio_mip": {
+      "allOf": [
+        { "$ref": "#/definitions/common" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["family", "model"],
+          "properties": {
+            "schema_version": { "const": "or.problem-spec.v1" },
+            "problem_id": { "$ref": "#/definitions/opaque_id" },
+            "family": { "const": "portfolio_mip" },
+            "horizon": { "$ref": "#/definitions/horizon" },
+            "assumptions": { "type": "array", "maxItems": 100, "items": { "$ref": "#/definitions/assumption" } },
+            "scenarios": { "type": "array", "maxItems": 2, "items": { "$ref": "#/definitions/scenario" } },
+            "model": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["objective_sense", "objective_unit", "alternatives", "selection", "resource_constraints"],
+              "properties": {
+                "objective_sense": { "type": "string", "enum": ["maximize", "minimize"] },
+                "objective_unit": { "$ref": "#/definitions/unit_code" },
+                "alternatives": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 100,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["id", "objective_contribution", "eligible", "requires", "resources"],
+                    "properties": {
+                      "id": { "$ref": "#/definitions/opaque_id" },
+                      "objective_contribution": { "$ref": "#/definitions/measurement" },
+                      "eligible": { "type": "boolean" },
+                      "requires": { "type": "array", "maxItems": 100, "items": { "$ref": "#/definitions/opaque_id" } },
+                      "resources": {
+                        "type": "array",
+                        "maxItems": 100,
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": ["resource_id", "consumption"],
+                          "properties": {
+                            "resource_id": { "$ref": "#/definitions/opaque_id" },
+                            "consumption": { "$ref": "#/definitions/measurement" }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "selection": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["mode", "count"],
+                  "properties": {
+                    "mode": { "type": "string", "enum": ["exactly", "at_most"] },
+                    "count": { "type": "integer", "minimum": 0, "maximum": 100 }
+                  }
+                },
+                "resource_constraints": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 100,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["id", "sense", "unit", "rhs"],
+                    "properties": {
+                      "id": { "$ref": "#/definitions/opaque_id" },
+                      "sense": { "type": "string", "enum": ["le", "ge", "eq"] },
+                      "unit": { "$ref": "#/definitions/unit_code" },
+                      "rhs": { "$ref": "#/definitions/measurement" },
+                      "relaxation_policy": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["max_violation", "priority_weight"],
+                        "properties": {
+                          "max_violation": { "$ref": "#/definitions/measurement" },
+                          "priority_weight": { "$ref": "#/definitions/measurement" }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "mcda_wsm": {
+      "allOf": [
+        { "$ref": "#/definitions/common" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["family", "model"],
+          "properties": {
+            "schema_version": { "const": "or.problem-spec.v1" },
+            "problem_id": { "$ref": "#/definitions/opaque_id" },
+            "family": { "const": "mcda_wsm" },
+            "horizon": { "$ref": "#/definitions/horizon" },
+            "assumptions": { "type": "array", "maxItems": 100, "items": { "$ref": "#/definitions/assumption" } },
+            "scenarios": { "type": "array", "maxItems": 2, "items": { "$ref": "#/definitions/scenario" } },
+            "model": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["missing_value_policy", "constant_criterion_policy", "criteria", "alternatives"],
+              "properties": {
+                "missing_value_policy": { "type": "string", "enum": ["reject", "owner_confirmed_imputation"] },
+                "constant_criterion_policy": { "type": "string", "enum": ["equal_score", "exclude", "reject"] },
+                "criteria": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 50,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["id", "direction", "unit", "weight", "normalization"],
+                    "properties": {
+                      "id": { "$ref": "#/definitions/opaque_id" },
+                      "direction": { "type": "string", "enum": ["benefit", "cost"] },
+                      "unit": { "$ref": "#/definitions/unit_code" },
+                      "weight": { "$ref": "#/definitions/measurement" },
+                      "normalization": { "type": "string", "enum": ["min_max", "range", "ratio"] },
+                      "lower_bound": { "$ref": "#/definitions/measurement" },
+                      "upper_bound": { "$ref": "#/definitions/measurement" }
+                    }
+                  }
+                },
+                "alternatives": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 100,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["id", "scores"],
+                    "properties": {
+                      "id": { "$ref": "#/definitions/opaque_id" },
+                      "scores": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 50,
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": ["criterion_id", "input_id", "value", "unit", "provenance"],
+                          "properties": {
+                            "criterion_id": { "$ref": "#/definitions/opaque_id" },
+                            "input_id": { "$ref": "#/definitions/opaque_id" },
+                            "value": {
+                              "oneOf": [
+                                { "type": "number", "minimum": -1000000000000, "maximum": 1000000000000 },
+                                { "type": "null" }
+                              ]
+                            },
+                            "unit": { "$ref": "#/definitions/unit_code" },
+                            "provenance": { "$ref": "#/definitions/provenance" },
+                            "imputation": { "$ref": "#/definitions/measurement" }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

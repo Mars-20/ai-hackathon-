@@ -1,0 +1,13 @@
+{
+  "name": "@ai-os/or-engine-core",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Independent, contract-bound verification for OR solver results",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@ai-os/or-contracts": "1.0.0"
+  }
+}

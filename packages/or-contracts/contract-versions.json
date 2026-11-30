@@ -1,0 +1,13 @@
+{
+  "contract_package_version": "1.0.0",
+  "problem_spec": { "version": "or.problem-spec.v1", "schema": "schemas/problem-spec-v1.schema.json" },
+  "solve_request": { "version": "or.solve-request.v1", "schema": "schemas/solve-request-v1.schema.json" },
+  "solver_response": { "version": "or.solver-response.v1", "schema": "schemas/solver-response-v1.schema.json" },
+  "service_error": { "version": "or.service-error.v1", "schema": "schemas/service-error-v1.schema.json" },
+  "compatibility": {
+    "major_versions": "breaking changes require a new vN schema and an explicit adapter; additive optional properties are not permitted in v1 because additionalProperties is false",
+    "typescript_consumer": "apps/web",
+    "python_consumer": "services/or-engine",
+    "shared_validation_corpus": "fixtures"
+  }
+}

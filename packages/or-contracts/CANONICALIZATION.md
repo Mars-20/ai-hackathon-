@@ -1,0 +1,13 @@
+# Canonical bytes and digests
+
+`problem-spec-v1` digests use [RFC 8785 JSON Canonicalization Scheme (JCS)](https://www.rfc-editor.org/rfc/rfc8785) over UTF-8 bytes, then SHA-256. The wire representation is prefixed with `sha256:`. The same fixture corpus is the compatibility oracle for TypeScript and Python.
+
+The canonicalizer accepts only JSON values: null, booleans, finite IEEE-754 numbers, Unicode strings, arrays, and plain string-keyed objects. It rejects undefined, non-finite values, BigInt, functions, symbols, class instances, accessors, sparse arrays, cycles, and lone UTF-16 surrogates. Object keys follow ECMAScript/JCS UTF-16 code-unit sorting; array order is preserved; `-0` serializes as `0`. No Unicode normalization is applied.
+
+Confirmation digest input is a typed object containing the canonical spec digest and version, selected model key/version, and the approved assumption/scenario ID sets. Those ID sets are sorted before serialization so input ordering cannot change the approval digest. The confirmation digest is not an authorization token; the application must still verify actor role, immutable spec version, and approval state.
+
+## Unit contract
+
+V1 unit atoms, dimensions, and exact rational scales are maintained once in `schemas/units-v1.json` (`or.units.v1`); TypeScript reads this registry directly and the Python service must load the same file. Its grammar is a sorted product of atoms optionally divided by a sorted product (for example `EGP/item` or `kg*EGP/item`); whitespace, parentheses, exponents, unknown atoms, prefixes, and aliases are rejected. Matching compares dimensions and exact scale together, so `g` and `kg`, `minute` and `hour`, or currencies cannot be converted implicitly. LP terms require coefficient unit × variable unit = objective/constraint unit. MIP contributions must match the declared objective unit. WSM imputations must match their criterion unit.
+
+`problem-spec-v1.schema.json` is the canonical structural contract and is compiled at runtime by Ajv in TypeScript. The exported TypeScript discriminated union is a manually maintained API projection (not generated); compile-time `.test-d.ts` assertions verify family/model narrowing and prevent cross-family assignment. Runtime contract tests validate every shared fixture with the canonical Ajv schema; those same fixture files are the corpus Python must consume in task 2. Any schema/model change must update the typed projection and shared fixtures in the same change. This gives structural fixture validation and compile-time family guarantees, but does not mechanically prove full schema-to-TypeScript type equality.

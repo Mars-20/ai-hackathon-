@@ -172,8 +172,17 @@ export interface ErasureRequest {
  * `compliance-server.ts`.
  */
 export interface ErasureStore {
-  insert(request: ErasureRequest): Promise<void>;
-  enqueue(requestId: string, workspaceId: string, dueAt: string): Promise<void>;
+  /** Atomically fences the workspace and creates request + queue, or returns the fenced active request. */
+  beginErasure(request: ErasureRequest): Promise<{
+    status: "created" | "duplicate" | "blocked";
+    requestId?: string;
+    requestStatus?: ErasureRequest["status"];
+    requestedAt?: string;
+    softDeletedAt?: string | null;
+    hardDeleteDueAt?: string;
+    deletedTables?: string[];
+    reason?: string;
+  }>;
   /** Stamps `deleted_at` on every tenant row and returns the tables touched. */
   softDeleteWorkspace(workspaceId: string, at: string): Promise<string[]>;
   /** Removes the soft-deleted rows permanently and returns the tables touched. */
@@ -181,8 +190,10 @@ export interface ErasureStore {
   findRequest(requestId: string): Promise<ErasureRequest | null>;
   /** Requests whose hard-delete deadline has arrived. */
   findDue(now: string): Promise<ErasureRequest[]>;
-  markSoftDeleted(requestId: string, at: string): Promise<void>;
-  markCompleted(requestId: string, at: string, deletedTables: string[]): Promise<void>;
+  /** Returns false when OR retention/erasure/tombstone policy is pending. */
+  canHardDeleteWorkspace(workspaceId: string): Promise<boolean>;
+  markSoftDeleted(requestId: string, workspaceId: string, at: string, deletedTables: string[]): Promise<void>;
+  markCompleted(requestId: string, workspaceId: string, at: string, deletedTables: string[]): Promise<void>;
   markConfirmationRecorded(requestId: string, at: string): Promise<void>;
 }
 

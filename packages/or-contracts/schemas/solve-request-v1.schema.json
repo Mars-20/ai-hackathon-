@@ -1,0 +1,48 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://ai-os.invalid/or/schemas/solve-request-v1.schema.json",
+  "title": "OR Internal Solve Request v1",
+  "description": "Server-to-solver request. It intentionally has no workspace/user identifiers, prompts, names, URLs, or raw solver flags.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "request_id", "spec_digest", "confirmation", "model", "limits", "problem_spec"],
+  "properties": {
+    "schema_version": { "const": "or.solve-request.v1" },
+    "request_id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$" },
+    "spec_digest": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" },
+    "confirmation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["digest", "spec_version", "assumption_ids", "scenario_ids"],
+      "properties": {
+        "digest": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" },
+        "spec_version": { "type": "integer", "minimum": 1 },
+        "assumption_ids": { "type": "array", "maxItems": 100, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$" } },
+        "scenario_ids": { "type": "array", "maxItems": 2, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$" } }
+      }
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "version", "solver_profile_digest"],
+      "properties": {
+        "key": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-z][a-z0-9_]*$" },
+        "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+        "solver_profile_digest": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deadline_ms", "max_magnitude", "max_variables", "max_constraints", "seed"],
+      "properties": {
+        "deadline_ms": { "type": "integer", "minimum": 100, "maximum": 30000 },
+        "max_magnitude": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000000000000 },
+        "max_variables": { "type": "integer", "minimum": 1, "maximum": 500 },
+        "max_constraints": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "seed": { "type": "integer", "minimum": 0, "maximum": 2147483647 }
+      }
+    },
+    "problem_spec": { "$ref": "https://ai-os.invalid/or/schemas/problem-spec-v1.schema.json" }
+  }
+}

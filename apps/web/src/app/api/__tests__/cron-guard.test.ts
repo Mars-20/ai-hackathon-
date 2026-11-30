@@ -164,6 +164,8 @@ describe("the compliance cron jobs do not leak the reason of a failure", () => {
         deletedTables: ["startups"],
       }]),
       softDeleteWorkspace: vi.fn(async () => ["evidence"]),
+      markSoftDeleted: vi.fn(async () => {}),
+      canHardDeleteWorkspace: vi.fn(async () => true),
       hardDeleteWorkspace: vi.fn(async () => ["startups", "evidence"]),
       markCompleted: vi.fn(async () => {}),
       markConfirmationRecorded: vi.fn(async () => {}),
@@ -180,6 +182,7 @@ describe("the compliance cron jobs do not leak the reason of a failure", () => {
     expect(store.hardDeleteWorkspace).toHaveBeenCalledWith("workspace-1");
     expect(store.markCompleted).toHaveBeenCalledWith(
       "request-1",
+      "workspace-1",
       expect.any(String),
       ["startups", "evidence"],
     );
@@ -205,6 +208,8 @@ describe("the compliance cron jobs do not leak the reason of a failure", () => {
         if (workspaceId === "workspace-first") throw new Error("database detail");
         return [];
       }),
+      markSoftDeleted: vi.fn(async () => {}),
+      canHardDeleteWorkspace: vi.fn(async () => true),
       hardDeleteWorkspace: vi.fn(async () => []),
       markCompleted: vi.fn(async () => {}),
       markConfirmationRecorded: vi.fn(async () => {}),
@@ -220,12 +225,52 @@ describe("the compliance cron jobs do not leak the reason of a failure", () => {
     await expect(res.json()).resolves.toMatchObject({ completed: 1, failed: 1 });
     expect(store.softDeleteWorkspace).toHaveBeenCalledTimes(2);
     expect(store.markCompleted).toHaveBeenCalledTimes(1);
-    expect(store.markCompleted).toHaveBeenCalledWith("second", expect.any(String), []);
+    expect(store.markCompleted).toHaveBeenCalledWith(
+      "second",
+      "workspace-second",
+      expect.any(String),
+      [],
+    );
     expect(sendConfirmation).not.toHaveBeenCalled();
     expect(logged).toHaveBeenCalledWith("[cron/erasure-completion] request failed", {
       requestId: "first",
       errorName: "Error",
     });
+    logged.mockRestore();
+  });
+
+  it("keeps OR rows staged while the erasure policy is pending", async () => {
+    const dueRequest = {
+      id: "pending-policy",
+      workspaceId: "workspace-or",
+      requestedBy: "user-1",
+      requestedAt: "2026-10-01T00:00:00.000Z",
+      softDeletedAt: "2026-10-01T00:00:00.000Z",
+      hardDeleteDueAt: "2026-10-31T00:00:00.000Z",
+      status: "soft_deleted" as const,
+      confirmationEmail: null,
+      confirmationRecordedAt: null,
+      completedAt: null,
+      deletedTables: ["or_reports"],
+    };
+    const store = {
+      findDue: vi.fn(async () => [dueRequest]),
+      softDeleteWorkspace: vi.fn(async () => []),
+      markSoftDeleted: vi.fn(async () => {}),
+      canHardDeleteWorkspace: vi.fn(async () => false),
+      hardDeleteWorkspace: vi.fn(async () => []),
+      markCompleted: vi.fn(async () => {}),
+      markConfirmationRecorded: vi.fn(async () => {}),
+    };
+    mockedErasureStore.mockReturnValue(store as never);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const res = await erasureCompletionGET(cronRequest("/api/cron/erasure-completion"));
+
+    expect(res.status).toBe(500);
+    expect(store.canHardDeleteWorkspace).toHaveBeenCalledWith("workspace-or");
+    expect(store.hardDeleteWorkspace).not.toHaveBeenCalled();
+    expect(store.markCompleted).not.toHaveBeenCalled();
     logged.mockRestore();
   });
 });
