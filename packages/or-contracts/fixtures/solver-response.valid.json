@@ -1,0 +1,12 @@
+{
+  "schema_version": "or.solver-response.v1",
+  "request_id": "request_01",
+  "model_key": "allocation_lp_default",
+  "model_version": "1.0.0",
+  "status": "OPTIMAL",
+  "duration_ms": 17,
+  "incumbent_objective": 1000,
+  "best_bound": 1000,
+  "gap": 0,
+  "solution": { "family": "allocation_lp", "objective": 1000, "variables": [{ "id": "bread", "value": 10 }] }
+}

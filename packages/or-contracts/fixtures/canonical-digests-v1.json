@@ -1,0 +1,19 @@
+{
+  "schema_version": "or.canonical-digests.v1",
+  "canonicalization": "RFC8785-JCS",
+  "problem_spec": {
+    "fixture": "allocation-lp.valid.json",
+    "sha256": "032e03299d38c67837b04944ae2ad4e4fee851e96074bcbfdcdad74d87586362"
+  },
+  "confirmation": {
+    "input": {
+      "spec_digest": "sha256:032e03299d38c67837b04944ae2ad4e4fee851e96074bcbfdcdad74d87586362",
+      "spec_version": 1,
+      "model_key": "allocation_lp_default",
+      "model_version": "1.0.0",
+      "assumption_ids": ["assumption_linearity"],
+      "scenario_ids": ["scenario_pessimistic", "scenario_optimistic"]
+    },
+    "sha256": "b1f23c7ed5e60e687743ad1526e3da077b70f5925de31571cc78be8e578a34d6"
+  }
+}

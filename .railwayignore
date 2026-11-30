@@ -1,0 +1,20 @@
+# Exclude everything by default and include only the OR Engine build context.
+*
+!railway.toml
+!services
+services/*
+!services/or-engine
+services/or-engine/*
+!services/or-engine/Dockerfile
+!services/or-engine/pyproject.toml
+!services/or-engine/uv.lock
+!services/or-engine/app
+!services/or-engine/app/**
+!packages
+packages/*
+!packages/or-contracts
+packages/or-contracts/*
+!packages/or-contracts/schemas
+!packages/or-contracts/schemas/**
+!packages/or-contracts/fixtures
+!packages/or-contracts/fixtures/**

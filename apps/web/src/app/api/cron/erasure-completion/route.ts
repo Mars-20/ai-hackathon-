@@ -58,13 +58,26 @@ export async function GET(request: Request) {
               erasure.workspaceId,
               erasure.softDeletedAt ?? now.toISOString(),
             );
-        const hardDeleted = erasure.status === "completed"
-          ? []
-          : await store.hardDeleteWorkspace(erasure.workspaceId);
-        const deletedTables = [...new Set([...erasure.deletedTables, ...newlyStaged, ...hardDeleted])];
+        const deletedTables = [...new Set([...erasure.deletedTables, ...newlyStaged])];
+        if (erasure.status !== "completed") {
+          await store.markSoftDeleted(
+            erasure.id,
+            erasure.workspaceId,
+            erasure.softDeletedAt ?? now.toISOString(),
+            deletedTables,
+          );
+        }
+        let hardDeleted: string[] = [];
+        if (erasure.status !== "completed") {
+          if (!await store.canHardDeleteWorkspace(erasure.workspaceId)) {
+            throw new Error("erasure blocked by pending OR privacy policy");
+          }
+          hardDeleted = await store.hardDeleteWorkspace(erasure.workspaceId);
+        }
+        const allDeletedTables = [...new Set([...deletedTables, ...hardDeleted])];
 
         if (erasure.status !== "completed") {
-          await store.markCompleted(erasure.id, now.toISOString(), deletedTables);
+          await store.markCompleted(erasure.id, erasure.workspaceId, now.toISOString(), allDeletedTables);
         }
 
         if (erasure.confirmationEmail) {
@@ -72,7 +85,7 @@ export async function GET(request: Request) {
             requestId: erasure.id,
             email: erasure.confirmationEmail,
             workspaceId: erasure.workspaceId,
-            deletedTables,
+            deletedTables: allDeletedTables,
             completedAt: now.toISOString(),
           });
           await sender.send(confirmation);

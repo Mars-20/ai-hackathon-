@@ -1,0 +1,98 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://ai-os.invalid/or/schemas/solver-response-v1.schema.json",
+  "title": "OR Internal Solver Response v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "request_id", "model_key", "model_version", "status", "duration_ms"],
+  "properties": {
+    "schema_version": { "const": "or.solver-response.v1" },
+    "request_id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$" },
+    "model_key": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-z][a-z0-9_]*$" },
+    "model_version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "status": {
+      "type": "string",
+      "enum": ["OPTIMAL", "FEASIBLE", "INFEASIBLE", "UNBOUNDED", "TIMEOUT_WITH_FEASIBLE", "TIMEOUT_NO_SOLUTION", "UNKNOWN", "MODEL_INVALID", "NUMERICAL_ERROR", "CANCELLED", "SERVICE_ERROR", "VERIFICATION_FAILED", "UNSUPPORTED_SIZE"]
+    },
+    "duration_ms": { "type": "integer", "minimum": 0, "maximum": 300000 },
+    "incumbent_objective": { "type": "number", "minimum": -1000000000000, "maximum": 1000000000000 },
+    "best_bound": { "type": "number", "minimum": -1000000000000, "maximum": 1000000000000 },
+    "gap": { "type": ["number", "null"], "minimum": 0, "maximum": 1000000000000 },
+    "solution": {
+      "oneOf": [
+        { "$ref": "#/definitions/allocation_lp_solution" },
+        { "$ref": "#/definitions/portfolio_mip_solution" },
+        { "$ref": "#/definitions/mcda_wsm_solution" }
+      ]
+    },
+    "failure_code": { "type": "string", "enum": ["INVALID_INPUT", "UNSUPPORTED_MODEL", "RESOURCE_LIMIT", "DEADLINE_EXCEEDED", "CANCELLED", "SOLVER_FAILURE", "INTERNAL_ERROR"] }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "status": { "enum": ["OPTIMAL", "FEASIBLE", "TIMEOUT_WITH_FEASIBLE"] } }, "required": ["status"] },
+      "then": { "properties": { "solution": {} }, "required": ["solution"] },
+      "else": { "not": { "required": ["solution"] } }
+    },
+    {
+      "if": { "properties": { "solution": { "type": "object", "properties": { "family": { "const": "mcda_wsm" } } } }, "required": ["solution"] },
+      "then": {
+        "properties": { "status": { "const": "FEASIBLE" }, "gap": {}, "best_bound": {}, "incumbent_objective": {} },
+        "not": { "anyOf": [{ "required": ["gap"] }, { "required": ["best_bound"] }, { "required": ["incumbent_objective"] }] }
+      }
+    }
+  ],
+  "definitions": {
+    "allocation_lp_solution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["family", "objective", "variables"],
+      "properties": {
+        "family": { "const": "allocation_lp" },
+        "objective": { "type": "number", "minimum": -1000000000000, "maximum": 1000000000000 },
+        "variables": { "type": "array", "maxItems": 500, "items": { "$ref": "#/definitions/named_value" } }
+      }
+    },
+    "portfolio_mip_solution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["family", "objective", "selected_alternative_ids"],
+      "properties": {
+        "family": { "const": "portfolio_mip" },
+        "objective": { "type": "number", "minimum": -1000000000000, "maximum": 1000000000000 },
+        "selected_alternative_ids": { "type": "array", "maxItems": 100, "items": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$" } }
+      }
+    },
+    "mcda_wsm_solution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["family", "ranked_alternatives"],
+      "properties": {
+        "family": { "const": "mcda_wsm" },
+        "ranked_alternatives": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["alternative_id", "score", "rank"],
+            "properties": {
+              "alternative_id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$" },
+              "score": { "type": "number", "minimum": -1000000000000, "maximum": 1000000000000 },
+              "rank": { "type": "integer", "minimum": 1, "maximum": 100 }
+            }
+          }
+        }
+      }
+    },
+    "named_value": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "value"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$" },
+        "value": { "type": "number", "minimum": -1000000000000, "maximum": 1000000000000 }
+      }
+    }
+  }
+}

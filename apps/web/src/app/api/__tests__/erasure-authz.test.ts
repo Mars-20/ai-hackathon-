@@ -82,10 +82,15 @@ describe("the erasure endpoint only accepts an owner", () => {
     vi.clearAllMocks();
     mockedService.mockReturnValue(serviceClientWithRequest());
     mockedStore.mockReturnValue({
-      insert: vi.fn(async () => {}),
+      beginErasure: vi.fn(async (request) => ({
+        status: "created" as const,
+        requestId: request.id,
+        requestedAt: request.requestedAt,
+        hardDeleteDueAt: request.hardDeleteDueAt,
+        deletedTables: [],
+      })),
       softDeleteWorkspace: vi.fn(async () => []),
       markSoftDeleted: vi.fn(async () => {}),
-      enqueue: vi.fn(async () => {}),
     } as never);
   });
 
@@ -126,14 +131,18 @@ describe("the erasure endpoint only accepts an owner", () => {
 
   it("returns the existing open request instead of duplicating deletion work", async () => {
     mockedUserClient.mockReturnValue(userClientWithRole("owner"));
-    mockedService.mockReturnValue(serviceClientWithRequest({
-      id: "request-1",
-      status: "soft_deleted",
-      requested_at: "2026-11-01T00:00:00.000Z",
-      soft_deleted_at: "2026-11-01T00:00:00.000Z",
-      hard_delete_due_at: "2026-12-01T00:00:00.000Z",
-      deleted_tables: ["startups"],
+    const beginErasure = vi.fn(async () => ({
+      status: "duplicate" as const,
+      requestId: "request-1",
+      requestStatus: "soft_deleted" as const,
+      requestedAt: "2026-11-01T00:00:00.000Z",
+      softDeletedAt: "2026-11-01T00:00:00.000Z",
+      hardDeleteDueAt: "2026-12-01T00:00:00.000Z",
+      deletedTables: ["startups"],
     }));
+    const softDeleteWorkspace = vi.fn(async () => []);
+    const markSoftDeleted = vi.fn(async () => {});
+    mockedStore.mockReturnValue({ beginErasure, softDeleteWorkspace, markSoftDeleted } as never);
 
     const res = await erasurePOST(request(), { params });
     expect(res.status).toBe(202);
@@ -144,15 +153,17 @@ describe("the erasure endpoint only accepts an owner", () => {
       status: "soft_deleted",
     });
     const store = mockedStore.mock.results[0]?.value;
-    expect(store.insert).not.toHaveBeenCalled();
-    expect(store.softDeleteWorkspace).not.toHaveBeenCalled();
+    expect(beginErasure).toHaveBeenCalledOnce();
+    expect(softDeleteWorkspace).toHaveBeenCalledOnce();
+    expect(markSoftDeleted).toHaveBeenCalledOnce();
+    expect(store.beginErasure).toHaveBeenCalledOnce();
   });
 
   it("does not leak the reason of a failure", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     mockedUserClient.mockReturnValue(userClientWithRole("owner"));
     mockedStore.mockReturnValue({
-      insert: vi.fn(async () => {
+      beginErasure: vi.fn(async () => {
         throw new Error("erasure row 7 could not be written");
       }),
     } as never);

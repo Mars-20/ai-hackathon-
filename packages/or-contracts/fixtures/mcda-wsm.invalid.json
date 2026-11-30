@@ -1,0 +1,25 @@
+{
+  "schema_version": "or.problem-spec.v1",
+  "problem_id": "problem_wsm_invalid",
+  "family": "mcda_wsm",
+  "assumptions": [],
+  "scenarios": [],
+  "model": {
+    "missing_value_policy": "reject",
+    "constant_criterion_policy": "reject",
+    "criteria": [
+      { "id": "quality", "direction": "benefit", "weight": { "id": "weight_quality", "value": 0.6, "unit": "1", "provenance": { "source_type": "user_confirmed", "source_ref": "source_1" } }, "normalization": "min_max" },
+      { "id": "cost", "direction": "cost", "weight": { "id": "weight_cost", "value": 0.3, "unit": "1", "provenance": { "source_type": "user_confirmed", "source_ref": "source_1" } }, "normalization": "min_max" }
+    ],
+    "alternatives": [
+      { "id": "option_a", "scores": [
+        { "criterion_id": "quality", "input_id": "quality_a", "value": 8, "unit": "score", "provenance": { "source_type": "user_confirmed", "source_ref": "source_1" } },
+        { "criterion_id": "cost", "input_id": "cost_a", "value": 20, "unit": "EGP", "provenance": { "source_type": "user_confirmed", "source_ref": "source_1" } }
+      ] },
+      { "id": "option_b", "scores": [
+        { "criterion_id": "quality", "input_id": "quality_b", "value": 7, "unit": "score", "provenance": { "source_type": "user_confirmed", "source_ref": "source_1" } },
+        { "criterion_id": "cost", "input_id": "cost_b", "value": 18, "unit": "EGP", "provenance": { "source_type": "user_confirmed", "source_ref": "source_1" } }
+      ] }
+    ]
+  }
+}

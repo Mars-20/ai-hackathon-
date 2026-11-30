@@ -1,0 +1,23 @@
+{
+  "schema_version": "or.problem-spec.v1",
+  "problem_id": "problem_mip_001",
+  "family": "portfolio_mip",
+  "horizon": { "periods": 12, "unit": "month" },
+  "assumptions": [
+    { "id": "assumption_set_complete", "code": "complete_alternative_set_assumed", "provenance": { "source_type": "user_confirmed", "source_ref": "src_owner_02" } }
+  ],
+  "scenarios": [],
+  "model": {
+    "objective_sense": "maximize",
+    "objective_unit": "EGP",
+    "alternatives": [
+      { "id": "project_a", "objective_contribution": { "id": "value_a", "value": 120, "unit": "EGP", "provenance": { "source_type": "document_extracted", "source_ref": "src_portfolio_v1", "source_version": "1" } }, "eligible": true, "requires": [], "resources": [{ "resource_id": "engineering_hours", "consumption": { "id": "hours_a", "value": 4, "unit": "hour", "provenance": { "source_type": "document_extracted", "source_ref": "src_portfolio_v1" } } }] },
+      { "id": "project_b", "objective_contribution": { "id": "value_b", "value": 90, "unit": "EGP", "provenance": { "source_type": "document_extracted", "source_ref": "src_portfolio_v1", "source_version": "1" } }, "eligible": true, "requires": [], "resources": [{ "resource_id": "engineering_hours", "consumption": { "id": "hours_b", "value": 3, "unit": "hour", "provenance": { "source_type": "document_extracted", "source_ref": "src_portfolio_v1" } } }] },
+      { "id": "project_c", "objective_contribution": { "id": "value_c", "value": 75, "unit": "EGP", "provenance": { "source_type": "document_extracted", "source_ref": "src_portfolio_v1", "source_version": "1" } }, "eligible": true, "requires": ["project_a"], "resources": [{ "resource_id": "engineering_hours", "consumption": { "id": "hours_c", "value": 2, "unit": "hour", "provenance": { "source_type": "document_extracted", "source_ref": "src_portfolio_v1" } } }] }
+    ],
+    "selection": { "mode": "at_most", "count": 2 },
+    "resource_constraints": [
+      { "id": "engineering_hours", "sense": "le", "unit": "hour", "rhs": { "id": "hours_available", "value": 6, "unit": "hour", "provenance": { "source_type": "user_confirmed", "source_ref": "src_owner_02" } }, "relaxation_policy": { "max_violation": { "id": "hours_max_slack", "value": 1, "unit": "hour", "provenance": { "source_type": "user_confirmed", "source_ref": "src_owner_02" } }, "priority_weight": { "id": "hours_priority", "value": 2, "unit": "1", "provenance": { "source_type": "user_confirmed", "source_ref": "src_owner_02" } } } }
+    ]
+  }
+}

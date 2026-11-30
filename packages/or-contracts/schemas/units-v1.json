@@ -1,0 +1,27 @@
+{
+  "schema_version": "or.units.v1",
+  "grammar": "atom ( * atom )* ( / atom ( * atom )* )?; factors sorted lexicographically; no whitespace, parentheses, exponents, aliases, or implicit conversions",
+  "atoms": {
+    "1": { "dimensions": {}, "scale_numerator": 1, "scale_denominator": 1 },
+    "item": { "dimensions": { "item": 1 }, "scale_numerator": 1, "scale_denominator": 1 },
+    "kg": { "dimensions": { "mass": 1 }, "scale_numerator": 1, "scale_denominator": 1 },
+    "g": { "dimensions": { "mass": 1 }, "scale_numerator": 1, "scale_denominator": 1000 },
+    "tonne": { "dimensions": { "mass": 1 }, "scale_numerator": 1000, "scale_denominator": 1 },
+    "L": { "dimensions": { "volume": 1 }, "scale_numerator": 1, "scale_denominator": 1 },
+    "mL": { "dimensions": { "volume": 1 }, "scale_numerator": 1, "scale_denominator": 1000 },
+    "m3": { "dimensions": { "volume": 1 }, "scale_numerator": 1000, "scale_denominator": 1 },
+    "m": { "dimensions": { "length": 1 }, "scale_numerator": 1, "scale_denominator": 1 },
+    "cm": { "dimensions": { "length": 1 }, "scale_numerator": 1, "scale_denominator": 100 },
+    "km": { "dimensions": { "length": 1 }, "scale_numerator": 1000, "scale_denominator": 1 },
+    "second": { "dimensions": { "time": 1 }, "scale_numerator": 1, "scale_denominator": 1 },
+    "minute": { "dimensions": { "time": 1 }, "scale_numerator": 60, "scale_denominator": 1 },
+    "hour": { "dimensions": { "time": 1 }, "scale_numerator": 3600, "scale_denominator": 1 },
+    "day": { "dimensions": { "time": 1 }, "scale_numerator": 86400, "scale_denominator": 1 },
+    "week": { "dimensions": { "time": 1 }, "scale_numerator": 604800, "scale_denominator": 1 },
+    "EGP": { "dimensions": { "currency:EGP": 1 }, "scale_numerator": 1, "scale_denominator": 1 },
+    "USD": { "dimensions": { "currency:USD": 1 }, "scale_numerator": 1, "scale_denominator": 1 },
+    "EUR": { "dimensions": { "currency:EUR": 1 }, "scale_numerator": 1, "scale_denominator": 1 },
+    "score": { "dimensions": { "score": 1 }, "scale_numerator": 1, "scale_denominator": 1 },
+    "percent": { "dimensions": {}, "scale_numerator": 1, "scale_denominator": 100 }
+  }
+}

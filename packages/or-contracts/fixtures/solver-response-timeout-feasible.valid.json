@@ -1,0 +1,17 @@
+{
+  "schema_version": "or.solver-response.v1",
+  "request_id": "request_timeout_01",
+  "model_key": "allocation_lp_default",
+  "model_version": "1.0.0",
+  "status": "TIMEOUT_WITH_FEASIBLE",
+  "duration_ms": 19999,
+  "incumbent_objective": 2400,
+  "solution": {
+    "family": "allocation_lp",
+    "objective": 2400,
+    "variables": [
+      { "id": "bread", "value": 24 },
+      { "id": "cake", "value": 20 }
+    ]
+  }
+}

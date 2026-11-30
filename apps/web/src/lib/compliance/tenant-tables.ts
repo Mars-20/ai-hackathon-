@@ -1,9 +1,9 @@
 // Registry of the tenant-owned tables.
 //
-// This module is pure. It mirrors `public.tenant_data_tables` from
-// `supabase/migrations/20261021000001_compliance_privacy.sql`. A test asserts
-// the two registries stay byte-for-byte equivalent, so any new tenant table
-// must be added in both places.
+// This module is pure. It mirrors `public.tenant_data_tables` from the
+// compliance migration plus additive feature migrations. Static tests assert
+// the merged SQL registry stays equivalent, so tenant tables must be added to
+// both the owning migration and this catalog.
 
 export type TenantScopeKind = "direct" | "hop";
 
@@ -146,6 +146,127 @@ export const TENANT_DATA_TABLES: readonly TenantTable[] = [
     softDeleteColumn: "deleted_at",
     retentionManaged: true,
     erasureManaged: true,
+  },
+  {
+    tableName: "or_decisions",
+    scopeKind: "direct",
+    hopChain: [],
+    primaryKey: ["id"],
+    createdAtColumn: "created_at",
+    softDeleteColumn: "deleted_at",
+    retentionManaged: false,
+    erasureManaged: true,
+  },
+  {
+    tableName: "or_job_queue",
+    scopeKind: "direct",
+    hopChain: [],
+    primaryKey: ["id"],
+    createdAtColumn: "created_at",
+    softDeleteColumn: "deleted_at",
+    retentionManaged: false,
+    erasureManaged: true,
+  },
+  {
+    tableName: "or_jobs",
+    scopeKind: "direct",
+    hopChain: [],
+    primaryKey: ["id"],
+    createdAtColumn: "created_at",
+    softDeleteColumn: "deleted_at",
+    retentionManaged: false,
+    erasureManaged: true,
+  },
+  {
+    tableName: "or_outcomes",
+    scopeKind: "direct",
+    hopChain: [],
+    primaryKey: ["id"],
+    createdAtColumn: "created_at",
+    softDeleteColumn: "deleted_at",
+    retentionManaged: false,
+    erasureManaged: true,
+  },
+  {
+    tableName: "or_problem_specs",
+    scopeKind: "direct",
+    hopChain: [],
+    primaryKey: ["id"],
+    createdAtColumn: "created_at",
+    softDeleteColumn: "deleted_at",
+    retentionManaged: false,
+    erasureManaged: true,
+  },
+  {
+    tableName: "or_reports",
+    scopeKind: "direct",
+    hopChain: [],
+    primaryKey: ["id"],
+    createdAtColumn: "created_at",
+    softDeleteColumn: "deleted_at",
+    retentionManaged: false,
+    erasureManaged: true,
+  },
+  {
+    tableName: "or_requests",
+    scopeKind: "direct",
+    hopChain: [],
+    primaryKey: ["id"],
+    createdAtColumn: "created_at",
+    softDeleteColumn: "deleted_at",
+    retentionManaged: false,
+    erasureManaged: true,
+  },
+  {
+    tableName: "or_runs",
+    scopeKind: "direct",
+    hopChain: [],
+    primaryKey: ["id"],
+    createdAtColumn: "created_at",
+    softDeleteColumn: "deleted_at",
+    retentionManaged: false,
+    erasureManaged: true,
+  },
+  {
+    tableName: "or_sync_drafts",
+    scopeKind: "direct",
+    hopChain: [],
+    primaryKey: ["id"],
+    createdAtColumn: "created_at",
+    softDeleteColumn: "deleted_at",
+    retentionManaged: false,
+    erasureManaged: true,
+  },
+  {
+    tableName: "or_sync_keys",
+    scopeKind: "direct",
+    hopChain: [],
+    primaryKey: ["id"],
+    createdAtColumn: "created_at",
+    softDeleteColumn: "deleted_at",
+    retentionManaged: false,
+    erasureManaged: true,
+  },
+  {
+    tableName: "or_worker_tickets",
+    scopeKind: "direct",
+    hopChain: [],
+    primaryKey: ["jti"],
+    createdAtColumn: "created_at",
+    softDeleteColumn: "deleted_at",
+    retentionManaged: false,
+    erasureManaged: true,
+  },
+  {
+    tableName: "or_workspace_fences",
+    scopeKind: "direct",
+    hopChain: [],
+    primaryKey: ["id"],
+    createdAtColumn: "created_at",
+    softDeleteColumn: null,
+    retentionManaged: false,
+    // Control plane state must survive finalization until workspace cascade.
+    erasureManaged: false,
   },
   {
     tableName: "prospects",

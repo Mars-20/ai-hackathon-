@@ -1,0 +1,16 @@
+{
+  "name": "@ai-os/or-contracts",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Versioned JSON Schema and shared fixtures for the OR solver boundary",
+  "exports": {
+    ".": "./src/index.ts",
+    "./schemas/*": "./schemas/*",
+    "./units-v1.json": "./schemas/units-v1.json",
+    "./fixtures/*": "./fixtures/*"
+  },
+  "dependencies": {
+    "ajv": "^8.17.1"
+  }
+}
