@@ -430,7 +430,9 @@
       "source": "Source",
       "successCriteria": "Success criteria",
       "targetSample": "Target sample",
-      "timeToRun": "Time to run"
+      "timeToRun": "Time to run",
+      "warningLeading": "Leading question: implies a desired answer. Rewrite it as open-ended (e.g. 'How do you currently handle X?')",
+      "warningHypothetical": "Hypothetical question: ask about past behavior instead (The Mom Test principle). Add 'Tell me about the last time…' framing."
     },
     "controls": {
       "examples": [
@@ -1379,7 +1381,8 @@
         "targetAmount": "Target Check",
         "instrument": "Instrument",
         "valuationCap": "Valuation Cap",
-        "useOfProceeds": "Use of Proceeds"
+        "useOfProceeds": "Use of Proceeds",
+        "moatNote": "High switching barriers with deeply embedded automated operations."
       },
       "onePager": {
         "title": "Executive One-Pager",
@@ -1425,7 +1428,8 @@
     "totalResponses": "Total Responses: {count}",
     "commitmentCount": "Commitment / Contacts: {count}",
     "timeGivenCount": "Time given: {count}",
-    "realtimeBadge": "Feeds Go/Stop gate in real time"
+    "realtimeBadge": "Feeds Go/Stop gate in real time",
+    "poweredBy": "Powered by"
   },
   "publicMemo": {
     "verifiedAudit": "Verified Anti-Hallucination Audit · Validation Copilot",
@@ -1442,7 +1446,8 @@
     "ctaTitle": "Want to validate your own idea with real proof?",
     "ctaDesc": "Use Validation Copilot to map risks and test real market evidence before writing a single line of production code.",
     "ctaButton": "Start Validating Free Now",
-    "notFound": "Validation memo not found or access revoked"
+    "notFound": "Validation memo not found or access revoked",
+    "verifiedBy": "Verified by"
   },
   "insights": {
     "responseDrop": "Response rate dropped",
@@ -1606,6 +1611,14 @@
         "pdplConsent": "Explicit consent text is mandatory under PDPL Law 151/2020.",
         "unauthorized": "Please sign in to use the Landing Page Agent."
       }
+    },
+    "hub": {
+      "title": "AI Agents Hub",
+      "hrDesc": "Job specs, interview questions, offer letters",
+      "socialDesc": "Brand voice, post copy, calendars",
+      "landingDesc": "Section copy & PDPL consent",
+      "filesTitle": "Files Hub",
+      "filesDesc": "Parse, analyze & generate all file types"
     }
   }
 }

@@ -274,6 +274,8 @@ export default function AssistantPanel({
           message: text,
           conversation_id: activeId ?? undefined,
           client_message_id: key,
+          // Bilingual: drives the assistant's reply language (body > cookie)
+          locale: panelLocale,
         }),
         signal: abortRef.current.signal,
       });

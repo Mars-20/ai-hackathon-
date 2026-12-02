@@ -79,12 +79,16 @@ export interface QuestionValidationResult {
   isLeading: boolean;
   isHypotheticalOnly: boolean;
   hasPastBehavior: boolean;
+  /** Bilingual warning keys — translated at render time via i18n. */
+  warningKeys: Array<"leading" | "hypothetical">;
+  /** English machine strings — trace/audit surfaces only, never rendered raw. */
   warnings: string[];
   approved: boolean;
 }
 
 export function validateQuestion(question: string): QuestionValidationResult {
   const warnings: string[] = [];
+  const warningKeys: Array<"leading" | "hypothetical"> = [];
 
   const isLeading = LEADING_PATTERNS.some((p) => p.test(question));
   const isHypotheticalOnly =
@@ -93,11 +97,13 @@ export function validateQuestion(question: string): QuestionValidationResult {
   const hasPastBehavior = PAST_BEHAVIOR_PATTERNS.some((p) => p.test(question));
 
   if (isLeading) {
+    warningKeys.push("leading");
     warnings.push(
       "Leading question: implies a desired answer. Rewrite as open-ended (e.g. 'How do you currently handle X?')"
     );
   }
   if (isHypotheticalOnly) {
+    warningKeys.push("hypothetical");
     warnings.push(
       "Hypothetical-only question: ask about past behavior instead (The Mom Test principle). Add 'Tell me about the last time...' framing."
     );
@@ -107,6 +113,7 @@ export function validateQuestion(question: string): QuestionValidationResult {
     isLeading,
     isHypotheticalOnly,
     hasPastBehavior,
+    warningKeys,
     warnings,
     approved: !isLeading && !isHypotheticalOnly,
   };

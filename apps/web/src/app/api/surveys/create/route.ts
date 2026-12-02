@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient, createServiceRoleClient } from "@/lib/supabase/server";
 import { generateSurveyToken, buildSurveyShareLinks, type SurveyQuestion } from "@/lib/surveys";
+import { resolveLocale } from "@/lib/reports-csv";
 
 export async function POST(request: NextRequest) {
   try {
@@ -89,7 +90,10 @@ export async function POST(request: NextRequest) {
     }
 
     const origin = request.nextUrl.origin;
-    const shareLinks = buildSurveyShareLinks(origin, token, title, "ar");
+    // Share links follow the founder's UI locale (NEXT_LOCALE cookie >
+    // Accept-Language) instead of a hardcoded "ar".
+    const founderLocale = resolveLocale(request);
+    const shareLinks = buildSurveyShareLinks(origin, token, title, founderLocale);
 
     return NextResponse.json({
       survey,
