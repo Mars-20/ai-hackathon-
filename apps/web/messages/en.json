@@ -666,7 +666,8 @@
       "threadCap": "This conversation is full ({max} messages). Start a new chat to continue.",
       "sensitiveContent": "This answer couldn't be shown (sensitive content). Rephrase and try again.",
       "rateLimited": "Too many requests — wait a bit then retry{wait}.",
-      "requestFailed": "Request failed ({status})"
+      "requestFailed": "Request failed ({status})",
+      "modelUnavailable": "AI providers temporarily unavailable. Please retry shortly."
     },
     "samples": [
       "What is the strongest evidence supporting my idea?",

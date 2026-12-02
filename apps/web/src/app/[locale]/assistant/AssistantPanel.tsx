@@ -359,9 +359,11 @@ export default function AssistantPanel({
               break;
             case "error":
               setError(
-                typeof data.message === "string" && data.message
-                  ? data.message
-                  : tAsst("errors.failed")
+                data.code === "MODEL_UNAVAILABLE"
+                  ? tAsst("errors.modelUnavailable")
+                  : typeof data.message === "string" && data.message
+                    ? data.message
+                    : tAsst("errors.failed")
               );
               break;
           }
