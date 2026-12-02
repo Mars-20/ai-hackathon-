@@ -55,6 +55,8 @@ export const buildQuestionBankArgs = z.object({
    */
   evaluation_dimensions: z.array(evaluationDimensionSchema).min(1).max(8),
   questions_per_dimension: z.number().int().min(1).max(5),
+  /** Output language for generated question text. */
+  language: z.enum(["arabic", "english"]).optional(),
 });
 
 export const validateInterviewQuestionArgs = z.object({
@@ -72,6 +74,8 @@ export const scoreInterviewResponseArgs = z.object({
   candidate_response: z.string().min(1).max(5000),
   evaluation_dimension: z.string().min(2).max(100),
   rubric_pass_criteria: z.string().min(10).max(300),
+  /** Output language for assessor notes. */
+  language: z.enum(["arabic", "english"]).optional(),
 });
 
 export const synthesizeCandidateFeedbackArgs = z.object({
@@ -91,6 +95,8 @@ export const synthesizeCandidateFeedbackArgs = z.object({
       assessorNotes: z.string().max(1000),
     })
   ).min(1),
+  /** Output language for feedback summary text. */
+  language: z.enum(["arabic", "english"]).optional(),
 });
 
 export const draftOfferLetterArgs = z.object({

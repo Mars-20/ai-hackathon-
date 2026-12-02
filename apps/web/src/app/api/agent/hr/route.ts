@@ -111,27 +111,38 @@ function computeStarScore(response: string, rubricPassCriteria: string): number 
 /**
  * Returns a stage-appropriate, dimension-specific interview question.
  * Avoids the single-template bug where all questions were identical.
+ * Bilingual: Arabic output when lang === "arabic".
  */
 function buildQuestionForStageAndDimension(
   stage: string,
   dimension: string,
   passCriteria: string,
-  index: number
+  index: number,
+  lang: "arabic" | "english" = "english"
 ): string {
   const dimLower = dimension.toLowerCase();
+  const isAr = lang === "arabic";
 
   if (stage === "offer") {
     // Offer stage → motivation and expectation questions, NOT STAR behavioural
-    const offerQuestions = [
+    const offerQuestionsEn = [
       `What specifically excites you about this role in terms of ${dimension}?`,
       `How do you see yourself contributing to ${dimension} in your first 90 days?`,
       `What are your expectations regarding ${dimension} support and growth here?`,
     ];
-    return offerQuestions[index % offerQuestions.length];
+    const offerQuestionsAr = [
+      `إيه اللي بيحمّسك تحديداً في الدور ده من ناحية ${dimension}؟`,
+      `شايف نفسك بتهتم بإيه في ${dimension} خلال أول ٩٠ يوم؟`,
+      `متوقعاتك إيه بخصوص دعم ونمو ${dimension} هنا؟`,
+    ];
+    const qs = isAr ? offerQuestionsAr : offerQuestionsEn;
+    return qs[index % qs.length];
   }
 
   if (stage === "phone_screen" || stage === "initial") {
-    return `Can you briefly walk me through your experience with ${dimension}? What was the most impactful situation?`;
+    return isAr
+      ? `تحب تحكي لينا باختصار عن خبرتك في ${dimension}؟ وإيه أهم موقف أثّرت فيه؟`
+      : `Can you briefly walk me through your experience with ${dimension}? What was the most impactful situation?`;
   }
 
   if (stage === "case_study" || stage === "technical") {
@@ -140,16 +151,29 @@ function buildQuestionForStageAndDimension(
       dimLower.includes("engineering") ||
       dimLower.includes("coding")
     ) {
-      return index === 0
-        ? `Describe a specific technical problem you solved that relates to ${dimension}. What was your approach and what did you measure?`
-        : `Walk me through the trade-offs you considered when solving a ${dimension} challenge. What would you do differently today?`;
+      return isAr
+        ? (index === 0
+            ? `احكِ لينا عن مشكلة تقنية حقيقية حللتها بخصوص ${dimension}. إيه كان أسلوبك وإيه اللي قِستَه؟`
+            : `خُدنا في المفاضلات اللي فكرت فيها وأنت بتحل تحدي ${dimension}. إيه اللي كنت هتعمله بشكل مختلف النهارده؟`)
+        : (index === 0
+            ? `Describe a specific technical problem you solved that relates to ${dimension}. What was your approach and what did you measure?`
+            : `Walk me through the trade-offs you considered when solving a ${dimension} challenge. What would you do differently today?`);
     }
-    return index === 0
-      ? `Give a concrete example of a time your ${dimension} directly changed an outcome. What was the measurable result?`
-      : `Describe a failure related to ${dimension}. What did you learn and how did you change your approach?`;
+    return isAr
+      ? (index === 0
+          ? `جيب مثال ملموس لما ${dimension} بتاعتك غيّرت نتيجة بشكل مباشر. إيه النتيجة المقيسة؟`
+          : `احكِ عن فشل بخصوص ${dimension}. اتعلمت إيه وغيّرت أسلوبك إزاي؟`)
+      : (index === 0
+          ? `Give a concrete example of a time your ${dimension} directly changed an outcome. What was the measurable result?`
+          : `Describe a failure related to ${dimension}. What did you learn and how did you change your approach?`);
   }
 
   // Default: behavioural STAR for final / cultural fit / general
+  if (isAr) {
+    return index === 0
+      ? `احكِ لينا عن مرة محددة أظهرت فيها ${dimension}. إيه كان الموقف، ودورك بالظبط، والنتيجة المقيسة؟`
+      : `وصف أصعب موقف واجهته بخصوص ${dimension}. اتعاملت معاه إزاي، وإيه المعايير دي: "${passCriteria.slice(0, 80)}" اللي وجّهت أسلوبك؟`;
+  }
   return index === 0
     ? `Tell me about a specific time when you demonstrated ${dimension}. What was the situation, your exact contribution, and the measurable outcome?`
     : `Describe the most challenging situation you faced regarding ${dimension}. How did you handle it, and what criteria: "${passCriteria.slice(0, 80)}" specifically guided your approach?`;
@@ -212,6 +236,7 @@ function adaptHrUiPayload(rawBody: unknown): unknown {
           },
         ],
         questions_per_dimension: 2,
+        language: language === "arabic" ? "arabic" : "english",
       },
     };
   }
@@ -298,22 +323,37 @@ export async function POST(req: NextRequest) {
     case "write_job_description": {
       const p = parsed.data.payload;
       const roleId = crypto.randomUUID();
+      const isArabic = p.language === "arabic" || p.language === "bilingual";
 
       const stageAlignmentNotes =
         p.startup_stage === "idea" || p.startup_stage === "prototype"
-          ? `Stage alignment (${p.startup_stage}): Role focuses on high ambiguity tolerance, hands-on craft, and rapid iteration rather than managing teams.`
-          : `Stage alignment (${p.startup_stage}): Role focuses on process scalability, operational reliability, and domain leadership.`;
+          ? (isArabic
+              ? `ملاءمة المرحلة (${p.startup_stage}): الدور بيركز على تحمّل الغموض العالي، والحِرَفية العملية المباشرة، والتكرار السريع — مش إدارة فرق.`
+              : `Stage alignment (${p.startup_stage}): Role focuses on high ambiguity tolerance, hands-on craft, and rapid iteration rather than managing teams.`)
+          : (isArabic
+              ? `ملاءمة المرحلة (${p.startup_stage}): الدور بيركز على قابلية توسّع العمليات، والاعتمادية التشغيلية، والقيادة في المجال.`
+              : `Stage alignment (${p.startup_stage}): Role focuses on process scalability, operational reliability, and domain leadership.`);
+
+      const responsibilities = isArabic
+        ? [
+            `قيادة الملكية التقنية والتنفيذية لملفات ${sanitizeForPrompt(p.department)} الأساسية.`,
+            "التكرار السريع والتحقق من الفرضيات مباشرة من تغذية المستخدمين.",
+            "التعاون بين الوظائف مع المنتج والقيادة المؤسِّسة.",
+          ]
+        : [
+            `Lead technical and execution ownership of core ${sanitizeForPrompt(p.department)} deliverables.`,
+            "Rapidly iterate and validate hypotheses directly with user feedback.",
+            "Collaborate cross-functionally with product and founding leaders.",
+          ];
 
       const jdResult: JobDescriptionResult = {
         roleId,
         title: sanitizeForPrompt(p.role_title),
         department: sanitizeForPrompt(p.department),
-        summaryParagraph: `We are looking for an entrepreneurial ${sanitizeForPrompt(p.role_title)} to join our ${p.startup_stage}-stage team, driving key initiatives in ${sanitizeForPrompt(p.department)}.`,
-        responsibilities: [
-          `Lead technical and execution ownership of core ${sanitizeForPrompt(p.department)} deliverables.`,
-          "Rapidly iterate and validate hypotheses directly with user feedback.",
-          "Collaborate cross-functionally with product and founding leaders.",
-        ],
+        summaryParagraph: isArabic
+          ? `بندور على ${sanitizeForPrompt(p.role_title)} عنده روح ريادية للانضمام لفريقنا في مرحلة ${p.startup_stage}، وقيادة مبادرات أساسية في ${sanitizeForPrompt(p.department)}.`
+          : `We are looking for an entrepreneurial ${sanitizeForPrompt(p.role_title)} to join our ${p.startup_stage}-stage team, driving key initiatives in ${sanitizeForPrompt(p.department)}.`,
+        responsibilities,
         mustHaveRequirements: p.must_have_skills.map((s) => sanitizeForPrompt(s)),
         niceToHaveRequirements: (p.nice_to_have_skills || []).map((s) => sanitizeForPrompt(s)),
         compensationPhrase:
@@ -368,27 +408,35 @@ export async function POST(req: NextRequest) {
 
       const questions: QuestionBankResult["questions"] = [];
       const coverageReport: QuestionBankResult["coverageReport"] = [];
+      const qLang = p.language ?? "english";
 
       for (const dim of p.evaluation_dimensions) {
         let generatedCount = 0;
         for (let i = 0; i < p.questions_per_dimension; i++) {
-          // H2/M2: Stage-aware, dimension-specific question generation
+          // Stage-aware, dimension-specific, bilingual question generation
           const qText = buildQuestionForStageAndDimension(
             p.interview_stage,
             dim.dimension,
             dim.passCriteria,
-            i
+            i,
+            qLang
           );
-          const validation = validateQuestionText(qText, "english");
+          const validation = validateQuestionText(qText, qLang);
           questions.push({
             id: crypto.randomUUID(),
             dimension: dim.dimension,
             question: qText,
-            rationale: `Assesses ${dim.dimension} (weight: ${dim.weight}) against criteria: ${dim.passCriteria}`,
+            rationale: qLang === "arabic"
+              ? `بيقيّم ${dim.dimension} (الوزن: ${dim.weight}) وفق المعايير: ${dim.passCriteria}`
+              : `Assesses ${dim.dimension} (weight: ${dim.weight}) against criteria: ${dim.passCriteria}`,
             starProbeFollowUp:
               p.interview_stage === "offer"
-                ? "What does success look like for you in this area after 6 months?"
-                : "What specific metric or feedback showed that the action was successful?",
+                ? (qLang === "arabic"
+                    ? "النجاح في المجال ده بعد ٦ شهور شكله إيه عندك؟"
+                    : "What does success look like for you in this area after 6 months?")
+                : (qLang === "arabic"
+                    ? "إيه المقياس أو التغذية الراجعة اللي أثبتت إن الإجراء نجح؟"
+                    : "What specific metric or feedback showed that the action was successful?"),
             validationStatus: validation.status,
             rejectionReason: validation.rejectionReason,
           });
@@ -427,8 +475,9 @@ export async function POST(req: NextRequest) {
     case "score_response": {
       const p = parsed.data.payload;
       const sanitizedResponse = sanitizeForPrompt(p.candidate_response);
+      const isAr = p.language === "arabic";
 
-      // H2: STAR rubric scoring — replaces the binary length heuristic
+      // STAR rubric scoring — replaces the binary length heuristic
       const score = computeStarScore(sanitizedResponse, p.rubric_pass_criteria);
       const rubricPassCriteriaMet = score >= 60;
 
@@ -438,9 +487,13 @@ export async function POST(req: NextRequest) {
         score,
         rubricPassCriteriaMet,
         evidenceQuotes: [sanitizedResponse.slice(0, 150)],
-        assessorNotes: rubricPassCriteriaMet
-          ? `STAR coverage sufficient. Score ${score}/100. Criteria met: ${p.rubric_pass_criteria}`
-          : `STAR coverage insufficient. Score ${score}/100. Missing evidence for: ${p.rubric_pass_criteria}`,
+        assessorNotes: isAr
+          ? (rubricPassCriteriaMet
+              ? `تغطية STAR كافية. الدرجة ${score}/100. المعايير المحققة: ${p.rubric_pass_criteria}`
+              : `تغطية STAR غير كافية. الدرجة ${score}/100. ناقص أدلة بخصوص: ${p.rubric_pass_criteria}`)
+          : (rubricPassCriteriaMet
+              ? `STAR coverage sufficient. Score ${score}/100. Criteria met: ${p.rubric_pass_criteria}`
+              : `STAR coverage insufficient. Score ${score}/100. Missing evidence for: ${p.rubric_pass_criteria}`),
         contextPatch: {
           candidates: {
             [p.candidate_id]: {
@@ -530,17 +583,28 @@ export async function POST(req: NextRequest) {
         };
       });
 
+      const feedbackLang = p.language ?? "english";
+      const isArFb = feedbackLang === "arabic";
+
       const feedbackResult: CandidateFeedbackResult = {
         candidateId: p.candidate_id,
         roleId: p.role_id,
         overallScore: weightedScore,
         recommendation,
         strengthSummary: strengths.length > 0
-          ? `Strong performance in: ${strengths.join(", ")}.`
-          : "No dimensions scored above the hire threshold (75).",
+          ? (isArFb
+              ? `أداء قوي في: ${strengths.join("، ")}.`
+              : `Strong performance in: ${strengths.join(", ")}.`)
+          : (isArFb
+              ? "مفيش أبعاد وصلت فوق حد التعيين (75)."
+              : "No dimensions scored above the hire threshold (75)."),
         developmentAreas: concerns.length > 0
-          ? `Needs improvement in: ${concerns.join(", ")}.`
-          : "No significant development concerns identified.",
+          ? (isArFb
+              ? `محتاج تطوير في: ${concerns.join("، ")}.`
+              : `Needs improvement in: ${concerns.join(", ")}.`)
+          : (isArFb
+              ? "مفيش مخاوف تطوير جوهرية."
+              : "No significant development concerns identified."),
         dimensionBreakdown,
         contextPatch: {
           candidates: {

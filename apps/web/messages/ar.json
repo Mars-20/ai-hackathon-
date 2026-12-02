@@ -1462,7 +1462,7 @@
     "recommendTestAssumption": "اختبر الافتراض المفتوح",
     "recommendKeepMomentum": "حافظ على الزخم",
     "recommendStartExperiment": "ابدأ أول تجربة"
-    },
+  },
   "guides": {
     "indexTitle": "أدلة التحقق",
     "indexDescription": "أدلة عملية بالعربية والإنجليزية للتحقق من أفكار المشاريع وأبحاث السوق."
@@ -1487,6 +1487,125 @@
       "variables": "أدخل متغيرات القرار ووحداتها.",
       "objective": "حدد دالة الهدف ومعاملاتها.",
       "assumptions": "أكد الافتراضات الحرجة قبل الحساب."
+    }
+  },
+  "agents": {
+    "hr": {
+      "title": "وكيل الموارد البشرية",
+      "subtitle": "اكتب الوظيفة واعمل وصف وظيفي، أسئلة مقابلات، أو خطابات عرض عمل.",
+      "tabs": {
+        "jd": "الوصف الوظيفي",
+        "questions": "أسئلة المقابلة",
+        "offer": "خطاب العرض"
+      },
+      "fields": {
+        "role": "المسمى الوظيفي",
+        "rolePlaceholder": "مثال: مهندس باك إند أول",
+        "department": "القسم",
+        "departmentPlaceholder": "مثال: الهندسة",
+        "seniority": "الأقدمية",
+        "candidateName": "اسم المرشح (اختياري)",
+        "candidateNamePlaceholder": "مثال: عمر حسن",
+        "salary": "الراتب الأساسي (جنيه)"
+      },
+      "actions": {
+        "generate": "أنشئ",
+        "running": "جاري التنفيذ…"
+      },
+      "stages": {
+        "phone_screen": "فرز أولي",
+        "technical": "تقني",
+        "case_study": "دراسة حالة",
+        "final": "نهائي",
+        "offer": "العرض"
+      },
+      "results": {
+        "recommendation": "التوصية",
+        "recommendationHire": "تعيين",
+        "recommendationHold": "انتظار",
+        "recommendationReject": "رفض",
+        "score": "الدرجة",
+        "overallScore": "الدرجة الكلية",
+        "rubricPassed": "معايير التقييم محققة",
+        "rubricFailed": "معايير التقييم مش محققة",
+        "strengths": "نقاط القوة",
+        "development": "جوانب التطوير"
+      },
+      "errors": {
+        "invalidWeights": "أوزان أبعاد التقييم لازم مجموعها يبقى 1.0.",
+        "invalidStartDate": "تاريخ بدء العرض لازم يكون بعد 7 أيام على الأقل.",
+        "unauthorized": "سجّل دخولك عشان تستخدم وكيل الموارد البشرية."
+      }
+    },
+    "social": {
+      "title": "وكيل السوشيال ميديا",
+      "subtitle": "اعمل هوية صوت البراند، منشورات، وتقويم محتوى بالذكاء الاصطناعي.",
+      "tabs": {
+        "brand_voice": "صوت البراند",
+        "post": "أنشئ منشور",
+        "calendar": "تقويم المحتوى"
+      },
+      "fields": {
+        "brandName": "اسم البراند",
+        "brandNamePlaceholder": "مثال: شركة أ",
+        "writingSample": "نموذج كتابة (اختياري)",
+        "writingSamplePlaceholder": "الصق منشور أو كلمة من المؤسس عشان نستنتج الأسلوب...",
+        "platform": "المنصة",
+        "coreMessage": "الرسالة الأساسية",
+        "coreMessagePlaceholder": "عايز توصل إيه؟"
+      },
+      "actions": {
+        "generate": "أنشئ",
+        "running": "جاري التنفيذ…"
+      },
+      "results": {
+        "escalationBadge": "تصعيد — محتاج مراجعة بشرية",
+        "humanReviewRequired": "الرد ده محتاج مراجعة المؤسس قبل الإرسال.",
+        "alignmentScore": "التزام صوت البراند",
+        "topPost": "أعلى منشور تفاعلًا",
+        "postsAnalyzed": "منشورات محللة"
+      },
+      "errors": {
+        "unauthorized": "سجّل دخولك عشان تستخدم وكيل السوشيال ميديا."
+      }
+    },
+    "landing": {
+      "title": "وكيل صفحة الهبوط",
+      "subtitle": "اعمل أقسام صفحة هبوط محسّنة للتحويل من القيمة المثبتة بتاعتك.",
+      "fields": {
+        "valueProp": "القيمة المثبتة",
+        "valuePropPlaceholder": "مثال: إدارة مخزون بالذكاء الاصطناعي للشركات الصغيرة في مصر",
+        "assumption": "أخطر افتراض",
+        "assumptionPlaceholder": "مثال: الشركات الصغيرة هتدفع مقابل الأتمتة",
+        "icp": "وصف العميل المستهدف",
+        "icpPlaceholder": "مثال: أصحاب المحلات في القاهرة، من 10 لـ 50 موظف",
+        "ctaGoal": "هدف زر الحث"
+      },
+      "ctaGoals": {
+        "sign_up": "تسجيل",
+        "book_demo": "احجز عرض",
+        "download": "تحميل",
+        "waitlist": "قائمة انتظار",
+        "contact": "تواصل"
+      },
+      "consent": "بتأكد إن الزوار هيقدموا موافقة صريحة قبل جمع أي بيانات شخصية (قانون حماية البيانات المصري §11.4).",
+      "sectionsGenerated": "{count} أقسام اتعملت",
+      "sectionTypes": {
+        "hero": "الواجهة",
+        "problem": "المشكلة",
+        "solution": "الحل",
+        "social_proof": "الدلالة الاجتماعية",
+        "cta": "زر الحث",
+        "faq": "الأسئلة الشائعة"
+      },
+      "actions": {
+        "generate": "أنشئ صفحة الهبوط",
+        "running": "جاري الإنشاء…"
+      },
+      "errors": {
+        "pdplConsent": "نص الموافقة الصريحة إلزامي قانونًا لحماية البيانات 151/2020.",
+        "unauthorized": "سجّل دخولك عشان تستخدم وكيل صفحة الهبوط."
+      }
     }
   }
 }

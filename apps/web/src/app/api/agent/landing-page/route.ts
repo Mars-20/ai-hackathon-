@@ -65,7 +65,8 @@ interface AuditFinding {
  */
 async function auditPageConversion(
   pageUrl: string,
-  focusElements: string[]
+  focusElements: string[],
+  lang: "arabic" | "english" = "english"
 ): Promise<{ overallScore: number; fetchSucceeded: boolean; findings: AuditFinding[]; passedChecks: string[] }> {
   let pageHtml = "";
   let fetchFailed = false;
@@ -89,7 +90,7 @@ async function auditPageConversion(
   }
 
   if (fetchFailed) {
-    // Cannot analyse actual page — return honest fallback
+    const isAr = lang === "arabic";
     return {
       overallScore: 0,
       fetchSucceeded: false,
@@ -97,9 +98,12 @@ async function auditPageConversion(
         {
           element: "page_accessibility",
           severity: "major" as AuditSeverity,
-          finding: `Could not fetch "${pageUrl}" for analysis (timeout or non-public URL).`,
-          recommendation:
-            "Ensure the page is publicly accessible and re-run the audit. Check that the URL is correct and not behind a login wall.",
+          finding: isAr
+            ? `ماقدرناش نجلب "${pageUrl}" للتحليل (انتهت المهلة أو الصفحة مش عامة).`
+            : `Could not fetch "${pageUrl}" for analysis (timeout or non-public URL).`,
+          recommendation: isAr
+            ? "تأكد إن الصفحة عامة وأعد الـ audit. تحقق من الـ URL وإنه مش وراء صفحة تسجيل دخول."
+            : "Ensure the page is publicly accessible and re-run the audit. Check that the URL is correct and not behind a login wall.",
         },
       ],
       passedChecks: [],
@@ -107,6 +111,7 @@ async function auditPageConversion(
   }
 
   const html = pageHtml.toLowerCase();
+  const isAr = lang === "arabic";
   const findings: AuditFinding[] = [];
   const passedChecks: string[] = [];
   let totalScore = 0;
@@ -122,11 +127,16 @@ async function auditPageConversion(
     findings.push({
       element: "five_second_clarity",
       severity: h1Words < 2 ? "critical" : "major",
-      finding: hasH1
-        ? `H1 headline is too short (${h1Words} words). Visitors cannot grasp the value proposition within 5 seconds.`
-        : "No H1 headline found. Visitors cannot immediately understand what the page offers.",
-      recommendation:
-        "Add a clear, benefit-led H1 headline (8–14 words) that answers: 'What does this do for me?'",
+      finding: isAr
+        ? (hasH1
+            ? `العنوان الرئيسي قصير جداً (${h1Words} كلمات). الزائر مش هيقدر يستوعب القيمة في ٥ ثواني.`
+            : "مفيش عنوان H1. الزائر مش هيقدر يفهم الصفحة بتقدم إيه فوراً.")
+        : (hasH1
+            ? `H1 headline is too short (${h1Words} words). Visitors cannot grasp the value proposition within 5 seconds.`
+            : "No H1 headline found. Visitors cannot immediately understand what the page offers."),
+      recommendation: isAr
+        ? "أضف عنوان H1 واضح بيقود بالمنفعة (٨-١٤ كلمة) بيجاوب على: «الصفحة دي بتعمل إيه ليا؟»"
+        : "Add a clear, benefit-led H1 headline (8–14 words) that answers: 'What does this do for me?'",
     });
   } else {
     passedChecks.push("five_second_clarity");
@@ -150,9 +160,12 @@ async function auditPageConversion(
     findings.push({
       element: "cta_friction_check",
       severity: "critical",
-      finding: "No clear call-to-action button or submit element found.",
-      recommendation:
-        "Add a prominent CTA button above the fold. Use action verbs: 'Get Early Access', 'Book a Demo'.",
+      finding: isAr
+        ? "مفيش زر حث واضح أو عنصر إرسال."
+        : "No clear call-to-action button or submit element found.",
+      recommendation: isAr
+        ? "أضف زر CTA بارز فوق الشاشة الأولى. استخدم أفعال: «احصل على وصول مبكر»، «احجز عرضاً»."
+        : "Add a prominent CTA button above the fold. Use action verbs: 'Get Early Access', 'Book a Demo'.",
     });
   } else {
     passedChecks.push("cta_friction_check");
@@ -171,10 +184,12 @@ async function auditPageConversion(
     findings.push({
       element: "social_proof_audit",
       severity: "major",
-      finding:
-        "No social proof signals detected (testimonials, user count, early-adopter mentions).",
-      recommendation:
-        "Add at least one verified social proof element. Even a waitlist count ('Join 240 founders') dramatically improves trust.",
+      finding: isAr
+        ? "مفيش إشارات دلالة اجتماعية (تقييمات، عدد مستخدمين، ذكر رواد مبكرين)."
+        : "No social proof signals detected (testimonials, user count, early-adopter mentions).",
+      recommendation: isAr
+        ? "أضف عنصر دلالة اجتماعية واحد على الأقل. حتى عدد قائمة الانتظار («انضم ٢٤٠ مؤسس») بيحسّن الثقة بشكل كبير."
+        : "Add at least one verified social proof element. Even a waitlist count ('Join 240 founders') dramatically improves trust.",
     });
   } else {
     passedChecks.push("social_proof_audit");
@@ -191,10 +206,12 @@ async function auditPageConversion(
     findings.push({
       element: "value_prop_sharpness",
       severity: "minor",
-      finding:
-        "No meta description or OG description tag found. Social shares and search snippets will show generic text.",
-      recommendation:
-        "Add a meta description (120–160 chars) that mirrors the hero headline benefit.",
+      finding: isAr
+        ? "مفيش وصف ميتا أو وصف OG. المشاركات الاجتماعية ومحركات البحث هتظهر نص عام."
+        : "No meta description or OG description tag found. Social shares and search snippets will show generic text.",
+      recommendation: isAr
+        ? "أضف وصف ميتا (١٢٠-١٦٠ حرف) بيعكس منفعة العنوان الرئيسي."
+        : "Add a meta description (120–160 chars) that mirrors the hero headline benefit.",
     });
   } else {
     passedChecks.push("value_prop_sharpness");
@@ -212,9 +229,12 @@ async function auditPageConversion(
     findings.push({
       element: "copy_credibility",
       severity: "minor",
-      finding: `Spam-trigger phrases detected: [${spamFound.slice(0, 3).join(", ")}]. These reduce credibility and email deliverability.`,
-      recommendation:
-        "Replace generic urgency phrases with specific, evidence-based claims. e.g., '240 founders joined in 2 weeks' instead of 'Limited time offer'.",
+      finding: isAr
+        ? `عبارات سبام اكتشفت: [${spamFound.slice(0, 3).join("، ")}]. بتقلل المصداقية وجودة الإيميلات.`
+        : `Spam-trigger phrases detected: [${spamFound.slice(0, 3).join(", ")}]. These reduce credibility and email deliverability.`,
+      recommendation: isAr
+        ? "استبدل عبارات الاستعجال العامة بادعاءات محددة مبنية على أدلة. مثال: «٢٤٠ مؤسس انضموا في أسبوعين» بدل «عرض لفترة محدودة»."
+        : "Replace generic urgency phrases with specific, evidence-based claims. e.g., '240 founders joined in 2 weeks' instead of 'Limited time offer'.",
     });
   } else {
     passedChecks.push("copy_credibility");
@@ -229,8 +249,12 @@ async function auditPageConversion(
       findings.push({
         element: el,
         severity: "minor",
-        finding: `Element "${el}" was flagged for review but could not be evaluated automatically from the fetched HTML.`,
-        recommendation: `Manually inspect the "${el}" element in the rendered page for conversion bottlenecks.`,
+        finding: isAr
+          ? `العنصر "${el}" مطلوب مراجعته لكن ماقدرناش نقيّمه تلقائياً من الـ HTML المجلب.`
+          : `Element "${el}" was flagged for review but could not be evaluated automatically from the fetched HTML.`,
+        recommendation: isAr
+          ? `افحص العنصر "${el}" في الصفحة المعروضة يدوياً بحثاً عن عقبات التحويل.`
+          : `Manually inspect the "${el}" element in the rendered page for conversion bottlenecks.`,
       });
     }
   }
@@ -523,7 +547,8 @@ export async function POST(req: NextRequest) {
 
       const { overallScore, fetchSucceeded, findings, passedChecks } = await auditPageConversion(
         p.page_url,
-        focusElements
+        focusElements,
+        p.language ?? "english"
       );
 
       const auditResult: LandingPageAuditResult = {
@@ -616,8 +641,10 @@ export async function POST(req: NextRequest) {
 
       const conversionRate = unique_visitors > 0 ? leads_captured / unique_visitors : 0;
 
-      // L4: Warn when sample size is too small for statistical inference
+      // Warn when sample size is too small for statistical inference
       const lowSampleWarning = unique_visitors < MIN_VISITORS_FOR_INFERENCE;
+
+      const isArM = p.language === "arabic";
 
       const metrics = {
         pageViews: page_views,
@@ -630,7 +657,9 @@ export async function POST(req: NextRequest) {
         lastComputedAt: new Date().toISOString(),
         lowSampleWarning,
         ...(lowSampleWarning && {
-          lowSampleNote: `Only ${unique_visitors} unique visitors — a minimum of ${MIN_VISITORS_FOR_INFERENCE} is required for statistically reliable A/B inference. Treat these metrics as directional only.`,
+          lowSampleNote: isArM
+            ? `فقط ${unique_visitors} زائر فريد — الحد الأدنى ${MIN_VISITORS_FOR_INFERENCE} زائر للحصول على نتائج إحصائية موثوقة. اعتبر هذه الأرقام توجيهية فقط.`
+            : `Only ${unique_visitors} unique visitors — a minimum of ${MIN_VISITORS_FOR_INFERENCE} is required for statistically reliable A/B inference. Treat these metrics as directional only.`,
         }),
       };
 

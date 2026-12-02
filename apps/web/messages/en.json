@@ -879,9 +879,9 @@
         "users": "Users",
         "workspaces": "Workspaces",
         "content": "Content",
-      "analytics": "Analytics",
-      "improvement": "Improvement",
-      "ops": "Ops",
+        "analytics": "Analytics",
+        "improvement": "Improvement",
+        "ops": "Ops",
         "requests": "Requests"
       }
     },
@@ -1462,7 +1462,7 @@
     "recommendTestAssumption": "Test the open assumption",
     "recommendKeepMomentum": "Keep the momentum",
     "recommendStartExperiment": "Start the first experiment"
-    },
+  },
   "guides": {
     "indexTitle": "Validation guides",
     "indexDescription": "Practical bilingual guides to validating startup ideas and researching markets."
@@ -1487,6 +1487,125 @@
       "variables": "Provide the decision variables and their units.",
       "objective": "Specify the objective function and coefficients.",
       "assumptions": "Confirm critical assumptions before solving."
+    }
+  },
+  "agents": {
+    "hr": {
+      "title": "HR Agent",
+      "subtitle": "Enter a role and generate job descriptions, interview questions, or offer letters.",
+      "tabs": {
+        "jd": "Job Description",
+        "questions": "Interview Questions",
+        "offer": "Offer Letter"
+      },
+      "fields": {
+        "role": "Role / Job Title",
+        "rolePlaceholder": "e.g. Senior Backend Engineer",
+        "department": "Department",
+        "departmentPlaceholder": "e.g. Engineering",
+        "seniority": "Seniority",
+        "candidateName": "Candidate Name (Optional)",
+        "candidateNamePlaceholder": "e.g. Omar Hassan",
+        "salary": "Base Salary (EGP)"
+      },
+      "actions": {
+        "generate": "Generate",
+        "running": "Running…"
+      },
+      "stages": {
+        "phone_screen": "Phone Screen",
+        "technical": "Technical",
+        "case_study": "Case Study",
+        "final": "Final",
+        "offer": "Offer"
+      },
+      "results": {
+        "recommendation": "Recommendation",
+        "recommendationHire": "Hire",
+        "recommendationHold": "Hold",
+        "recommendationReject": "Reject",
+        "score": "Score",
+        "overallScore": "Overall Score",
+        "rubricPassed": "Rubric criteria met",
+        "rubricFailed": "Rubric criteria not met",
+        "strengths": "Strengths",
+        "development": "Development Areas"
+      },
+      "errors": {
+        "invalidWeights": "Evaluation dimension weights must sum to 1.0.",
+        "invalidStartDate": "Offer start date must be at least 7 days from today.",
+        "unauthorized": "Please sign in to use the HR Agent."
+      }
+    },
+    "social": {
+      "title": "Social Media Agent",
+      "subtitle": "Generate brand voice profiles, posts, and content calendars with AI.",
+      "tabs": {
+        "brand_voice": "Brand Voice",
+        "post": "Generate Post",
+        "calendar": "Content Calendar"
+      },
+      "fields": {
+        "brandName": "Brand Name",
+        "brandNamePlaceholder": "e.g. Acme Corp",
+        "writingSample": "Writing Sample (Optional)",
+        "writingSamplePlaceholder": "Paste a sample post or founder note to infer tone...",
+        "platform": "Platform",
+        "coreMessage": "Core Message",
+        "coreMessagePlaceholder": "What do you want to communicate?"
+      },
+      "actions": {
+        "generate": "Generate",
+        "running": "Running…"
+      },
+      "results": {
+        "escalationBadge": "Escalation — human review required",
+        "humanReviewRequired": "This reply requires founder review before sending.",
+        "alignmentScore": "Brand voice alignment",
+        "topPost": "Top performing post",
+        "postsAnalyzed": "Posts analyzed"
+      },
+      "errors": {
+        "unauthorized": "Please sign in to use the Social Media Agent."
+      }
+    },
+    "landing": {
+      "title": "Landing Page Agent",
+      "subtitle": "Generate conversion-optimised landing page sections from your validated value proposition.",
+      "fields": {
+        "valueProp": "Validated Value Proposition",
+        "valuePropPlaceholder": "e.g. AI-powered inventory management for Egyptian SMEs",
+        "assumption": "Riskiest Assumption",
+        "assumptionPlaceholder": "e.g. SMEs will pay for automation",
+        "icp": "ICP Description",
+        "icpPlaceholder": "e.g. Retail store owners in Cairo, 10–50 employees",
+        "ctaGoal": "CTA Goal"
+      },
+      "ctaGoals": {
+        "sign_up": "Sign up",
+        "book_demo": "Book a demo",
+        "download": "Download",
+        "waitlist": "Join waitlist",
+        "contact": "Contact"
+      },
+      "consent": "I confirm visitors will give explicit consent before any personal data is collected (Egypt PDPL §11.4).",
+      "sectionsGenerated": "{count} sections generated",
+      "sectionTypes": {
+        "hero": "Hero",
+        "problem": "Problem",
+        "solution": "Solution",
+        "social_proof": "Social Proof",
+        "cta": "CTA",
+        "faq": "FAQ"
+      },
+      "actions": {
+        "generate": "Generate Landing Page",
+        "running": "Generating…"
+      },
+      "errors": {
+        "pdplConsent": "Explicit consent text is mandatory under PDPL Law 151/2020.",
+        "unauthorized": "Please sign in to use the Landing Page Agent."
+      }
     }
   }
 }

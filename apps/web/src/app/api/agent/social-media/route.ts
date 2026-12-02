@@ -170,6 +170,7 @@ function adaptUiPayload(rawBody: unknown): unknown {
         horizon_weeks: 4,
         platforms: [normalizeSocialPlatform(raw.platform)],
         posts_per_week: 3,
+        language: raw.language === "arabic" ? "arabic" : "english",
       },
     };
   }
@@ -335,6 +336,7 @@ export async function POST(req: NextRequest) {
 
     case "build_content_calendar": {
       const p = parsed.data.payload;
+      const isAr = p.language === "arabic";
       const startDate = new Date();
       const endDate = new Date(startDate);
       endDate.setDate(endDate.getDate() + p.horizon_weeks * 7);
@@ -351,9 +353,13 @@ export async function POST(req: NextRequest) {
             platform,
             format: platform === "tiktok" ? "short_video_script" : "text",
             topicPillars: [
-              postIndex % 2 === 0 ? "Customer Pain Deep-Dive" : "Validated Solution Insight",
+              postIndex % 2 === 0
+                ? (isAr ? "تعمّق في مشكلة العميل" : "Customer Pain Deep-Dive")
+                : (isAr ? "رؤية حل مُثبتة" : "Validated Solution Insight"),
             ],
-            draftPrompt: `Generate a ${platform} ${platform === "tiktok" ? "short_video_script" : "text"} post about the riskiest assumption for week ${week}`,
+            draftPrompt: isAr
+              ? `اعمل منشور ${platform} ${platform === "tiktok" ? "سكريبت فيديو قصير" : "نصي"} عن أخطر افتراض للأسبوع ${week}`
+              : `Generate a ${platform} ${platform === "tiktok" ? "short_video_script" : "text"} post about the riskiest assumption for week ${week}`,
           });
         }
       }
@@ -430,18 +436,28 @@ export async function POST(req: NextRequest) {
         platformMetrics: [metricEntry],
       });
 
+      const isArEng = p.language === "arabic";
+
       const analysisResult: EngagementAnalysisResult = {
         platform: p.platform,
         avgEngagementRate: normalizedRate,
         topPerformingPostId: topPost.post_id,
         audienceInsights: [
-          `Average engagement rate of ${(normalizedRate * 100).toFixed(1)}% across ${p.raw_metrics.length} posts`,
+          isArEng
+            ? `متوسط معدل تفاعل ${(normalizedRate * 100).toFixed(1)}% عبر ${p.raw_metrics.length} منشور`
+            : `Average engagement rate of ${(normalizedRate * 100).toFixed(1)}% across ${p.raw_metrics.length} posts`,
           normalizedRate > 0.05
-            ? "Strong ICP resonance — audience responding to content format"
-            : "Below-benchmark engagement — tighten hook and pain-point alignment",
+            ? (isArEng
+                ? "تفاعل قوي مع الجمهور المستهدف — الجمهور بيتجاوب مع صيغة المحتوى"
+                : "Strong ICP resonance — audience responding to content format")
+            : (isArEng
+                ? "تفاعل أقل من المعدل — شدّد على الـ hook وملاءمة نقطة الألم"
+                : "Below-benchmark engagement — tighten hook and pain-point alignment"),
         ],
         contentFormatsRanked,
-        bestPostingWindows: ["Sunday 7-9pm EGY", "Tuesday 8-10am EGY"],
+        bestPostingWindows: isArEng
+          ? ["الأحد 7-9 مساءً بتوقيت مصر", "الثلاثاء 8-10 صباحاً بتوقيت مصر"]
+          : ["Sunday 7-9pm EGY", "Tuesday 8-10am EGY"],
         icpMatchScore: Math.min(normalizedRate * 10, 1.0),
         contextPatch: {
           platformMetrics: metricEntry,
@@ -449,7 +465,7 @@ export async function POST(req: NextRequest) {
             confirmedIcpMatch: normalizedRate > 0.03,
             topPainsMentioned: [],
             contentFormatsRanked,
-            bestPostingWindows: ["Sunday 7-9pm EGY"],
+            bestPostingWindows: isArEng ? ["الأحد 7-9 مساءً بتوقيت مصر"] : ["Sunday 7-9pm EGY"],
           },
         },
       };
@@ -460,8 +476,12 @@ export async function POST(req: NextRequest) {
         averageEngagementRate: normalizedRate,
         recommendation:
           normalizedRate > 0.05
-            ? "Strong ICP resonance. Double down on this format."
-            : "Engagement below benchmark. Tighten the hook and pain-point alignment.",
+            ? (isArEng
+                ? "تفاعل قوي مع الجمهور المستهدف. ضاعف التركيز على الصيغة دي."
+                : "Strong ICP resonance. Double down on this format.")
+            : (isArEng
+                ? "التفاعل أقل من المتوسط. شدّد على الـ hook وملاءمة نقطة الألم."
+                : "Engagement below benchmark. Tighten the hook and pain-point alignment."),
       });
     }
 

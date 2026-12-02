@@ -52,6 +52,8 @@ export const auditLandingPageConversionArgs = z.object({
     )
     .min(1)
     .optional(),
+  /** Output language for audit findings text. */
+  language: z.enum(["arabic", "english"]).optional(),
 });
 
 export const recordLeadCaptureArgs = z.object({
@@ -90,6 +92,8 @@ export const computeConversionMetricsArgs = z.object({
     avg_time_on_page_seconds: z.number().min(0),
     top_traffic_source: z.string(),
   }),
+  /** Output language for warning notes. */
+  language: z.enum(["arabic", "english"]).optional(),
 });
 
 // ── Result shapes ─────────────────────────────────────────────────────────────

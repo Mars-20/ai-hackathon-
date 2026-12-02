@@ -40,6 +40,8 @@ export const buildContentCalendarArgs = z.object({
   horizon_weeks: z.number().int().min(1).max(12),
   platforms: z.array(z.enum(["linkedin", "instagram", "x", "facebook", "tiktok"])).min(1),
   posts_per_week: z.number().int().min(1).max(14),
+  /** Output language for calendar topic labels and prompts. */
+  language: z.enum(["arabic", "english"]).optional(),
 });
 
 export const analyzeEngagementArgs = z.object({
@@ -56,6 +58,8 @@ export const analyzeEngagementArgs = z.object({
       views: z.number().int().min(0),
     })
   ).min(1).max(500),
+  /** Output language for audience insights text. */
+  language: z.enum(["arabic", "english"]).optional(),
 });
 
 export const draftAutoReplyArgs = z.object({
