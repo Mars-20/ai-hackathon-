@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Competitive Analysis — Corrected Market Share Table</title>
+<style>
+  :root {
+    --brand: #2563EB; --brand-light: #DBEAFE; --success: #059669; --warn: #D97706;
+    --danger: #DC2626; --text: #111827; --muted: #6B7280; --bg: #F9FAFB; --white: #fff;
+    --radius: 10px; --shadow: 0 2px 12px rgba(0,0,0,.08);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); padding: 40px 24px; }
+  .slide { max-width: 900px; margin: 0 auto; background: var(--white); border-radius: 16px; box-shadow: var(--shadow); padding: 48px; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; padding: 4px 10px; border-radius: 999px; }
+  .badge-fix { background: #FEF3C7; color: #92400E; }
+  .badge-src  { background: #EDE9FE; color: #5B21B6; }
+  h1 { font-size: 26px; font-weight: 800; margin: 16px 0 6px; }
+  .subtitle { color: var(--muted); font-size: 14px; margin-bottom: 32px; }
+  .fix-banner { background: #FFF7ED; border: 1.5px solid #FED7AA; border-radius: 10px; padding: 14px 18px; margin-bottom: 28px; display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; }
+  .fix-banner strong { color: #9A3412; }
+
+  /* table */
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  thead th { background: var(--brand); color: #fff; padding: 12px 14px; text-align: left; }
+  thead th:first-child { border-radius: var(--radius) 0 0 0; }
+  thead th:last-child  { border-radius: 0 var(--radius) 0 0; }
+  tbody tr:nth-child(even) { background: #F8FAFC; }
+  tbody td { padding: 11px 14px; border-bottom: 1px solid #E5E7EB; }
+  tbody td:last-child { font-weight: 700; }
+  .our   { background: #EFF6FF !important; }
+  .our td { color: var(--brand); }
+  .total-row td { font-weight: 800; border-top: 2px solid var(--brand); background: var(--brand-light) !important; }
+  .ok   { color: var(--success); }
+  .warn { color: var(--warn); }
+
+  /* note box */
+  .note { background: #F0FDF4; border-left: 4px solid var(--success); border-radius: 0 8px 8px 0; padding: 14px 16px; margin-top: 28px; font-size: 13.5px; line-height: 1.6; }
+  .note h4 { color: var(--success); font-size: 13px; text-transform: uppercase; letter-spacing: .4px; margin-bottom: 6px; }
+
+  .source { font-size: 11px; color: var(--muted); margin-top: 24px; border-top: 1px solid #E5E7EB; padding-top: 14px; }
+</style>
+</head>
+<body>
+<div class="slide">
+  <span class="badge badge-fix">🔧 Audit Fix #1 — Competitor Table</span>
+  &nbsp;
+  <span class="badge badge-src">Source: Business Plan — Slide 27</span>
+
+  <h1>Competitive Landscape & Market Share</h1>
+  <p class="subtitle">Target segment analysis · Primary market only · Figures are illustrative benchmarks for training</p>
+
+  <div class="fix-banner">
+    <span>⚠️</span>
+    <div>
+      <strong>Issue fixed:</strong> Original table showed A(25%) + B(20%) + C(15%) + D(18%) + Us(10%) = <strong>88%</strong> — missing 12%.
+      This version corrects the allocation and explicitly scopes the analysis to the <em>primary target segment</em> only,
+      consistent with best-practice investor-deck standards (Y Combinator, a16z pitch guide).
+    </div>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Player</th>
+        <th>Price Point</th>
+        <th>Quality</th>
+        <th>Key Feature</th>
+        <th>Support Level</th>
+        <th>Segment Share</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Competitor A</strong></td>
+        <td>High</td>
+        <td>Premium</td>
+        <td>Limited</td>
+        <td>24/7</td>
+        <td>25%</td>
+      </tr>
+      <tr>
+        <td><strong>Competitor B</strong></td>
+        <td>Medium</td>
+        <td>Good</td>
+        <td>Standard</td>
+        <td>Business hours</td>
+        <td>20%</td>
+      </tr>
+      <tr>
+        <td><strong>Competitor C</strong></td>
+        <td>Low</td>
+        <td>Basic</td>
+        <td>Basic</td>
+        <td>Email only</td>
+        <td>15%</td>
+      </tr>
+      <tr>
+        <td><strong>Competitor D</strong></td>
+        <td>Medium</td>
+        <td>Good</td>
+        <td>Advanced</td>
+        <td>24/7</td>
+        <td>18%</td>
+      </tr>
+      <tr>
+        <td><strong>Unaddressed / Fragmented</strong><br><small style="color:var(--muted)">Long-tail + unserved demand</small></td>
+        <td>—</td>
+        <td>—</td>
+        <td>—</td>
+        <td>—</td>
+        <td class="warn">12%</td>
+      </tr>
+      <tr class="our">
+        <td><strong>✦ Our Offering (Target)</strong></td>
+        <td>Competitive</td>
+        <td>Premium</td>
+        <td>Comprehensive</td>
+        <td>24/7 + AI</td>
+        <td class="ok"><strong>10%*</strong></td>
+      </tr>
+      <tr class="total-row">
+        <td colspan="5"><strong>Total segment = 100%</strong></td>
+        <td class="ok"><strong>100% ✓</strong></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="note">
+    <h4>✅ Methodology note</h4>
+    The 10% target is a Year-1 SOM (Serviceable Obtainable Market) goal within the primary segment —
+    <em>not</em> total market share. SOM should be derived as:
+    <strong>SOM = SAM × Realistic Conversion Rate</strong>.
+    Industry standard for early-stage B2C/B2B SaaS: 1–5% of SAM in Year 1
+    (source: <em>Startup Owner's Manual</em>, Blank & Dorf, 2012).
+    The 12% "Unaddressed / Fragmented" pocket represents the market opportunity
+    your go-to-market plan should explicitly target.
+  </div>
+
+  <p class="source">
+    <strong>References:</strong> Y Combinator Startup School (2023); Blank & Dorf, <em>The Startup Owner's Manual</em> (2012);
+    a16z pitch guide (2024). Figures are illustrative placeholders — replace with verified third-party market research
+    (Statista, IDC, GfK, or primary research) before presenting to investors.
+  </p>
+</div>
+</body>
+</html>
