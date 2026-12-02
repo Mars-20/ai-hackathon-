@@ -81,7 +81,7 @@ async function defaultCallAI(prompt: string): Promise<{
   if (keys.length === 0) throw new Error("post-session inference: no Gemini keys");
   const { GoogleGenerativeAI } = await import("@google/generative-ai");
   const model = new GoogleGenerativeAI(keys[0]).getGenerativeModel({
-    model: process.env.GEMINI_PLANNER_MODEL ?? "gemini-3.5-flash-lite",
+    model: process.env.GEMINI_PLANNER_MODEL ?? "gemini-2.0-flash-lite",
     generationConfig: { responseMimeType: "application/json" },
   });
   const res = await model.generateContent(prompt);

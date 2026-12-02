@@ -39,10 +39,10 @@ Publicly advertised list prices (re-verify day-of; SaaS vendors reprice often):
 
 | Tier | USD price | Local (EGP, PPP) | Quota | Key gating / features |
 |---|---|---|---|---|
-| **Free** | $0 | — | **3 validations / month** | Watermarked memos (public share pages carry branding → growth loop, roadmap F-01) |
+| **Free** | $0 | n/a ($0 tier, no local price) | **3 validations / month** | Watermarked memos (public share pages carry branding → growth loop, roadmap F-01) |
 | **Pro** | **$29/mo** | **EGP 349/mo** | **20 validations / month** | Full trace panel + export (CSV/PDF), no watermark |
 | **Team** | **$99/mo** | **EGP 1,149/mo** | **60 pooled validations / month, 5 seats** | Shared workspace, API access (F-10 surface), admin/analytics |
-| **Enterprise** | custom, from **$499/mo + usage** | — | custom | White-label (already built: `tenant_customizations`, migrations 20261016), retention policy, SSO/API, bulk **accelerator seats at $19/seat/mo (min 10 seats)** |
+| **Enterprise** | custom, from **$499/mo + usage** | n/a (custom quote) | custom | White-label (already built: `tenant_customizations`, migrations 20261016), retention policy, SSO/API, bulk **accelerator seats at $19/seat/mo (min 10 seats)** |
 
 Overage policy (Pro/Team): metered at **$1.50 per validation-unit** beyond quota [hypothesis — first prices are experiments; instrumented conversion will decide], charged only on explicit opt-in to prevent surprise bills in a price-sensitive market.
 

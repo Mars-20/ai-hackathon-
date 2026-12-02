@@ -15,7 +15,10 @@ export async function GET(req: NextRequest) {
       data: { user },
     } = await supabase.auth.getUser();
 
-    const userId = user?.id || "guest_user";
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    const userId = user.id;
     const { searchParams } = new URL(req.url);
     const action = searchParams.get("action") || "toolkits";
 
@@ -52,9 +55,27 @@ export async function POST(req: NextRequest) {
       data: { user },
     } = await supabase.auth.getUser();
 
-    const userId = user?.id || "guest_user";
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    const userId = user.id;
     const body = await req.json().catch(() => ({}));
     const action = body.action;
+
+    if (action === "bash") {
+      const { data: member } = await supabase
+        .from("workspace_members")
+        .select("role")
+        .eq("user_id", user.id)
+        .in("role", ["admin", "owner"])
+        .maybeSingle();
+      if (!member) {
+        return NextResponse.json(
+          { error: "Forbidden: bash requires admin role" },
+          { status: 403 }
+        );
+      }
+    }
 
     if (action === "search_tools") {
       const query = String(body.query || "").trim();

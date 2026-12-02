@@ -196,7 +196,7 @@ export class AssistantOutageError extends Error {
 }
 
 const ASSISTANT_GEMINI_MODEL =
-  process.env.GEMINI_ASSISTANT_MODEL ?? "gemini-3.5-flash-lite";
+  process.env.GEMINI_ASSISTANT_MODEL ?? "gemini-2.0-flash-lite";
 const ASSISTANT_GROQ_MODEL =
   process.env.GROQ_ASSISTANT_MODEL ?? "openai/gpt-oss-120b";
 const ASSISTANT_CALL_TIMEOUT_MS = 45_000;

@@ -12,11 +12,11 @@ function repoRoot(): string {
 
 describe("Migrations 0009 & 0010 Schema & RLS Guard", () => {
   const mig0009 = fs.readFileSync(
-    path.join(repoRoot(), "supabase", "migrations", "0009_company_context.sql"),
+    path.join(repoRoot(), "supabase", "migrations", "20261129200000_company_context.sql"),
     "utf8"
   );
   const mig0010 = fs.readFileSync(
-    path.join(repoRoot(), "supabase", "migrations", "0010_agent_tables.sql"),
+    path.join(repoRoot(), "supabase", "migrations", "20261129200001_agent_tables.sql"),
     "utf8"
   );
 

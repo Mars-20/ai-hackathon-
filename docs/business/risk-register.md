@@ -31,7 +31,16 @@ This mirrors the product's own assumption-mapping methodology (risk-ranked, each
 | A3 | **Manual approval does not scale** — the current subscription_requests flow caps growth at ~100–200 paying users | GAP-RSK-01; funnel step 6 (plan request → paid) is human-mediated | It scales past 200 paid users with same-day SLA — then PSP urgency drops (unlikely; treat as confirmed operational debt) |
 | A4 | 4% monthly churn (24-month lifespan) — underpins LTV $576 | **[hypothesis — no billing cohort yet]**, flagged as the #1 number to replace (`unit-economics.md` §9) | Measured churn >8%/mo → LTV halves to ~$288; against blended CAC **$75**, LTV:CAC drops to ~3.8x (still >3x, but no headroom) → retention intervention before growth spend; Y3 ARR $1,404,000 becomes unreachable |
 
-## 3. Review process
+## 3. Funding dependency
+
+The mitigations for GAP-RSK-01 (PSP integration), GAP-RSK-04 (first hire), and GAP-RSK-03 (DPO appointment) are all funded by the **$350k seed round** outlined in `pitch-deck-outline.md` Slide 9–10. The risk register assumes this round closes; if it does not, re-prioritise:
+1. PSP self-funded (Paymob/Fawry free-tier integration, ~$0 direct cost, 2-week engineering sprint).
+2. Defer first hire; founder operates solo past the M4 target.
+3. DPO appointment via shared-service provider (cheapest compliance option).
+
+Runway at current burn (~$1,800/mo) without the seed: **~16 months on a minimal infra-only basis** — sufficient to reach break-even at 75–80 paid users before needing external capital, if PSP is integrated within 60 days.
+
+## 4. Review process
 
 - **Monthly:** likelihood/impact re-score, status update, new risks added, closed risks archived with resolution note.
 - **Trigger-based:** any spine-number change (quarterly pricing review, `pricing-strategy.md` §6) forces a same-commit pass over GAP-RSK-02, -06, -07.

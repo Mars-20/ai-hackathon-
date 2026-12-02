@@ -220,7 +220,7 @@ describe("grounding model (static)", () => {
   test("dedicated grounding model with Search grounding support, env-overridable", () => {
     // 2026-10-05: Google restricts 2.5 models to prior users — fresh keys get
     // 404 "no longer available to new users" (prod grounded_error proof).
-    // gemini-3.5-flash-lite is Google's recommended replacement AND supports
+    // gemini-2.0-flash-lite is Google's current recommended replacement AND supports
     // Search grounding; 5,000 free searches/mo on the paid tier, graceful
     // ungrounded fallback otherwise. Grounded call sites must resolve to
     // GROUNDING_MODEL, never the planner default.

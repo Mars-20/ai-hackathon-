@@ -27,6 +27,8 @@ interface DashboardData {
   activeWorkspace: WorkspaceWithRole | null;
   members: (WorkspaceMember & { user_email?: string; user_name?: string })[];
   startups: Startup[];
+  experimentsCount: number;
+  decisionsCount: number;
 }
 
 const ROLE_BADGE_STYLE: Record<MemberRole, string> = {
@@ -51,6 +53,8 @@ export default function DashboardPage() {
     activeWorkspace: null,
     members: [],
     startups: [],
+    experimentsCount: 0,
+    decisionsCount: 0,
   });
   const [isLoading, setIsLoading] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -129,6 +133,8 @@ export default function DashboardPage() {
     // Fetch members of active workspace
     let members: DashboardData["members"] = [];
     let startups: Startup[] = [];
+    let experimentsCount = 0;
+    let decisionsCount = 0;
 
     if (activeWorkspace) {
       const { data: memberData } = await supabase
@@ -143,9 +149,23 @@ export default function DashboardPage() {
         .eq("workspace_id", activeWorkspace.id)
         .order("created_at", { ascending: false });
       startups = startupData || [];
+
+      // Live experiment and decision counts for dashboard stats
+      const [{ count: expCount }, { count: decCount }] = await Promise.all([
+        supabase
+          .from("experiments")
+          .select("id", { count: "exact", head: true })
+          .eq("workspace_id", activeWorkspace.id),
+        supabase
+          .from("decisions")
+          .select("id", { count: "exact", head: true })
+          .eq("workspace_id", activeWorkspace.id),
+      ]);
+      experimentsCount = expCount ?? 0;
+      decisionsCount = decCount ?? 0;
     }
 
-    setData({ user, workspaces, activeWorkspace, members, startups });
+    setData({ user, workspaces, activeWorkspace, members, startups, experimentsCount, decisionsCount });
     // Sync for /validate: the agent scopes persistence to this workspace.
     // Without this, validate sends no workspace_id and runs land in a
     // different (or personal-fallback) workspace — history looks empty.
@@ -430,8 +450,8 @@ export default function DashboardPage() {
             {[
               { id: "startups", label: tDash("stats.startups"), value: startups.length, icon: <Target className="w-4 h-4" />, color: "#5c7cfa" },
               { id: "members", label: tDash("stats.teamMembers"), value: members.length, icon: <Users className="w-4 h-4" />, color: "#7950f2" },
-              { id: "experiments", label: tDash("stats.experiments"), value: "—", icon: <FlaskConical className="w-4 h-4" />, color: "#74c0fc" },
-              { id: "decisions", label: tDash("stats.decisions"), value: "—", icon: <TrendingUp className="w-4 h-4" />, color: "#51cf66" },
+              { id: "experiments", label: tDash("stats.experiments"), value: data.experimentsCount, icon: <FlaskConical className="w-4 h-4" />, color: "#74c0fc" },
+              { id: "decisions", label: tDash("stats.decisions"), value: data.decisionsCount, icon: <TrendingUp className="w-4 h-4" />, color: "#51cf66" },
             ].map((stat) => (
               <div key={stat.id} className="glass rounded-2xl p-4">
                 <div className="flex items-center justify-between mb-2">

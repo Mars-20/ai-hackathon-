@@ -24,7 +24,7 @@ Sanity bound: at full quota usage the Pro plan consumes 20 × $0.35 = $7.00 vari
 |---|---|---|---|---|---|
 | Pro | 20 × $0.35 = $7.00 | $1.00 | **$8** | $29 | ($29−$8)/$29 = **72%** |
 | Team | 60 × $0.35 = $21.00 | $3.00 | **$24** | $99 | ($99−$24)/$99 = **76%** |
-| Blended target | — | — | — | — | **75%** (band 70–80%, standard SaaS benchmark) |
+| Blended target | n/a | n/a | n/a | n/a | **75%** (band 70–80%, standard SaaS benchmark) |
 
 Note: quota utilization < 100% in practice (typical SaaS utilization 60–80% [benchmark, standard practice]), so realized margins run above these floor figures; we model conservatively at full quota.
 
