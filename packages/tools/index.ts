@@ -20,3 +20,6 @@ export * from "./social-media";
 export * from "./landing-page";
 export * from "./hr-interview";
 
+// ── Skill pack activation & suggestion ───────────────────────────────────────
+export * from "./src/skill-activation";
+

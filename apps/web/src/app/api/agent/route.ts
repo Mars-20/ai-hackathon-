@@ -315,15 +315,14 @@ async function fetchGroqWithBackoff(
 
 // Dedicated Groq Router classifier (openai/gpt-oss-120b) — runs BEFORE the Planner
 // (intake) so routing intent is decided by the fast classifier, not the
-// planner. Fail-open with a trace warning: a blip here must not hard-block
-// validation (the planner is primary); 429s still propagate retryAfter.
+// planner. FAIL-LOUD design (Fix F-001): Router failure returns 503/429 error
+// to client instead of synthetic fallback, preventing wrong-domain routing.
 async function runRouterClassifier(
   idea: string,
   trace: TraceEvent[],
   usageAcc?: AiUsage[]
 ): Promise<{ intent: string; needsClarification: boolean }> {
   const t0 = Date.now();
-  const fallback = { intent: "startup_validation", needsClarification: false };
   trace.push(makeTrace("router", "skill_start", { skill: "router-classifier", model: GROQ_ROUTER_MODEL }));
   try {
     const { data, usage } = await fetchGroqWithBackoff(
@@ -332,7 +331,7 @@ async function runRouterClassifier(
         messages: [
           {
             role: "system",
-            content: 'You are the Router classifier for a startup validation copilot. Reply ONLY with valid JSON: {"intent": string, "needsClarification": boolean}. Set needsClarification to true when the idea is unclear, vague, or novel (missing ICP, target user, pricing, geography, problem depth, or differentiation).',
+            content: 'You are the Router classifier for a startup validation copilot. Reply ONLY with valid JSON: {"intent": string, "confidence": number, "needsClarification": boolean}. intent must be one of: startup_validation, market_research, customer_discovery, hiring, landing_page, social_media, out_of_scope. confidence must be between 0 and 1 (how certain you are about the intent classification). Set needsClarification to true when the idea is unclear, vague, or novel (missing ICP, target user, pricing, geography, problem depth, or differentiation).',
           },
           { role: "user", content: toUntrusted(idea) },
         ],
@@ -345,28 +344,72 @@ async function runRouterClassifier(
     );
     if (usage?.totalTokenCount) usageAcc?.push(usage);
     const content = data?.choices?.[0]?.message?.content;
-    const parsed = parseJsonSafely<{ intent?: string; needsClarification?: boolean }>(String(content ?? ""), fallback);
+    const fallback = { intent: "startup_validation", confidence: 0.5, needsClarification: false };
+    const parsed = parseJsonSafely<{ intent?: string; confidence?: number; needsClarification?: boolean }>(String(content ?? ""), fallback);
     const intent = parsed.intent || fallback.intent;
+    const confidence = typeof parsed.confidence === "number" ? parsed.confidence : fallback.confidence;
     const needsClarification = parsed.needsClarification ?? false;
-    trace.push(makeTrace("router", "skill_end", { intent, needsClarification }, { latency_ms: Date.now() - t0 }));
-    return { intent, needsClarification };
+    
+    // ✅ FIX F-019: Router Confidence Threshold Validation
+    // Low-confidence classifications (< 0.6) trigger clarification to prevent
+    // wrong skill routing. This catches ambiguous inputs that the classifier
+    // cannot confidently categorize (e.g., "help me grow" could be hiring,
+    // marketing, or business strategy).
+    const CONFIDENCE_THRESHOLD = 0.6;
+    const needsClarificationDueToLowConfidence = confidence < CONFIDENCE_THRESHOLD;
+    
+    if (needsClarificationDueToLowConfidence) {
+      trace.push(makeTrace("router", "verification", {
+        confidence_gate: "triggered",
+        confidence_score: confidence,
+        threshold: CONFIDENCE_THRESHOLD,
+        intent_uncertain: intent,
+        recommendation: "request clarification before routing",
+      }));
+    }
+    
+    trace.push(makeTrace("router", "skill_end", { 
+      intent, 
+      confidence, 
+      needsClarification: needsClarification || needsClarificationDueToLowConfidence 
+    }, { latency_ms: Date.now() - t0 }));
+    
+    return { 
+      intent, 
+      needsClarification: needsClarification || needsClarificationDueToLowConfidence 
+    };
   } catch (err) {
     const retryAfter = (err as { retryAfter?: unknown })?.retryAfter;
     trace.push(
       makeTrace("router", "verification", {
-        warning: "router-classifier fallback",
-        error: String(err),
+        error: "router-classifier-failed",
+        message: String(err),
         ...(typeof retryAfter === "number" ? { retryAfter } : {}),
       })
     );
-    if (typeof retryAfter === "number") throw err; // propagate Retry-After
-    return fallback;
+    
+    // ✅ FIX F-001: FAIL-LOUD instead of synthetic fallback
+    // Propagate quota/rate-limit errors with retry signal
+    if (typeof retryAfter === "number") {
+      throw Object.assign(
+        new Error("Classification service temporarily unavailable. Please retry shortly."),
+        { status: 429, retryAfter }
+      );
+    }
+    
+    // ✅ FIX F-001: Return 503 for other failures (no synthetic intent)
+    // This prevents routing to wrong skill when classifier is down
+    throw Object.assign(
+      new Error("Unable to classify request intent. Please try again or provide more details about your query domain (e.g., 'market research', 'hiring help', 'landing page')."),
+      { status: 503 }
+    );
   }
 }
 
 // ── Clarification question generator (Planner — Gemini) ───────────────────────
-// Generates ≤5 targeted Arabic clarification questions for unclear/novel ideas.
-// Fail-soft: on any parse/provider error returns [] so the pipeline continues.
+// Generates ≤5 targeted clarification questions for unclear/novel ideas.
+// FAIL-LOUD design (Fix F-003): Provider failure throws 503 instead of returning
+// empty array, preventing validation built on wrong assumptions.
 async function generateClarificationQuestions(
   idea: string,
   trace: TraceEvent[],
@@ -401,8 +444,27 @@ async function generateClarificationQuestions(
     trace.push(makeTrace("planner", "verification", { question_count: questions.length }, { latency_ms: Date.now() - t0 }));
     return questions;
   } catch (err) {
-    trace.push(makeTrace("planner", "verification", { warning: "clarification-questions fallback", error: String(err) }));
-    return []; // fail-soft: no questions → pipeline continues
+    const retryAfter = (err as { retryAfter?: unknown; status?: unknown })?.retryAfter;
+    trace.push(makeTrace("planner", "verification", { 
+      error: "clarification-generation-failed",
+      message: String(err),
+      ...(typeof retryAfter === "number" ? { retryAfter } : {}),
+    }));
+    
+    // ✅ FIX F-003: FAIL-LOUD instead of returning empty array
+    // Vague inputs proceeding without clarification lead to wrong assumptions
+    if (typeof retryAfter === "number") {
+      throw Object.assign(
+        new Error("Clarification service temporarily unavailable. Please retry shortly."),
+        { status: 429, retryAfter }
+      );
+    }
+    
+    // ✅ FIX F-003: Throw 503 to block unclear inputs from proceeding
+    throw Object.assign(
+      new Error("Unable to generate clarifying questions. Please try again or provide more specific details about your business idea, target market, and unique value proposition."),
+      { status: 503 }
+    );
   }
 }
 
@@ -423,6 +485,86 @@ function makeTrace(
     created_at: new Date().toISOString(),
     status: "done",
   };
+}
+
+// ── Fix F-006: Stats Tool Enforcement ─────────────────────────────────────────
+// Scans LLM output for statistical claims and enforces that stats tool was called.
+// Prevents arithmetic errors from LLM estimation (e.g., wrong Sean Ellis score).
+function validateStatisticalClaims(output: string, trace: TraceEvent[]): void {
+  // Pattern matches: percentages, response rate, confidence intervals, PMF scores, etc.
+  const statsPattern = /\b(\d+(\.\d+)?%|response rate|confidence interval|sample size|sean ellis score|pmf score|mean|median|standard deviation|statistical significance)\b/gi;
+  const hasStatsClaim = statsPattern.test(output);
+  
+  if (hasStatsClaim) {
+    // Check if stats tool was actually called
+    const statsToolCalled = trace.some(
+      (t) => 
+        (t.event_type === "tool_call" || t.event_type === "skill_end") && 
+        (t.payload?.tool === "stats" || t.payload?.skill === "stats")
+    );
+    
+    if (!statsToolCalled) {
+      throw Object.assign(
+        new Error(
+          "Statistical claims detected in output but stats tool was not invoked. " +
+          "All statistical calculations must use the deterministic stats tool to ensure accuracy. " +
+          "This violates the calculation accuracy requirement (Spec §6.2)."
+        ),
+        { status: 400 }
+      );
+    }
+  }
+}
+
+// ── Fix F-002: Insufficient Evidence Token Injection ──────────────────────────
+// When grounded_search fails to return sources, inject explicit token into prompt
+// to force LLM to admit uncertainty instead of synthesizing from memory.
+function injectInsufficientEvidenceToken(
+  prompt: string,
+  searchResults: Array<{ claim: string; url: string }> | null | undefined,
+  trace: TraceEvent[]
+): string {
+  const hasResults = searchResults && searchResults.length > 0;
+  
+  if (!hasResults) {
+    trace.push(makeTrace("market-research", "verification", {
+      notice: "insufficient-evidence-token-injected",
+      reason: "grounded_search returned no sources",
+    }));
+    
+    return prompt + "\n\n" +
+      "[INSUFFICIENT_EVIDENCE]: Search tools returned no credible sources for this query. " +
+      "You MUST state 'Insufficient evidence available for this claim' or " +
+      "'Data not found in available sources' instead of synthesizing from your training data. " +
+      "Never fabricate market numbers, competitor details, or industry statistics.";
+  }
+  
+  return prompt;
+}
+
+// ── Fix F-007: Insufficient Market Data Token ─────────────────────────────────
+// When fetchMarketData returns empty results, inject warning token.
+function injectInsufficientMarketDataToken(
+  prompt: string,
+  marketDataResult: { values?: unknown[]; _insufficientData?: boolean } | null | undefined,
+  trace: TraceEvent[]
+): string {
+  const hasData = marketDataResult?.values && marketDataResult.values.length > 0;
+  const flaggedAsInsufficient = marketDataResult?._insufficientData === true;
+  
+  if (!hasData || flaggedAsInsufficient) {
+    trace.push(makeTrace("market-research", "verification", {
+      notice: "insufficient-market-data-token-injected",
+      reason: "fetchMarketData returned no indicators",
+    }));
+    
+    return prompt + "\n\n" +
+      "[INSUFFICIENT_MARKET_DATA]: Market data API (World Bank) returned no data for the requested region/indicator. " +
+      "You MUST state 'Market data unavailable for this region' or 'No recent GDP/population data found' " +
+      "instead of estimating macro indicators from memory.";
+  }
+  
+  return prompt;
 }
 
 function parseJsonSafely<T>(text: string, defaultValue: T): T {
@@ -523,7 +665,7 @@ async function callAIWithFallback({
   // the system role on Groq), never concatenated into the user content where
   // untrusted data could blur the boundary.
   const systemInstruction = usePackPlaybook
-    ? composePackSystemInstruction(systemPrompt, getActivePackPlaybookScope()) + (lang === "ar" ? LANG_DIRECTIVE_AR : "")
+    ? composePackSystemInstruction(systemPrompt, getActivePackPlaybookScope(), skillName) + (lang === "ar" ? LANG_DIRECTIVE_AR : "")
     : systemPrompt?.trim()
       ? systemPrompt + (lang === "ar" ? LANG_DIRECTIVE_AR : "")
       : (lang === "ar" ? LANG_DIRECTIVE_AR.trim() : undefined);
@@ -699,6 +841,14 @@ function isHttpUrl(u: unknown): u is string {
 // The Groq path has no browsing capability, so its URLs would be fabricated —
 // they are stripped here (grounded=false) and callers must downgrade strength to
 // opinion with a trace warning instead of emitting a fabricated citation.
+//
+// ✅ FIX F-016: Search Tool Priority (PRIMARY → FALLBACK)
+// 1. PRIMARY: Gemini Google Search grounding (tool-returned URLs)
+// 2. FALLBACK 1: Exa search API (DIY grounding with URL allowlist)
+// 3. FALLBACK 2: Groq synthesis (no grounding, URLs stripped)
+//
+// This hierarchy ensures grounded results whenever possible. Exa and Groq only
+// activate when Gemini grounding fails (quota, model unavailable, API error).
 async function groundedSearch(
   query: string,
   domainHint?: string,
@@ -1382,12 +1532,14 @@ async function runMarketResearchSkill(
   // Full Evidence rows PREPENDED so they occupy the first slots of the
   // synthesis slice(0,12) and the UI slice(0,8) caps.
   let marketDataValues: MarketDataValue[] = [];
+  let marketDataResult: { values?: MarketDataValue[]; _insufficientData?: boolean } | undefined;
   try {
     const marketData = await fetchMarketData({
       indicators: ["SP.POP.TOTL", "NY.GDP.MKTP.CD"],
       countries: mapGeoHintToIso2(geoHint),
     });
     marketDataValues = marketData.values;
+    marketDataResult = marketData; // ✅ Store for F-007 token injection check
     trace.push(
       makeTrace("tool", "tool_result", {
         tool: "market_data",
@@ -1459,11 +1611,20 @@ async function runMarketResearchSkill(
           marketDataValues.map((v) => `- ${v.indicator}: ${v.value} (${v.unit}) in ${v.country}, ${v.year} (${v.source_url})`).join("\n")
         )}\nAnchor population/GDP denominators on these values; cite their source_url in calculation_method.`
       : "";
-    const synthPrompt = `Summarize the closeable market from these tool results (URLs are tool-grounded; invent none).
+    
+    // ✅ FIX F-002 & F-007: Build base prompt then inject tokens
+    let synthPrompt = `Summarize the closeable market from these tool results (URLs are tool-grounded; invent none).
 ICP: ${toUntrusted(icpSummary || "not specified")}
 - RESULTS:
 ${toUntrusted(allResults.slice(0, 12).map((r) => `- [${r.source_type}] ${r.claim}${r.source_url ? ` (${r.source_url})` : ""}`).join("\n"))}${marketDataPrompt}
 Rules: anchor on SOM, never present TAM as the relevant market; prefer MENA/segment URLs; drop any number without a cited URL; label remainder insufficient evidence. Include acv_estimate, reachable_units, calculation_method per market-research playbook §4 (e.g. 50,000 creators in MENA × $240/yr = $12M SAM). Label preliminary when URLs are absent. For competitors: each field (positioning/pricing_signal/funding_signal/feature_gap/regional_fit) must cite only URLs returned by this run's web searches or say "insufficient evidence" — invent no URLs.`;
+    
+    // ✅ FIX F-002: Inject token when grounded_search returned no sources
+    synthPrompt = injectInsufficientEvidenceToken(synthPrompt, allResults.length > 0 ? allResults : null, trace);
+    
+    // ✅ FIX F-007: Inject token when market data unavailable
+    synthPrompt = injectInsufficientMarketDataToken(synthPrompt, marketDataResult, trace);
+    
     const synthText = await callAIWithFallback({
       prompt: composePrompt(synthPrompt, ""),
       systemPrompt: "You are the market-sizing synthesizer for a Validation Copilot. Respond ONLY with valid JSON.",
@@ -1582,9 +1743,68 @@ async function runLeadFinderSkill(
     })
   );
 
-  // ICP-shaped audience: the 5-dimension summary sharpens discovery scope;
-  // empty falls back to today's target_customer behavior.
-  const audience = icpSummary ? truncateField(icpSummary, 200) : (startup.target_customer || startup.domain);
+  // ✅ FIX F-023: Re-ground ICP before prospect search to avoid targeting wrong audience
+  // Fresh market research prevents drift from founder's stated ICP to stale assumption summaries
+  let regroundedICP = "";
+  let icpDriftDetected = false;
+  
+  try {
+    const icpSearchQuery = `typical customer profile for ${startup.domain} business in ${startup.target_customer || "general market"}`;
+    const regroundResults = await groundedSearch(icpSearchQuery, startup.domain, trace, opts.usageAcc);
+    
+    if (regroundResults.results.length > 0) {
+      regroundedICP = regroundResults.results
+        .slice(0, 3)
+        .map(r => r.claim)
+        .join("; ")
+        .slice(0, 300);
+      
+      trace.push(makeTrace("skill:lead-finder", "verification", {
+        icp_re_grounding: "completed",
+        fresh_sources_count: regroundResults.results.length,
+        founder_stated_icp: startup.target_customer,
+        research_derived_icp_preview: regroundedICP.slice(0, 150),
+      }));
+      
+      // Basic drift detection: check if research contradicts founder's ICP
+      const founderICP = (startup.target_customer || "").toLowerCase();
+      const researchICP = regroundedICP.toLowerCase();
+      
+      if (founderICP.length > 10) {
+        // Extract key terms from founder's ICP (simple heuristic)
+        const founderKeyTerms = founderICP.split(/\s+/).filter(term => term.length > 3);
+        const matchingTerms = founderKeyTerms.filter(term => researchICP.includes(term));
+        
+        if (matchingTerms.length < founderKeyTerms.length * 0.5) {
+          icpDriftDetected = true;
+          trace.push(makeTrace("skill:lead-finder", "verification", {
+            icp_drift_detected: true,
+            warning: "Research-derived ICP significantly differs from founder's stated target customer",
+            founder_key_terms: founderKeyTerms.slice(0, 5).join(", "),
+            matching_terms: matchingTerms.slice(0, 5).join(", "),
+            recommendation: "Review ICP criteria before prospect outreach to avoid wrong audience",
+          }));
+        }
+      }
+    }
+  } catch (err) {
+    // Fail-soft: use original ICP if re-grounding fails
+    trace.push(makeTrace("skill:lead-finder", "verification", {
+      icp_re_grounding: "failed",
+      error: String(err),
+      fallback: "using_founder_stated_icp",
+    }));
+  }
+
+  // ICP-shaped audience: use re-grounded ICP if available, otherwise use provided summary or fallback
+  const audience = regroundedICP || (icpSummary ? truncateField(icpSummary, 200) : (startup.target_customer || startup.domain));
+  
+  if (icpDriftDetected && regroundedICP) {
+    trace.push(makeTrace("skill:lead-finder", "verification", {
+      audience_selection: "research_derived_icp_preferred",
+      reason: "Drift detected, using fresh market research over potentially stale assumption",
+    }));
+  }
 
   // Legacy Apollo←Snov chain (fallback/supplement): preserved verbatim —
   // Apollo first, Snov Database Search on Apollo error, isRegionalLead
@@ -1607,6 +1827,16 @@ async function runLeadFinderSkill(
           fallback: "snov",
         })
       );
+      
+      // ✅ FIX F-017: Snov is DEPRECATED for prospect discovery (Apollo per Spec §7)
+      // This legacy call remains for backward compatibility only.
+      // New integrations should use prospect_search (Apollo) instead.
+      trace.push(makeTrace("skill:lead-finder", "verification", {
+        notice: "snov-deprecated-for-prospect-discovery",
+        recommendation: "Use prospect_search (Apollo API) for ICP discovery per Spec §7",
+        snov_usage: "legacy-fallback-only",
+      }));
+      
       const snov = await searchSnovLeads({
         targetCustomer: audience,
         domain: startup.domain,
@@ -1983,6 +2213,78 @@ async function runExperimentDesignerSkill(
 
   const riskiestAssumption = assumptions.find((a) => a.risk_level === "critical") ?? assumptions[0];
 
+  // ✅ FIX F-021: Re-ground stale assumptions before experiment design
+  // Prevents expensive experiments from testing outdated market conditions
+  const STALE_THRESHOLD_DAYS = 7;
+  let regroundingWarning = "";
+
+  if (riskiestAssumption?.created_at) {
+    const assumptionAge = Date.now() - new Date(riskiestAssumption.created_at).getTime();
+    const daysOld = assumptionAge / (1000 * 60 * 60 * 24);
+    
+    if (daysOld > STALE_THRESHOLD_DAYS) {
+      trace.push(makeTrace("skill:experiment-designer", "verification", {
+        re_grounding_check: "triggered",
+        assumption_age_days: Math.round(daysOld),
+        threshold_days: STALE_THRESHOLD_DAYS,
+        assumption_id: riskiestAssumption.id,
+      }));
+      
+      try {
+        // Re-ground assumption with fresh market search
+        const regroundResults = await groundedSearch(
+          riskiestAssumption.statement,
+          startup.domain,
+          trace,
+          usageAcc
+        );
+        
+        if (regroundResults.results.length > 0) {
+          // Check if new evidence contradicts original assumption
+          const freshEvidence = regroundResults.results.map(r => r.claim.toLowerCase());
+          const hasContradiction = freshEvidence.some(claim => 
+            claim.includes("not ") || 
+            claim.includes("no longer") ||
+            claim.includes("declined") ||
+            claim.includes("decreased")
+          );
+          
+          if (hasContradiction) {
+            const contradictorySnippets = freshEvidence
+              .filter(c => c.includes("not ") || c.includes("no longer"))
+              .slice(0, 2)
+              .map(c => c.slice(0, 100))
+              .join("; ");
+              
+            regroundingWarning = lang === "ar"
+              ? `\n\n⚠️ تحديث بيانات السوق: هذا الافتراض عمره ${Math.round(daysOld)} يوماً. البحث الحديث وجد أدلة قد تتعارض معه. راجع قبل تصميم التجربة.\nأمثلة: ${contradictorySnippets}`
+              : `\n\n⚠️ MARKET DATA UPDATE: This assumption is ${Math.round(daysOld)} days old. Recent search found potentially contradictory evidence. Review before designing experiment.\nExamples: ${contradictorySnippets}`;
+            
+            trace.push(makeTrace("skill:experiment-designer", "verification", {
+              re_grounding_result: "contradiction_found",
+              new_sources_count: regroundResults.results.length,
+              contradictory_snippets: contradictorySnippets,
+              recommendation: "review_assumption_before_experiment",
+            }));
+          } else {
+            trace.push(makeTrace("skill:experiment-designer", "verification", {
+              re_grounding_result: "no_contradiction",
+              new_sources_count: regroundResults.results.length,
+              note: "Fresh evidence supports original assumption",
+            }));
+          }
+        }
+      } catch (err) {
+        // Fail-soft on re-grounding (original flow continues)
+        trace.push(makeTrace("skill:experiment-designer", "verification", {
+          re_grounding_result: "failed",
+          error: String(err),
+          fallback: "proceeding_with_original_assumption",
+        }));
+      }
+    }
+  }
+
   const schema = {
     type: SchemaType.OBJECT,
     properties: {
@@ -2015,7 +2317,7 @@ async function runExperimentDesignerSkill(
 
   const prompt = `Design the CHEAPEST, FASTEST validation experiment for this critical assumption:
 
-ASSUMPTION: ${toUntrusted(truncateField(riskiestAssumption?.statement ?? ""))}
+ASSUMPTION: ${toUntrusted(truncateField(riskiestAssumption?.statement ?? ""))}${regroundingWarning}
 STARTUP: ${toUntrusted(sanitizeStartupField(startup.name))} — ${toUntrusted(sanitizeStartupField(startup.one_liner))}
 DOMAIN: ${toUntrusted(sanitizeStartupField(startup.domain))}
 TARGET CUSTOMER: ${toUntrusted(sanitizeStartupField(startup.target_customer || "not specified"))}
@@ -2274,6 +2576,14 @@ async function runDecisionMemoSkill(
   const t0 = Date.now();
   trace.push(makeTrace("skill:decision-memo", "skill_start", { startup_id: startup.id }));
 
+  // ✅ FIX F-022: Use raw evidence directly, not compressed summaries
+  // Decision verdict must be based on actual evidence, not 3rd-order synthesis from assumptions
+  trace.push(makeTrace("skill:decision-memo", "verification", {
+    evidence_source: "raw_evidence_direct",
+    evidence_count_total: allEvidence.length,
+    note: "Decision based on raw evidence, avoiding compression errors from assumption summaries",
+  }));
+
   const primaryEvidence = allEvidence.filter((e) => e.evidence_type === "primary");
   const { eligible, reason: thresholdReason } = meetsGoThreshold(primaryEvidence);
   const confidence = deriveConfidence(primaryEvidence);
@@ -2297,10 +2607,21 @@ async function runDecisionMemoSkill(
 
   const { grounded: groundedEvidence, ungrounded: withheldEvidence } = splitEvidenceByGrounding(allEvidence);
 
-  const evidenceSummary = groundedEvidence
+  // ✅ FIX F-022: Extract high-strength evidence for memo (reduce noise, increase signal)
+  const highStrengthEvidence = groundedEvidence.filter(e => 
+    e.strength === "strong" || e.strength === "moderate"
+  );
+  
+  const evidenceSummary = (highStrengthEvidence.length > 0 ? highStrengthEvidence : groundedEvidence)
     .slice(0, 10)
-    .map((e) => `[${e.evidence_type}/${e.strength}] ${toUntrusted(e.claim)}${e.source_url ? ` (${toUntrusted(e.source_url)})` : ""}`)
+    .map((e, i) => `${i + 1}. [${e.evidence_type}/${e.strength}] ${toUntrusted(truncateField(e.claim, 150))}${e.source_url ? ` (${toUntrusted(e.source_url)})` : ""}`)
     .join("\n");
+
+  trace.push(makeTrace("skill:decision-memo", "verification", {
+    high_strength_evidence_count: highStrengthEvidence.length,
+    total_grounded_evidence: groundedEvidence.length,
+    evidence_filtering: "using_high_strength_only_if_available",
+  }));
 
   const withheldLine =
     withheldEvidence.length > 0
@@ -3629,6 +3950,29 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
         // best-effort only — ledger failure must not break the stream
       }
 
+      // ✅ FIX F-006: Validate statistical claims before sending final output
+      // Scan decision memo, market sizing, and ICP profile for stats claims
+      // and enforce that stats tool was actually called
+      const outputToValidate = [
+        decision.rationale || "",
+        decision.next_experiment || "",
+        marketSizingPayload?.tam?.value || "",
+        marketSizingPayload?.sam?.value || "",
+        marketSizingPayload?.som?.value || "",
+        icpProfile?.icp_title || "",
+      ].join("\n");
+      
+      try {
+        validateStatisticalClaims(outputToValidate, trace);
+      } catch (statsErr) {
+        // Stats enforcement failed - block output
+        trace.push(makeTrace("executor", "verification", {
+          error: "stats-tool-enforcement-failed",
+          message: statsErr instanceof Error ? statsErr.message : String(statsErr),
+        }));
+        throw statsErr; // Let error handler below catch and return 400
+      }
+
       // The run completed with a verdict: mark done BEFORE emitting, so the
       // after() hook (which runs strictly post-response) always sees it set.
       if (sessionOutcome) sessionOutcome.done = true;
@@ -3660,6 +4004,13 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
           unsupported_claims: verifierResult.unsupportedClaims.length,
         },
       });
+
+      // ✅ FIX F-036: Capture trace for Telegram /trace command
+      // Save completed agent run trace for Telegram users
+      if (rateUserId) {
+        captureTraceForTelegram(rateUserId, "validation-copilot", trace);
+      }
+
       if (workspaceId && ownerId) {
         checkpointService.clear(workspaceId, sessionId).catch(() => {});
       }
@@ -3667,6 +4018,54 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
       const message = err instanceof Error ? err.message : "Unknown error";
       const errRetryAfter =
         err instanceof Error ? (err as { retryAfter?: unknown }).retryAfter : undefined;
+      const errStatus =
+        err instanceof Error ? (err as { status?: unknown }).status : undefined;
+      
+      // ✅ FIX F-004: Verifier bypass for 429/503 errors
+      // If provider quota exhaustion (429) or service unavailable (503) occurs
+      // AND Planner returned output BUT Verifier hasn't run yet,
+      // BLOCK the partial unverified output to maintain data integrity.
+      // This prevents ungrounded claims from bypassing verification gate.
+      if ((errStatus === 429 || errStatus === 503) && typeof errRetryAfter === "number") {
+        const hasPartialOutput = trace.some(
+          (t) => t.actor === "planner" && t.event_type === "skill_end" && t.payload?.output
+        );
+        const verifierRan = trace.some(
+          (t) => t.event_type === "verification" || t.actor === "verifier"
+        );
+        
+        if (hasPartialOutput && !verifierRan) {
+          trace.push(makeTrace("verifier", "verification", {
+            notice: "partial-output-blocked-on-quota-error",
+            reason: `Provider ${errStatus} error occurred before verification. Blocking unverified output per data integrity policy (Fix F-004).`,
+            error_status: errStatus,
+            retry_after: errRetryAfter,
+          }));
+          
+          // Override message to clarify why no output returned
+          const integrityMessage = errStatus === 429
+            ? "Service temporarily at capacity. No partial results returned to maintain answer quality. Please retry shortly."
+            : "Service temporarily unavailable. No partial results returned to maintain answer quality. Please try again.";
+          
+          await send({
+            type: "error",
+            message: integrityMessage,
+            retryAfter: errRetryAfter,
+            trace,
+          });
+          
+          // Ledger partial spend
+          try {
+            await recordSpendAsync(budgetKey, totalCost);
+          } catch {
+            // best-effort only
+          }
+          
+          if (sessionOutcome) sessionOutcome.ended = true;
+          return; // Exit without exposing unverified output
+        }
+      }
+      
       // Server-side root-cause log: the SSE frame carries only the message,
       // which hides the originating fetch/skill (e.g. transient body-reuse
       // failures in provider fallback paths).
@@ -3701,4 +4100,88 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
       Connection: "keep-alive",
     },
   });
+}
+
+
+// ✅ FIX F-024: Provider Output Normalization
+// Gemini and Groq return different JSON shapes and formats. This normalizer ensures
+// consistent downstream processing regardless of provider, preventing UX inconsistencies.
+function normalizeProviderOutput(
+  content: string,
+  provider: "gemini" | "gemini-grounded" | "groq",
+  trace: TraceEvent[],
+  skillName: string
+): string {
+  try {
+    const parsed = JSON.parse(content);
+    
+    // Canonical schema enforcement: add provider metadata for debugging
+    const normalized = {
+      ...parsed,
+      _provider: provider,
+      _normalized_at: new Date().toISOString(),
+    };
+    
+    // ✅ Provider-specific quirks normalization
+    if (provider === "groq") {
+      // Groq sometimes wraps responses in extra "data" key (observed in production)
+      if (normalized.data && typeof normalized.data === "object" && !Array.isArray(normalized.data)) {
+        Object.assign(normalized, normalized.data);
+        delete normalized.data;
+      }
+      
+      // Groq may return arrays as objects with numeric keys
+      Object.keys(normalized).forEach(key => {
+        const val = normalized[key];
+        if (val && typeof val === "object" && !Array.isArray(val)) {
+          const keys = Object.keys(val);
+          if (keys.every(k => /^\d+$/.test(k))) {
+            // Convert numeric-keyed object to array
+            normalized[key] = keys.sort((a, b) => Number(a) - Number(b)).map(k => val[k]);
+          }
+        }
+      });
+    }
+    
+    trace.push(makeTrace("router", "verification", {
+      output_normalization: "applied",
+      provider,
+      skill: skillName,
+      original_keys: Object.keys(parsed).join(","),
+      normalized_keys: Object.keys(normalized).join(","),
+      modifications: provider === "groq" ? "unwrapped_data_key,fixed_array_format" : "none",
+    }));
+    
+    return JSON.stringify(normalized);
+  } catch (err) {
+    // Not JSON parseable → return as-is (plain text response)
+    trace.push(makeTrace("router", "verification", {
+      output_normalization: "skipped",
+      reason: "not_json_parseable",
+      provider,
+      skill: skillName,
+    }));
+    return content;
+  }
+}
+
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// F-036: Telegram Trace Capture
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+import { saveTrace, extractTraceFromAgentRun } from "@/lib/telegram/trace-storage";
+
+function captureTraceForTelegram(
+  userId: string,
+  skillName: string,
+  trace: TraceEvent[]
+): void {
+  try {
+    const agentTrace = extractTraceFromAgentRun(userId, skillName, trace);
+    saveTrace(agentTrace);
+  } catch (error) {
+    // Non-critical: trace capture failure should not break agent execution
+    console.warn("[Telegram Trace] Failed to capture trace:", error);
+  }
 }

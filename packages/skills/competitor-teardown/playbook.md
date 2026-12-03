@@ -23,6 +23,6 @@ capture (each field URL-cited or labeled insufficient):
   object (trace + SSE only) and never enter allResults.
 - Funding signals via grounded_search ONLY — free-only rule: no Crunchbase,
   no Cognism, no paid funding databases.
-- Missing dimension → the literal string `insufficient evidence`.
+- Missing dimension → the literal string `INSUFFICIENT_EVIDENCE`.
   Never guess a price, round, or investor.
 - Cap the teardown at 8 competitors (synthesis trace already slices at 8).

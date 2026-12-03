@@ -1,0 +1,7 @@
+src/app/api/agent/hr/route.ts(463,42): error TS2339: Property 'getContext' does not exist on type 'CompanyContextService'.
+src/app/api/agent/hr/route.ts(514,42): error TS2339: Property 'getContext' does not exist on type 'CompanyContextService'.
+src/app/api/agent/landing-page/route.ts(596,11): error TS2353: Object literal may only specify known properties, and 'variantHypothesis' does not exist in type 'PublishedLandingPage'.
+src/app/api/agent/social-media/route.ts(308,42): error TS2339: Property 'getContext' does not exist on type 'CompanyContextService'.
+src/app/api/agent/social-media/route.ts(497,42): error TS2339: Property 'getContext' does not exist on type 'CompanyContextService'.
+../../packages/tools/schemas.ts(251,3): error TS2353: Object literal may only specify known properties, and 'write_job_description' does not exist in type 'Record<"run_validation" | "save_memory" | "create_experiment" | "update_experiment" | "navigate" | "get_report_link" | "export_startup_csv" | "get_portfolio_summary" | "export_portfolio_csv" | ... 11 more ... | "composio_remote_bash", ToolFamily>'.
+Exit code: 1 

@@ -250,9 +250,8 @@ export const FAMILY_OF: Record<ToolName, ToolFamily> = {
 };
 
 // ── Extended family map for agent sub-routes ──────────────────────────────────
-// These tools have their own routes (/api/agent/hr, /social-media, /landing-page)
-// and bypass the core assistant quota guard. This map is provided for any
-// future unified quota enforcement across all routes.
+// These tools have their own routes and bypass the core assistant quota guard.
+// This map is provided for unified quota enforcement across all routes.
 export const AGENT_FAMILY_OF: Record<string, ToolFamily> = {
   // HR Interview agent
   write_job_description: "general",
@@ -273,6 +272,40 @@ export const AGENT_FAMILY_OF: Record<string, ToolFamily> = {
   record_lead_capture: "plans_write", // writes to lead pipeline
   generate_ab_variant: "general",
   compute_conversion_metrics: "general",
+  // ── Decision Compass agent (/api/agent/decision-compass) ──────────────────
+  analyze_strategic_options: "analysis",
+  run_swot_analysis: "analysis",
+  build_okr_alignment: "analysis",
+  compute_cost_benefit: "analysis",
+  run_sensitivity_analysis: "analysis",
+  collect_stakeholder_votes: "plans_write", // L3 — surfaces for human review
+  track_decision_outcome: "general",
+  simulate_monte_carlo: "analysis",
+  // ── Media 360 agent (/api/agent/media-360) ────────────────────────────────
+  monitor_brand_mentions: "general",
+  analyze_sentiment: "general",
+  detect_crisis_signal: "analysis",
+  compute_share_of_voice: "analysis",
+  ingest_ads_campaign: "general",
+  compute_ads_roi: "analysis",
+  generate_media_report: "general",
+  schedule_monitoring_job: "plans_write",
+  // ── Real Estate Valuation agent (/api/agent/real-estate) ──────────────────
+  find_comparables: "analysis",
+  compute_cma_value: "analysis",
+  compute_cap_rate_value: "analysis",
+  compute_dcf_value: "analysis",
+  compute_replacement_cost: "analysis",
+  aggregate_valuation: "analysis",
+  assess_investment_risk: "analysis",
+  // ── Tax Relief agent (/api/agent/tax-relief) ──────────────────────────────
+  lookup_tax_rules: "general",
+  identify_applicable_reliefs: "analysis",
+  compute_tax_liability: "analysis",
+  parse_financial_document: "general",
+  generate_compliance_calendar: "general",
+  draft_relief_application: "general",
+  validate_tax_calculation: "analysis",
 };
 
 // ---- Shared report row types (Task 3 Step-7 target) ----

@@ -149,7 +149,7 @@ When producing market-research skill output, the agent must:
 
 1. **State every factual claim with its source**
    Format: '[Claim] (Source: [URL], accessed [date])'
-   No URL = output 'Insufficient evidence — unable to verify'
+   No URL = output '[INSUFFICIENT_EVIDENCE — unable to verify]'
 
 2. **Distinguish estimate from fact**
    'The Egyptian edtech market was valued at $X in 2023 (Source: Y)' = fact with source

@@ -641,6 +641,10 @@ export async function executeAssistantToolCall(
   tc: AssistantToolCall,
   rawMessage = ""
 ): Promise<{ summary: string; url?: string; deterministic?: DeterministicPayload }> {
+  // ✅ FIX F-018: save_memory writes to companion_memory (session-scoped),
+  // NOT company_context (persistent). The write boundary is enforced by
+  // tools.saveMemory which inserts to companion_memory table only.
+  // This prevents session ephemera from polluting the structured company DB.
   if (tc.name === "save_memory") {
     const r = await tools.saveMemory(userId, {
       kind: tc.args.kind as string,

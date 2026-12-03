@@ -43,7 +43,7 @@ market-size claim, even if the URL is present.
 If no grounded URL exists for a numeric claim, output exactly:
 
 ```
-[insufficient evidence — grounded source unavailable; requires primary research]
+[INSUFFICIENT_EVIDENCE]
 ```
 
 Never substitute an estimate, a range, or a hedged guess.
@@ -54,11 +54,11 @@ Never substitute an estimate, a range, or a hedged guess.
 |---|---|
 | ≤ 24 months | Cite normally |
 | 25–36 months | Cite with `(dated — verify currency)` warning |
-| > 36 months | Treat as `[insufficient evidence]`; do not cite as current market data |
+| > 36 months | Treat as `[INSUFFICIENT_EVIDENCE]`; do not cite as current market data |
 
 The published date must appear in every `evidence_claims[].published_at` field.
 If the date cannot be determined, label it `"date unknown"` and downgrade to
-`[insufficient evidence]`.
+`[INSUFFICIENT_EVIDENCE]`.
 
 ### Rule 3 — Source Authority Tiers
 
@@ -78,7 +78,7 @@ The `fetch_page` tool **must** be called on every numeric source URL to confirm:
 
 If `fetch_page` returns an error or the number is not found in the response text,
 the row is reclassified as `grounding_status = "quarantined"` and the claim is
-replaced with `[insufficient evidence — source not verifiable]`.
+replaced with `[INSUFFICIENT_EVIDENCE — source not verifiable]`.
 
 ### Rule 4 — Top-Down TAM Prohibition
 
@@ -114,10 +114,10 @@ or the tier must be explicitly labeled `[none identified — additional research
 **Per-competitor citation contract:**
 Every field in a competitor object must be one of:
 - A claim with a grounded `source_url` from this run's `grounded_search` results.
-- The literal string `"insufficient evidence"`.
+- The literal string `"INSUFFICIENT_EVIDENCE"`.
 
 The model **must not** invent pricing, funding rounds, or feature sets.
-Any field without a grounded URL from this run = `"insufficient evidence"`.
+Any field without a grounded URL from this run = `"INSUFFICIENT_EVIDENCE"`.
 
 ---
 
@@ -258,7 +258,7 @@ Any pricing data older than 12 months must carry `(may be outdated — verify be
    → Any missing input = null field + research_gaps entry
 
 6. Verifier pass: check every market-line claim against grounding_status
-   → Any "unverified" or "quarantined" row backing a market claim → replace with [insufficient evidence]
+   → Any "unverified" or "quarantined" row backing a market claim → replace with [INSUFFICIENT_EVIDENCE]
 ```
 
 ---
@@ -287,13 +287,13 @@ cited as secondary evidence labeled `(Apollo.io research, date)` and classified 
 | Anti-Pattern | Detection | Action |
 |---|---|---|
 | Top-down TAM ("1% of $400B") | Percentage-of-global-market calculation | HARD BLOCK — replace with bottom-up |
-| Numeric claim with no source URL | `isMarketLine()` returns true + `source_url` null | HARD BLOCK — replace with `[insufficient evidence]` |
+| Numeric claim with no source URL | `isMarketLine()` returns true + `source_url` null | HARD BLOCK — replace with `[INSUFFICIENT_EVIDENCE]` |
 | Source URL not reachable | `fetch_page` returns error | Reclassify as `quarantined`; replace claim |
 | Number not found on fetched page | `fetch_page` text does not contain the number | Reclassify as `quarantined`; replace claim |
-| Source older than 36 months | `published_at` > 36 months ago | Replace with `[insufficient evidence]` |
+| Source older than 36 months | `published_at` > 36 months ago | Replace with `[INSUFFICIENT_EVIDENCE]` |
 | T3 source backing numeric claim | Blog, press release, Wikipedia | Downgrade to narrative only; remove number |
 | Competitor pricing invented | No `fetch_page` call made | HARD BLOCK — must call `fetch_page` |
-| `"grounding_status": "unverified"` backing a market claim | Verifier check | Strip the backing; output `[insufficient evidence]` |
+| `"grounding_status": "unverified"` backing a market claim | Verifier check | Strip the backing; output `[INSUFFICIENT_EVIDENCE]` |
 | Research output without `research_gaps` section | Missing field | REJECT — gaps must be documented |
 | ACV assumed (not derived from competitor benchmarks) | No pricing source | Label as `[assumed — validate with primary research]` |
 

@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Skill Registry Migration Checker</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .card {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-top: 0;
+        }
+        .status {
+            margin: 20px 0;
+            padding: 15px;
+            border-radius: 5px;
+            font-weight: 600;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .warning {
+            background: #fff3cd;
+            color: #856404;
+            border: 1px solid #ffeaa7;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .info {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 5px 10px 0;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        button:disabled {
+            background: #6c757d;
+            cursor: not-allowed;
+        }
+        .log {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 5px;
+            margin-top: 20px;
+            font-family: 'Courier New', monospace;
+            font-size: 14px;
+            white-space: pre-wrap;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .link {
+            color: #007bff;
+            text-decoration: none;
+        }
+        .link:hover {
+            text-decoration: underline;
+        }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h1>🔧 Skill Registry Migration Checker</h1>
+        
+        <div id="status" class="status info">
+            Click "Check Migration Status" to verify the database state.
+        </div>
+
+        <button onclick="checkMigration()" id="checkBtn">Check Migration Status</button>
+        <button onclick="openDashboard()">Open Supabase Dashboard</button>
+        <button onclick="copySql()">Copy Migration SQL</button>
+
+        <div class="log" id="log">Ready to check...</div>
+    </div>
+
+    <script>
+        const PROJECT_REF = 'qgolznxdfokbggsdmxlu';
+        const SERVICE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFnb2x6bnhkZm9rYmdnc2RteGx1Iiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc5MTAyMjk4NywiZXhwIjoyMTA2NTk4OTg3fQ.DIldM5dmpQhuGnD3gINt9jMx8C36ECl23LzA_axkk_E';
+
+        const log = (msg) => {
+            const logEl = document.getElementById('log');
+            logEl.textContent += msg + '\\n';
+            logEl.scrollTop = logEl.scrollHeight;
+        };
+
+        const setStatus = (msg, type) => {
+            const statusEl = document.getElementById('status');
+            statusEl.textContent = msg;
+            statusEl.className = 'status ' + type;
+        };
+
+        async function checkTable(tableName) {
+            try {
+                const response = await fetch(
+                    `https://${PROJECT_REF}.supabase.co/rest/v1/${tableName}?limit=0`,
+                    {
+                        headers: {
+                            'apikey': SERVICE_KEY,
+                            'Authorization': `Bearer ${SERVICE_KEY}`
+                        }
+                    }
+                );
+                return response.ok;
+            } catch (error) {
+                log(`❌ Error checking ${tableName}: ${error.message}`);
+                return false;
+            }
+        }
+
+        async function getSkillCount() {
+            try {
+                const response = await fetch(
+                    `https://${PROJECT_REF}.supabase.co/rest/v1/skill_pack_metadata?select=skill_name,display_name_en`,
+                    {
+                        headers: {
+                            'apikey': SERVICE_KEY,
+                            'Authorization': `Bearer ${SERVICE_KEY}`
+                        }
+                    }
+                );
+                if (response.ok) {
+                    const data = await response.json();
+                    return data;
+                }
+                return [];
+            } catch (error) {
+                log(`❌ Error fetching skills: ${error.message}`);
+                return [];
+            }
+        }
+
+        async function checkMigration() {
+            const btn = document.getElementById('checkBtn');
+            btn.disabled = true;
+            document.getElementById('log').textContent = '';
+
+            log('🔍 Checking migration status...');
+            log('');
+
+            setStatus('Checking tables...', 'info');
+
+            // Check tables
+            log('1. Checking tables:');
+            const table1 = await checkTable('workspace_enabled_skills');
+            log(`   ${table1 ? '✅' : '❌'} workspace_enabled_skills`);
+
+            const table2 = await checkTable('skill_pack_metadata');
+            log(`   ${table2 ? '✅' : '❌'} skill_pack_metadata`);
+            log('');
+
+            if (!table1 || !table2) {
+                setStatus('❌ Tables missing! Migration needed.', 'error');
+                log('⚠️ Migration required. Please run the SQL in Supabase Dashboard.');
+                btn.disabled = false;
+                return;
+            }
+
+            // Check skill metadata
+            log('2. Checking skill pack metadata:');
+            const skills = await getSkillCount();
+            log(`   Found ${skills.length} skill packs`);
+
+            if (skills.length > 0) {
+                skills.forEach(s => log(`     - ${s.skill_name}: ${s.display_name_en}`));
+            }
+            log('');
+
+            if (skills.length === 8) {
+                setStatus('✅ Migration Complete! All 8 skill packs loaded.', 'success');
+                log('✅ Migration is complete. No action needed!');
+            } else if (skills.length > 0) {
+                setStatus(`⚠️ Partial migration. Found ${skills.length}/8 skills.`, 'warning');
+                log('⚠️ Please complete the migration by running the SQL.');
+            } else {
+                setStatus('❌ No skill packs found. Migration needed.', 'error');
+                log('❌ Please run the migration SQL in Supabase Dashboard.');
+            }
+
+            btn.disabled = false;
+        }
+
+        function openDashboard() {
+            window.open(`https://supabase.com/dashboard/project/${PROJECT_REF}/editor`, '_blank');
+        }
+
+        function copySql() {
+            const sql = `-- See the migration file at:
+-- d:\\Downloads\\Ai_OS\\packages\\supabase\\migrations\\20261203000001_skill_pack_registry_idempotent.sql
+
+-- Or use the SQL artifact provided in the previous message.`;
+
+            if (navigator.clipboard) {
+                navigator.clipboard.writeText(sql).then(() => {
+                    alert('SQL path copied! Open the file and copy its contents to Supabase Dashboard.');
+                });
+            } else {
+                alert('SQL file location:\\n\\nd:\\\\Downloads\\\\Ai_OS\\\\packages\\\\supabase\\\\migrations\\\\20261203000001_skill_pack_registry_idempotent.sql');
+            }
+        }
+
+        // Auto-check on load
+        window.addEventListener('load', () => {
+            setTimeout(checkMigration, 500);
+        });
+    </script>
+</body>
+</html>

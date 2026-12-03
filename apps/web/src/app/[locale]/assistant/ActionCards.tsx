@@ -94,6 +94,8 @@ function localizeResultSummary(summary: string, locale: string): string {
   // Fallback: generic Arabic prefix + original reason (machine text)
   return `فشل الإجراء: ${reason}`;
 }
+
+interface ServerCard {
   tool: string;
   result_summary: string;
   url?: string;

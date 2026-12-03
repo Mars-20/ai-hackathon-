@@ -18,6 +18,8 @@ export const extractBrandVoiceArgs = z.object({
   startup_id: z.string().uuid(),
   /** Raw founder-written text samples to infer brand voice from. */
   writing_samples: z.array(z.string().min(10)).min(1).max(10),
+  /** F-028: URLs of source posts for brand voice extraction (required for grounding) */
+  source_post_urls: z.array(z.string().url()).min(3).max(10).describe("URLs of 3-10 actual posts from which brand voice is extracted"),
 });
 
 export const generatePlatformPostArgs = z.object({
@@ -79,6 +81,9 @@ export interface BrandVoiceResult {
   writingSample: string;
   languagePreference: "arabic" | "english" | "bilingual";
   dialectPreference?: "formal" | "egyptian" | "gulf" | "levantine";
+  // F-028: Source URLs for auditability
+  sample_posts: string[];
+  extracted_at: string;
 }
 
 export interface PlatformPostResult {

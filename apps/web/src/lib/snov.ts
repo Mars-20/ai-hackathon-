@@ -156,6 +156,13 @@ async function pollResult<T>(url: string, token: string, attempts = 6): Promise<
 // "snov" on any real attempt; "mock" only when credentials are missing.
 // Credential pairs are tried in order; a 402/401 pair rotates to the next,
 // any other failure fails fast, and exhaustion returns the last error.
+//
+// ✅ FIX F-017: DEPRECATED for prospect discovery (use Apollo prospect_search per Spec §7)
+// This function is now EMAIL ENRICHMENT ONLY. For ICP prospect discovery, use:
+// - packages/tools/prospect_search.ts (Apollo API)
+// Snov.io should only be called for domain enrichment (enrichDomains function below).
+//
+// @deprecated Use prospect_search (Apollo) for ICP discovery. Snov is enrichment-only.
 export async function searchSnovLeads(params: {
   targetCustomer: string;
   domain: string;
