@@ -43,6 +43,7 @@ const ICONS: Record<string, typeof Brain> = {
 };
 
 const UNDOABLE = new Set(["save_memory", "create_experiment"]);
+const CONFIRM_ONLY = new Set(["update_experiment", "delegate_platform_agent"]);
 
 type CardAction = "retry" | "confirm" | "undo";
 
@@ -70,6 +71,29 @@ export function toolCardFromRow(
     ...(shaped.undone ? { undone: true as const } : {}),
     ...(shaped.deterministic ? { deterministic: shaped.deterministic } : {}),
   };
+}
+
+const DENIED_SUMMARY_MAP_AR: Array<[RegExp, string]> = [
+  [/not available yet/, "هذه الأداة غير متاحة بعد"],
+  [/blocked secret/, "معاملات الأداة تحتوي على سر محجوب"],
+  [/too many tool calls/, "كثرة استدعاءات الأدوات — أعد المحاولة بعد قليل"],
+  [/invalid tool arguments/, "معاملات غير صالحة — يمكنك إعادة المحاولة"],
+  [/quota check unavailable/, "فحص الحصة غير متاح — أعد المحاولة"],
+  [/family quota exhausted/, "انتهت حصة عائلة الأداة — تُجدَّد غداً"],
+];
+
+/** Translate the human-readable portion of a persisted "Action failed: <reason>" summary.
+ * Keeps the English wire form intact for card re-parsing (FAILED_PREFIX regex). */
+function localizeResultSummary(summary: string, locale: string): string {
+  if (locale !== "ar") return summary;
+  const FAILED_EN = "Action failed:";
+  if (!summary.startsWith(FAILED_EN)) return summary;
+  const reason = summary.slice(FAILED_EN.length).trim();
+  for (const [pattern, ar] of DENIED_SUMMARY_MAP_AR) {
+    if (pattern.test(reason)) return `فشل الإجراء: ${ar}`;
+  }
+  // Fallback: generic Arabic prefix + original reason (machine text)
+  return `فشل الإجراء: ${reason}`;
 }
 
 interface ServerCard {
@@ -156,7 +180,7 @@ export default function ActionCards({
         const busy = busyIdx === i;
         // Deterministic (server-computed) error cards never offer Retry —
         // there is nothing non-deterministic to re-attempt (spec §3 wire).
-        const showRetry = card.error && !card.undone && !card.deterministic && card.messageId;
+        const showRetry = card.error && !card.undone && !card.deterministic && card.messageId && !CONFIRM_ONLY.has(card.tool);
         const showConfirm = card.needsConfirm && card.messageId;
         const showUndo =
           !card.error && !card.needsConfirm && !card.undone && card.messageId && UNDOABLE.has(card.tool);
@@ -244,7 +268,7 @@ export default function ActionCards({
               <Icon className="w-4 h-4 text-brand-400 shrink-0" />
             )}
             <span className="flex-1 min-w-0 text-xs text-slate-300">
-              {card.result_summary}
+              {localizeResultSummary(card.result_summary, cardLocale)}
             </span>
             {showRetry && (
               <button

@@ -430,7 +430,9 @@
       "source": "Source",
       "successCriteria": "Success criteria",
       "targetSample": "Target sample",
-      "timeToRun": "Time to run"
+      "timeToRun": "Time to run",
+      "warningLeading": "Leading question: implies a desired answer. Rewrite it as open-ended (e.g. 'How do you currently handle X?')",
+      "warningHypothetical": "Hypothetical question: ask about past behavior instead (The Mom Test principle). Add 'Tell me about the last time…' framing."
     },
     "controls": {
       "examples": [
@@ -664,7 +666,8 @@
       "threadCap": "This conversation is full ({max} messages). Start a new chat to continue.",
       "sensitiveContent": "This answer couldn't be shown (sensitive content). Rephrase and try again.",
       "rateLimited": "Too many requests — wait a bit then retry{wait}.",
-      "requestFailed": "Request failed ({status})"
+      "requestFailed": "Request failed ({status})",
+      "modelUnavailable": "AI providers temporarily unavailable. Please retry shortly."
     },
     "samples": [
       "What is the strongest evidence supporting my idea?",
@@ -879,9 +882,9 @@
         "users": "Users",
         "workspaces": "Workspaces",
         "content": "Content",
-      "analytics": "Analytics",
-      "improvement": "Improvement",
-      "ops": "Ops",
+        "analytics": "Analytics",
+        "improvement": "Improvement",
+        "ops": "Ops",
         "requests": "Requests"
       }
     },
@@ -1379,7 +1382,8 @@
         "targetAmount": "Target Check",
         "instrument": "Instrument",
         "valuationCap": "Valuation Cap",
-        "useOfProceeds": "Use of Proceeds"
+        "useOfProceeds": "Use of Proceeds",
+        "moatNote": "High switching barriers with deeply embedded automated operations."
       },
       "onePager": {
         "title": "Executive One-Pager",
@@ -1425,7 +1429,8 @@
     "totalResponses": "Total Responses: {count}",
     "commitmentCount": "Commitment / Contacts: {count}",
     "timeGivenCount": "Time given: {count}",
-    "realtimeBadge": "Feeds Go/Stop gate in real time"
+    "realtimeBadge": "Feeds Go/Stop gate in real time",
+    "poweredBy": "Powered by"
   },
   "publicMemo": {
     "verifiedAudit": "Verified Anti-Hallucination Audit · Validation Copilot",
@@ -1442,7 +1447,8 @@
     "ctaTitle": "Want to validate your own idea with real proof?",
     "ctaDesc": "Use Validation Copilot to map risks and test real market evidence before writing a single line of production code.",
     "ctaButton": "Start Validating Free Now",
-    "notFound": "Validation memo not found or access revoked"
+    "notFound": "Validation memo not found or access revoked",
+    "verifiedBy": "Verified by"
   },
   "insights": {
     "responseDrop": "Response rate dropped",
@@ -1462,7 +1468,7 @@
     "recommendTestAssumption": "Test the open assumption",
     "recommendKeepMomentum": "Keep the momentum",
     "recommendStartExperiment": "Start the first experiment"
-    },
+  },
   "guides": {
     "indexTitle": "Validation guides",
     "indexDescription": "Practical bilingual guides to validating startup ideas and researching markets."
@@ -1487,6 +1493,284 @@
       "variables": "Provide the decision variables and their units.",
       "objective": "Specify the objective function and coefficients.",
       "assumptions": "Confirm critical assumptions before solving."
+    }
+  },
+  "agents": {
+    "hr": {
+      "title": "HR Agent",
+      "subtitle": "Enter a role and generate job descriptions, interview questions, or offer letters.",
+      "tabs": {
+        "jd": "Job Description",
+        "questions": "Interview Questions",
+        "offer": "Offer Letter"
+      },
+      "fields": {
+        "role": "Role / Job Title",
+        "rolePlaceholder": "e.g. Senior Backend Engineer",
+        "department": "Department",
+        "departmentPlaceholder": "e.g. Engineering",
+        "seniority": "Seniority",
+        "candidateName": "Candidate Name (Optional)",
+        "candidateNamePlaceholder": "e.g. Omar Hassan",
+        "salary": "Base Salary (EGP)"
+      },
+      "actions": {
+        "generate": "Generate",
+        "running": "Running…"
+      },
+      "stages": {
+        "phone_screen": "Phone Screen",
+        "technical": "Technical",
+        "case_study": "Case Study",
+        "final": "Final",
+        "offer": "Offer"
+      },
+      "results": {
+        "recommendation": "Recommendation",
+        "recommendationHire": "Hire",
+        "recommendationHold": "Hold",
+        "recommendationReject": "Reject",
+        "score": "Score",
+        "overallScore": "Overall Score",
+        "rubricPassed": "Rubric criteria met",
+        "rubricFailed": "Rubric criteria not met",
+        "strengths": "Strengths",
+        "development": "Development Areas"
+      },
+      "errors": {
+        "invalidWeights": "Evaluation dimension weights must sum to 1.0.",
+        "invalidStartDate": "Offer start date must be at least 7 days from today.",
+        "unauthorized": "Please sign in to use the HR Agent."
+      }
+    },
+    "social": {
+      "title": "Social Media Agent",
+      "subtitle": "Generate brand voice profiles, posts, and content calendars with AI.",
+      "tabs": {
+        "brand_voice": "Brand Voice",
+        "post": "Generate Post",
+        "calendar": "Content Calendar"
+      },
+      "fields": {
+        "brandName": "Brand Name",
+        "brandNamePlaceholder": "e.g. Acme Corp",
+        "writingSample": "Writing Sample (Optional)",
+        "writingSamplePlaceholder": "Paste a sample post or founder note to infer tone...",
+        "platform": "Platform",
+        "coreMessage": "Core Message",
+        "coreMessagePlaceholder": "What do you want to communicate?"
+      },
+      "actions": {
+        "generate": "Generate",
+        "running": "Running…"
+      },
+      "results": {
+        "escalationBadge": "Escalation — human review required",
+        "humanReviewRequired": "This reply requires founder review before sending.",
+        "alignmentScore": "Brand voice alignment",
+        "topPost": "Top performing post",
+        "postsAnalyzed": "Posts analyzed"
+      },
+      "errors": {
+        "unauthorized": "Please sign in to use the Social Media Agent."
+      }
+    },
+    "landing": {
+      "title": "Landing Page Agent",
+      "subtitle": "Generate conversion-optimised landing page sections from your validated value proposition.",
+      "fields": {
+        "valueProp": "Validated Value Proposition",
+        "valuePropPlaceholder": "e.g. AI-powered inventory management for Egyptian SMEs",
+        "assumption": "Riskiest Assumption",
+        "assumptionPlaceholder": "e.g. SMEs will pay for automation",
+        "icp": "ICP Description",
+        "icpPlaceholder": "e.g. Retail store owners in Cairo, 10–50 employees",
+        "ctaGoal": "CTA Goal"
+      },
+      "ctaGoals": {
+        "sign_up": "Sign up",
+        "book_demo": "Book a demo",
+        "download": "Download",
+        "waitlist": "Join waitlist",
+        "contact": "Contact"
+      },
+      "consent": "I confirm visitors will give explicit consent before any personal data is collected (Egypt PDPL §11.4).",
+      "sectionsGenerated": "{count} sections generated",
+      "sectionTypes": {
+        "hero": "Hero",
+        "problem": "Problem",
+        "solution": "Solution",
+        "social_proof": "Social Proof",
+        "cta": "CTA",
+        "faq": "FAQ"
+      },
+      "actions": {
+        "generate": "Generate Landing Page",
+        "running": "Generating…"
+      },
+      "errors": {
+        "pdplConsent": "Explicit consent text is mandatory under PDPL Law 151/2020.",
+        "unauthorized": "Please sign in to use the Landing Page Agent."
+      }
+    },
+    "hub": {
+      "title": "AI Agents Hub",
+      "hrDesc": "Job specs, interview questions, offer letters",
+      "socialDesc": "Brand voice, post copy, calendars",
+      "landingDesc": "Section copy & PDPL consent",
+      "filesTitle": "Files Hub",
+      "filesDesc": "Parse, analyze & generate all file types"
+    }
+  },
+  "files": {
+    "title": "Universal Files Hub",
+    "badge": "Multi-Format Engine",
+    "modes": {
+      "analyze": "Analyze & Parse",
+      "generate": "Generate & Export"
+    },
+    "upload": {
+      "title": "Click to upload or drag and drop any file",
+      "desc": "Supports PDF, Word (.docx), Excel (.xlsx), CSV, JSON, Markdown, Images, and Code files up to 25MB."
+    },
+    "analyze": {
+      "copied": "Copied",
+      "copyText": "Copy Extracted Text",
+      "metrics": {
+        "words": "Word Count",
+        "linesPages": "Lines / Pages",
+        "pages": "{count} pages",
+        "lines": "{count} lines",
+        "rowsCols": "Rows & Cols",
+        "rowsColsValue": "{rows}r × {cols}c",
+        "na": "N/A",
+        "accuracy": "Detection Accuracy",
+        "high": "High"
+      },
+      "structuredTable": "Extracted Structured Data Table",
+      "fullText": "Extracted Full Text Content"
+    },
+    "generate": {
+      "templatesLabel": "Quick Templates:",
+      "templates": {
+        "validation": "Validation Report",
+        "financial": "Financial Projection",
+        "team": "Team Directory"
+      },
+      "formatLabel": "Export Format",
+      "formats": {
+        "pdf": "PDF Document",
+        "docx": "Word Document",
+        "xlsx": "Excel Spreadsheet",
+        "csv": "CSV Dataset",
+        "json": "JSON Data",
+        "md": "Markdown Document",
+        "txt": "Plain Text"
+      },
+      "docTitle": "Document Title",
+      "docTitlePlaceholder": "e.g. Executive Summary",
+      "docDesc": "Subtitle / Description",
+      "docDescPlaceholder": "e.g. Generated by AI-OS Autonomous Core",
+      "generateCta": "Generate & Download ({format})",
+      "sectionsTitle": "Content Sections",
+      "addSection": "Add Section",
+      "newSectionHeading": "New Section",
+      "newSectionContent": "Section details...",
+      "headingPlaceholder": "Heading...",
+      "contentPlaceholder": "Section text paragraph...",
+      "tabularTitle": "Tabular Data (For Excel, CSV, PDF & Word)",
+      "headersLabel": "Column Headers (comma-separated)",
+      "headersPlaceholder": "e.g. Month, Revenue, Expense, Net",
+      "rowsLabel": "Data Rows (one per line, comma-separated)",
+      "rowsPlaceholder": "Jan, 10000, 4000, 6000\nFeb, 15000, 5000, 10000",
+      "successPattern": "Document generated & downloaded successfully ({filename}.{format})"
+    },
+    "tpl": {
+      "validation": {
+        "title": "Startup Idea Validation Report",
+        "desc": "Comprehensive multi-agent viability, customer problem interview, and market feasibility synthesis.",
+        "sections": [
+          {
+            "heading": "Executive Summary",
+            "content": "The venture addresses a critical market gap in automated enterprise operations, exhibiting strong early willingness-to-pay indicators.",
+            "items": [
+              "Target market size: $4.2B TAM with 28% CAGR",
+              "Unit economics: Estimated LTV/CAC ratio of 4.5x",
+              "Customer interviews: 14 of 18 B2B leads confirmed immediate interest"
+            ]
+          },
+          {
+            "heading": "Risk Assessment & Mitigation",
+            "content": "Primary operational risks pertain to regulatory compliance and customer integration friction.",
+            "items": [
+              "Implement strict PDPL and GDPR consent controls",
+              "Provide one-click sandbox integrations to reduce onboarding time"
+            ]
+          }
+        ],
+        "headers": [
+          "Metric",
+          "Target Q1",
+          "Target Q2",
+          "Target Q3",
+          "Target Q4"
+        ],
+        "rowLabels": [
+          "Active Workspaces",
+          "Monthly Recurring Revenue ($)",
+          "Gross Retention Rate (%)"
+        ]
+      },
+      "financial": {
+        "title": "Quarterly Financial Projections",
+        "desc": "Detailed revenue streams, operational expenses, and runway sensitivity analysis.",
+        "sections": [
+          {
+            "heading": "Financial Overview",
+            "content": "Projections assume a 15-month runway with balanced headcount scaling and conservative marketing spend.",
+            "items": [
+              "Break-even expected by Month 18",
+              "Gross margins targeted at 82%"
+            ]
+          }
+        ],
+        "headers": [
+          "Category",
+          "Q1 Actual",
+          "Q2 Forecast",
+          "Q3 Forecast",
+          "Q4 Forecast"
+        ],
+        "rowLabels": [
+          "Software Subscriptions",
+          "Enterprise Services",
+          "Cloud Infrastructure",
+          "R&D & Engineering",
+          "Net Operating Income"
+        ]
+      },
+      "team": {
+        "title": "Organization & Team Directory",
+        "desc": "Cross-functional team roles, departments, seniority levels, and contact alignment.",
+        "sections": [
+          {
+            "heading": "Operational Structure",
+            "content": "Autonomous cross-functional pods consisting of engineering, product discovery, and growth marketing.",
+            "items": [
+              "Core Pod: AI Platform & Multi-Agent Orchestration",
+              "Growth Pod: Customer Acquisition & Retention"
+            ]
+          }
+        ],
+        "headers": [
+          "Full Name",
+          "Role",
+          "Department",
+          "Seniority",
+          "Status"
+        ],
+        "rowLabels": []
+      }
     }
   }
 }

@@ -8,6 +8,17 @@
  * prospects table with match_reason. There is deliberately no sequence,
  * cadence, or auto-enrollment support in this module.
  *
+ * Write boundary (Fix F-012): This tool writes ONLY to prospects table.
+ * RLS policies enforce that Apollo context cannot write to leads or messages tables.
+ * Database enforcement verified 2026-12-03 (see .agents/tasks/verify-apollo-rls-policies.sql):
+ *   ✅ prospects: apollo_prospect_insert policy allows research writes
+ *   ✅ leads: apollo_leads_block_insert policy blocks apollo_auto source
+ *   ✅ messages: apollo_messages_block_insert policy requires explicit consent
+ *
+ * Compliance: GDPR/CAN-SPAM — prospects are pre-consent research targets only.
+ * Transition from prospect → lead requires explicit manual action or approved campaign enrollment.
+ * Any attempt to write to leads/messages from this tool is blocked at database level (RLS).
+ *
  * Follow-up done: supabase/migrations/20240101000014_prospects_l3.sql.
  * Inserts are best-effort — search results are returned even when persistence fails
  * (e.g. table not yet migrated), with the error surfaced on `error`.
@@ -37,6 +48,13 @@ export interface ProspectSearchResult {
   inserted: number;
   provider: "apollo" | "mock";
   error?: string;
+  _metadata?: {
+    source: string;
+    timestamp: string;
+    query_keywords: string;
+    region_filter_applied: boolean;
+    data_freshness_note: string;
+  };
 }
 
 interface SupabaseLike {
@@ -206,5 +224,20 @@ export async function prospectSearch(
     }
   }
 
-  return { total_matched: total, sample, apollo_ids, inserted, provider: "apollo", error };
+  // ✅ Fix F-005: Add source metadata for Verifier to validate counts
+  return { 
+    total_matched: total, 
+    sample, 
+    apollo_ids, 
+    inserted, 
+    provider: "apollo", 
+    error,
+    _metadata: {
+      source: "apollo_api", // ✅ Label for Verifier (distinguish API data from synthesized)
+      timestamp: new Date().toISOString(),
+      query_keywords: [input.target_customer, input.domain, input.keywords].filter(Boolean).join(" "),
+      region_filter_applied: false, // TODO: add region filtering support
+      data_freshness_note: "Apollo API snapshot; actual market size may vary",
+    }
+  };
 }

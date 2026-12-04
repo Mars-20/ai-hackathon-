@@ -274,11 +274,19 @@ export default function AssistantPanel({
           message: text,
           conversation_id: activeId ?? undefined,
           client_message_id: key,
+          // Keep the assistant in the workspace currently selected by the
+          // dashboard. The server verifies membership before trusting it.
+          workspace_id: (() => {
+            try { return localStorage.getItem("active_workspace_id") ?? undefined; }
+            catch { return undefined; }
+          })(),
+          // Bilingual: drives the assistant's reply language (body > cookie)
+          locale: panelLocale,
         }),
         signal: abortRef.current.signal,
       });
       if (!res.ok) {
-        let body: { error?: unknown; plans_url?: unknown; retryAfter?: unknown } = {};
+        let body: { error?: unknown; code?: unknown; plans_url?: unknown; retryAfter?: unknown } = {};
         try {
           body = (await res.json()) as typeof body;
         } catch {
@@ -287,13 +295,16 @@ export default function AssistantPanel({
         if (res.status === 402 && typeof body.plans_url === "string") {
           setPlansUrl(body.plans_url);
         }
-        if (res.status === 409) setThreadFull(true);
+        const contextChanged = res.status === 409 && body.code === "CONTEXT_CHANGED";
+        if (res.status === 409 && !contextChanged) setThreadFull(true);
         if (res.status === 403 || res.status === 404) void refreshThreads();
         // Error copy resolves here against assistant.errors.* (stable ids
         // mirror lib/assistant/format.ts; lib UNTOUCHED, server bodies unchanged).
         if (res.status === 402) {
           const url = typeof body.plans_url === "string" ? body.plans_url : "/plans";
           setError(tAsst("errors.quotaExceeded", { url }));
+        } else if (contextChanged) {
+          setError(typeof body.error === "string" ? body.error : tAsst("errors.requestFailed", { status: res.status }));
         } else if (res.status === 409) {
           setError(tAsst("errors.threadCap", { max: THREAD_CAP }));
         } else if (res.status === 422) {
@@ -357,9 +368,11 @@ export default function AssistantPanel({
               break;
             case "error":
               setError(
-                typeof data.message === "string" && data.message
-                  ? data.message
-                  : tAsst("errors.failed")
+                data.code === "MODEL_UNAVAILABLE"
+                  ? tAsst("errors.modelUnavailable")
+                  : typeof data.message === "string" && data.message
+                    ? data.message
+                    : tAsst("errors.failed")
               );
               break;
           }

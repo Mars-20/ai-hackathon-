@@ -376,7 +376,7 @@ export default async function PublicMemoPage({ params }: PageProps) {
 
       {/* Footer */}
       <footer className="border-t border-white/5 py-4 text-center text-xs text-slate-500">
-        <span>Verified by </span>
+        <span>{t("verifiedBy")} </span>
         <span className="font-semibold text-slate-400">Validation Copilot — AI-OS</span>
       </footer>
     </div>

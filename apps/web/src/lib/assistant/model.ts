@@ -52,7 +52,7 @@ export type AssistantToolName = keyof typeof TOOL_SCHEMAS;
  * the server emits them as proposals and the user confirms in the UI
  * (Project C). Additive tools execute immediately and offer undo instead.
  * Future delete_* tools (Project A) join this set and inherit the loop. */
-export const DESTRUCTIVE_ASSISTANT_TOOLS: AssistantToolName[] = ["update_experiment"];
+export const DESTRUCTIVE_ASSISTANT_TOOLS: AssistantToolName[] = ["update_experiment", "delegate_platform_agent"];
 
 export function isDestructiveAssistantTool(name: string): boolean {
   return (DESTRUCTIVE_ASSISTANT_TOOLS as string[]).includes(name);
@@ -290,6 +290,21 @@ function toolCatalog(): string {
       },
       composio_remote_bash: {
         command: "string — shell command to execute in secure Composio remote sandbox",
+      },
+      delegate_platform_agent: {
+        agent_id: "decision_compass|landing_page|media_360|real_estate|social_media|tax_relief|hr|workflow",
+        actions: {
+          decision_compass: "analyze_strategic_options|run_swot_analysis|build_okr_alignment|compute_cost_benefit|run_sensitivity_analysis|collect_stakeholder_votes|track_decision_outcome|simulate_monte_carlo",
+          landing_page: "generate_landing_page|audit_conversion|record_lead_capture|generate_ab_variant|compute_conversion_metrics",
+          media_360: "analyze_sentiment|detect_crisis_signal|compute_share_of_voice|ingest_ads_campaign|compute_ads_roi|monitor_brand_mentions|schedule_monitoring_job",
+          real_estate: "find_comparables|compute_cma_value|compute_cap_rate_value|compute_dcf_value|compute_replacement_cost|aggregate_valuation|assess_investment_risk",
+          social_media: "extract_brand_voice|generate_platform_post|build_content_calendar|analyze_engagement|draft_auto_reply",
+          tax_relief: "lookup_tax_rules|identify_applicable_reliefs|compute_tax_liability|parse_financial_document|generate_compliance_calendar",
+          hr: "write_job_description|build_question_bank|validate_question|score_response|synthesize_feedback|draft_offer_letter",
+          workflow: "run_full_launch_workflow (payload: {timeout_ms?: number}; requires a selected company)",
+        },
+        payload: "The exact arguments required by the chosen action; use only user-provided or workspace-grounded data.",
+        note: "Specialist work is routed through its platform API and requires your confirmation before execution.",
       },
     },
     null,

@@ -411,7 +411,7 @@ export default function ConversationalSurveyPage() {
 
       {/* Footer */}
       <footer className="border-t border-white/5 py-3 text-center text-xs text-slate-500">
-        <span>Powered by </span>
+        <span>{tSurvey("poweredBy")} </span>
         <span className="font-semibold text-slate-400">Validation Copilot</span>
       </footer>
     </div>

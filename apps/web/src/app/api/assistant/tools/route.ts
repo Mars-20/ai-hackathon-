@@ -8,7 +8,11 @@ import {
   type AssistantHttpContext,
 } from "@/lib/assistant/http";
 import { getDailyQuota } from "@/lib/assistant/quota";
+import { createPlatformAgentDelegate } from "@/lib/assistant/agent-delegation";
 import { assistantClosedResponse, isAssistantOpen } from "@/lib/assistant/gate";
+
+export const runtime = "nodejs";
+export const maxDuration = 180;
 
 export async function POST(req: NextRequest) {
   const supabase = await createServerSupabaseClient();
@@ -39,6 +43,7 @@ export async function POST(req: NextRequest) {
     admin,
     entitlement,
     quotaMax: getDailyQuota(),
+    delegateAgent: createPlatformAgentDelegate({}),
   };
   let rawBody: unknown;
   try {

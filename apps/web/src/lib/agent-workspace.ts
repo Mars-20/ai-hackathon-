@@ -52,6 +52,7 @@ export async function resolveEffectiveWorkspaceId(
     // database may return any of them, so the tenant of a request would be
     // decided by chance.
     .order("created_at", { ascending: true })
+    .order("workspace_id", { ascending: true })
     .limit(1);
   const first = (memberships as Array<{ workspace_id?: string }> | null)?.[0]
     ?.workspace_id;

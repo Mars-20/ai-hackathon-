@@ -10,3 +10,5 @@ playwright/.cache/
 .auth/
 .DS_Store
 Thumbs.db
+.vercel
+.env*

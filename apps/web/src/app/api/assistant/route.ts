@@ -10,11 +10,13 @@ import {
   type AssistantHttpContext,
 } from "@/lib/assistant/http";
 import { getDailyQuota } from "@/lib/assistant/quota";
+import { createPlatformAgentDelegate } from "@/lib/assistant/agent-delegation";
 import { assistantClosedResponse, isAssistantOpen } from "@/lib/assistant/gate";
 import {
   getAssistantImprovementRecorder,
   getAssistantSessionContextLoader,
 } from "@/lib/assistant/runtime";
+import { resolveEffectiveWorkspaceId } from "@/lib/agent-workspace";
 
 export async function POST(req: NextRequest) {
   const supabase = await createServerSupabaseClient();
@@ -52,6 +54,7 @@ export async function POST(req: NextRequest) {
     loadSessionContext: getAssistantSessionContextLoader(),
     // Req 6.1, 6.3 — the outcome of every turn in the improvement pipeline.
     improvement: getAssistantImprovementRecorder(),
+    delegateAgent: createPlatformAgentDelegate({}),
   };
   let body: unknown;
   try {
@@ -59,5 +62,31 @@ export async function POST(req: NextRequest) {
   } catch {
     body = null;
   }
+  const requestFields = body && typeof body === "object" && !Array.isArray(body)
+    ? body as Record<string, unknown>
+    : null;
+  const requestedConversationId = requestFields?.conversation_id;
+  let conversationWorkspaceId: string | null = null;
+  if (typeof requestedConversationId === "string" && /^[0-9a-f-]{36}$/i.test(requestedConversationId)) {
+    const { data: existingConversation } = await supabase.from("assistant_conversations")
+      .select("workspace_id")
+      .eq("id", requestedConversationId)
+      .eq("user_id", user.id)
+      .maybeSingle();
+    conversationWorkspaceId = existingConversation?.workspace_id ?? null;
+  }
+  const requestedWorkspaceId = conversationWorkspaceId ?? requestFields?.workspace_id;
+  if (requestedWorkspaceId !== undefined && typeof requestedWorkspaceId !== "string") {
+    return NextResponse.json({ error: "Invalid workspace", code: "INVALID" }, { status: 400 });
+  }
+  const workspaceId = await resolveEffectiveWorkspaceId(
+    supabase,
+    user.id,
+    typeof requestedWorkspaceId === "string" ? requestedWorkspaceId : ""
+  );
+  if (!workspaceId) {
+    return NextResponse.json({ error: "Workspace access denied", code: "FORBIDDEN" }, { status: 403 });
+  }
+  ctx.workspaceId = workspaceId;
   return handleAssistantPost(ctx, body);
 }

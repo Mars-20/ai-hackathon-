@@ -311,6 +311,8 @@ function ValidateDashboard() {
           uploaded_data: uploadedData,
           workspace_id,
           user_id,
+          // Bilingual: drives every Planner prompt's output language
+          locale,
           ...(clarification
             ? {
                 clarification_questions: clarification.questions,

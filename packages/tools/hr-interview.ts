@@ -11,6 +11,50 @@
 
 import { z } from "zod";
 
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// F-030: STAR SCORING RUBRIC (Deterministic Score Mapping)
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+export const STAR_RUBRIC = {
+  1: { situation: false, task: false, action: false, result: false, learning: false },
+  2: { situation: true, task: false, action: false, result: false, learning: false },
+  3: { situation: true, task: true, action: true, result: false, learning: false },
+  4: { situation: true, task: true, action: true, result: true, learning: false },
+  5: { situation: true, task: true, action: true, result: true, learning: true },
+} as const;
+
+export interface STARComponents {
+  situation: boolean;
+  task: boolean;
+  action: boolean;
+  result: boolean;
+  learning: boolean;
+}
+
+/**
+ * Deterministic STAR scorer: maps LLM-extracted components to rubric score.
+ * Input: boolean flags (extracted by LLM)
+ * Output: score 1-5 (deterministic mapping)
+ */
+export function computeSTARScore(components: STARComponents): {
+  score: number;
+  justification: string;
+} {
+  let score = 1;
+  
+  if (components.situation) score = 2;
+  if (components.situation && components.task && components.action) score = 3;
+  if (components.situation && components.task && components.action && components.result) score = 4;
+  if (components.situation && components.task && components.action && components.result && components.learning) score = 5;
+  
+  return {
+    score,
+    justification: `Rubric criteria met: ${JSON.stringify(components)}`,
+  };
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
 // ── Shared value objects ───────────────────────────────────────────────────────
 
 const evaluationDimensionSchema = z.object({
@@ -55,6 +99,8 @@ export const buildQuestionBankArgs = z.object({
    */
   evaluation_dimensions: z.array(evaluationDimensionSchema).min(1).max(8),
   questions_per_dimension: z.number().int().min(1).max(5),
+  /** Output language for generated question text. */
+  language: z.enum(["arabic", "english"]).optional(),
 });
 
 export const validateInterviewQuestionArgs = z.object({
@@ -72,6 +118,8 @@ export const scoreInterviewResponseArgs = z.object({
   candidate_response: z.string().min(1).max(5000),
   evaluation_dimension: z.string().min(2).max(100),
   rubric_pass_criteria: z.string().min(10).max(300),
+  /** Output language for assessor notes. */
+  language: z.enum(["arabic", "english"]).optional(),
 });
 
 export const synthesizeCandidateFeedbackArgs = z.object({
@@ -91,6 +139,8 @@ export const synthesizeCandidateFeedbackArgs = z.object({
       assessorNotes: z.string().max(1000),
     })
   ).min(1),
+  /** Output language for feedback summary text. */
+  language: z.enum(["arabic", "english"]).optional(),
 });
 
 export const draftOfferLetterArgs = z.object({
@@ -156,6 +206,10 @@ export interface InterviewScoreResult {
   rubricPassCriteriaMet: boolean;
   evidenceQuotes: string[];
   assessorNotes: string;
+  // F-030: STAR scoring details
+  starScore?: number; // 1-5 (only for behavioral questions)
+  starComponents?: STARComponents; // LLM-extracted boolean flags
+  starJustification?: string; // Rubric criteria met explanation
   contextPatch: {
     candidates: object;
   };

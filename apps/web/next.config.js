@@ -81,17 +81,9 @@ const nextConfig = {
   outputFileTracingIncludes: {
     "/api/*": ["../../packages/skill-packs/**/*"],
   },
-  // Top-level (not experimental). Streaming metadata is disabled ENTIRELY:
-  // Next.js streams <title>/<meta> tags into <body> for any user agent
-  // outside its built-in bot list — a list that misses plain Googlebot and
-  // every AI answer-engine crawler, and can never cover future bots or
-  // JS-executing crawlers using browser UAs. Match-all forces blocking,
-  // head-placed metadata for every request. Safe: every metadata resolver
-  // in the tree is synchronous or params-only (pinned by
-  // metadata-placement.test.ts), so first-byte is not gated on fetching.
-  // Pinned by src/lib/__tests__/html-limited-bots.test.ts.
-  htmlLimitedBots: /.*/i,
+  // ✅ FIX F-036: Enable instrumentation for server startup hooks (Telegram bot init)
   experimental: {
+    instrumentationHook: true,
     serverActions: {
       // Enumerate every origin that may send Server Actions.
       // Filter out empty strings from missing NEXT_PUBLIC_SITE_URL in dev.
@@ -102,6 +94,16 @@ const nextConfig = {
       ].filter(Boolean),
     },
   },
+  // Top-level (not experimental). Streaming metadata is disabled ENTIRELY:
+  // Next.js streams <title>/<meta> tags into <body> for any user agent
+  // outside its built-in bot list — a list that misses plain Googlebot and
+  // every AI answer-engine crawler, and can never cover future bots or
+  // JS-executing crawlers using browser UAs. Match-all forces blocking,
+  // head-placed metadata for every request. Safe: every metadata resolver
+  // in the tree is synchronous or params-only (pinned by
+  // metadata-placement.test.ts), so first-byte is not gated on fetching.
+  // Pinned by src/lib/__tests__/html-limited-bots.test.ts.
+  htmlLimitedBots: /.*/i,
   typescript: {
     ignoreBuildErrors: false,
   },

@@ -20,10 +20,14 @@ import type {
   AgentContextMap,
   AgentName,
   CompanyContext,
+  DecisionCompassContext,
   HrAgentContext,
   ISODateString,
   LandingPageAgentContext,
+  Media360Context,
+  RealEstateContext,
   SocialMediaAgentContext,
+  TaxReliefContext,
   UUID,
   ValidationCopilotContext,
 } from "./types";
@@ -147,7 +151,11 @@ export class CompanyContextService {
     | ValidationCopilotContext
     | SocialMediaAgentContext
     | LandingPageAgentContext
-    | HrAgentContext {
+    | HrAgentContext
+    | DecisionCompassContext
+    | Media360Context
+    | RealEstateContext
+    | TaxReliefContext {
     switch (agentName) {
       case "validation-copilot":
         return {
@@ -195,6 +203,50 @@ export class CompanyContextService {
           openRoles: full.openRoles,
           hiringRubrics: full.hiringRubrics,
           candidates: full.candidates,
+        };
+
+      case "decision-compass":
+        return {
+          workspaceId: full.workspaceId,
+          startupId: full.startupId,
+          startupProfile: full.startupProfile,
+          decisionMemo: full.decisionMemo,
+          decisionSessions: full.decisionSessions,
+          strategicObjectives: full.strategicObjectives,
+          riskTolerance: full.riskTolerance,
+          decisionMakers: full.decisionMakers,
+        };
+
+      case "media-360":
+        return {
+          workspaceId: full.workspaceId,
+          startupId: full.startupId,
+          startupProfile: full.startupProfile,
+          brandVoice: full.brandVoice,
+          platformMetrics: full.platformMetrics,
+          audienceInsight: full.audienceInsight,
+          mediaMentions: full.mediaMentions,
+          shareOfVoice: full.shareOfVoice,
+          activeCampaigns: full.activeCampaigns,
+          conversionMetrics: full.conversionMetrics,
+        };
+
+      case "real-estate-valuation":
+        return {
+          workspaceId: full.workspaceId,
+          startupId: full.startupId,
+          startupProfile: full.startupProfile,
+          propertyPortfolio: full.propertyPortfolio,
+          latestValuation: full.latestValuation,
+        };
+
+      case "tax-relief":
+        return {
+          workspaceId: full.workspaceId,
+          startupId: full.startupId,
+          startupProfile: full.startupProfile,
+          taxProfile: full.taxProfile,
+          taxReliefs: full.taxReliefs,
         };
     }
   }

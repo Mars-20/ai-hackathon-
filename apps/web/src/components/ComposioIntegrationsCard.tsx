@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useLocale } from "next-intl";
 import {
   ExternalLink,
   Search,
@@ -59,6 +60,8 @@ const FEATURED_TOOLKITS: ToolkitStatus[] = [
 ];
 
 export function ComposioIntegrationsCard() {
+  const cardLocale = useLocale();
+  const isAr = cardLocale === "ar";
   const [searchQuery, setSearchQuery] = useState("");
   const [connectingSlug, setConnectingSlug] = useState<string | null>(null);
   const [connectLinks, setConnectLinks] = useState<Record<string, string>>({});
@@ -144,7 +147,7 @@ export function ComposioIntegrationsCard() {
 
       {searchResults.length > 0 && (
         <div className="p-3 rounded-lg bg-white/[0.02] border border-white/5">
-          <p className="text-[11px] font-medium text-slate-400 mb-2">Search Results:</p>
+          <p className="text-[11px] font-medium text-slate-400 mb-2">{isAr ? "نتائج البحث:" : "Search Results:"}</p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             {searchResults.map((t) => (
               <div

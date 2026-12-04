@@ -301,7 +301,13 @@ export function ExperimentPanel({
                       {q.is_leading && q.warning && (
                         <div className="mt-2 flex items-start gap-1.5 text-xs text-red-400">
                           <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                          <span>{q.warning}</span>
+                          <span>
+                            {q.warning === "leading"
+                              ? tVal("cards.warningLeading")
+                              : q.warning === "hypothetical"
+                                ? tVal("cards.warningHypothetical")
+                                : q.warning}
+                          </span>
                         </div>
                       )}
                       {!q.is_leading && (

@@ -96,6 +96,8 @@ export function createDefaultAgentDispatcher(
         avoidKeywords: ["synergy", "paradigm", "disruptive"],
         writingSample: "Building startups with real validation.",
         languagePreference: "english" as const,
+        sample_posts: [],
+        extracted_at: new Date().toISOString(),
       };
 
       if (contextService && workspaceId && startupId) {
