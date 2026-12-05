@@ -9,8 +9,12 @@ Configure these Vercel environment variables:
 - TELEGRAM_WEBHOOK_SECRET (optional override; a derived secret is used otherwise)
 - ASSISTANT_OPEN_CHAT=true to enable natural-language assistant routing
 
-Apply the canonical database migration with the repository's Supabase workflow:
-supabase db push
+Apply database migrations from the repository root with `run-migrations.cmd`.
+It shows the remote migration history and requires confirmation before applying.
+
+Register the Telegram webhook explicitly when the URL or secret changes. Do not
+call `setWebhook` from server startup or request handlers: serverless instances
+can start independently and repeatedly, which triggers Telegram rate limits.
 
 ## Account linking
 
