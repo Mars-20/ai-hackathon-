@@ -11,7 +11,7 @@ const migrationPath = path.resolve(
   "migrations",
   "20261129120000_or_engine_schema_privacy.sql",
 );
-const sql = fs.readFileSync(migrationPath, "utf8").toLowerCase();
+const sql = fs.readFileSync(migrationPath, "utf8").toLowerCase().replace(/\r\n/g, "\n");
 
 describe("OR privacy migration static invariants", () => {
   test("creates the tenant records and global privacy tables", () => {

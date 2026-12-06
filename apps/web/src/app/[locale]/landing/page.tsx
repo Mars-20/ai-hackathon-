@@ -2,10 +2,9 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { ArrowLeft, Layout, Loader2, AlertCircle, CheckCircle2 } from "lucide-react";
 import { withLocale, type AppLocale } from "@/lib/i18n-path";
-import { cn } from "@/lib/utils";
 
 interface GeneratedSection {
   sectionType?: string;
@@ -20,6 +19,9 @@ interface GeneratedSection {
 
 export default function LandingDashboardPage() {
   const locale = useLocale() as AppLocale;
+  const t = useTranslations("agents.landing");
+  const isAr = locale === "ar";
+
   const [valueProp, setValueProp] = useState("");
   const [assumption, setAssumption] = useState("");
   const [icpDescription, setIcpDescription] = useState("");
@@ -50,6 +52,7 @@ export default function LandingDashboardPage() {
           icp_description: icpDescription,
           cta_goal: ctaGoal,
           pdpl_consent: pdplConsent,
+          language: isAr ? "arabic" : "english",
         }),
       });
       const json = await res.json();
@@ -74,57 +77,65 @@ export default function LandingDashboardPage() {
     }
   };
 
+  const CTA_OPTIONS: Array<{ value: string; label: string }> = [
+    { value: "sign_up", label: t("ctaGoals.sign_up") },
+    { value: "book_demo", label: t("ctaGoals.book_demo") },
+    { value: "download", label: t("ctaGoals.download") },
+    { value: "waitlist", label: t("ctaGoals.waitlist") },
+    { value: "contact", label: t("ctaGoals.contact") },
+  ];
+
   return (
-    <div dir={locale === "ar" ? "rtl" : "ltr"} className="min-h-dvh flex flex-col bg-slate-950">
+    <div dir={isAr ? "rtl" : "ltr"} className="min-h-dvh flex flex-col bg-slate-950">
       <header className="glass border-b border-white/5 sticky top-0 z-40">
         <div className="container-app h-14 flex items-center gap-4">
           <Link href={withLocale("/dashboard", locale)} className="flex items-center gap-2 text-slate-400 hover:text-slate-200 transition-colors">
             <ArrowLeft className="w-4 h-4" />
           </Link>
           <Layout className="w-5 h-5 text-brand-400" />
-          <span className="font-bold text-sm text-slate-200">Landing Page Agent</span>
+          <span className="font-bold text-sm text-slate-200">{t("title")}</span>
         </div>
       </header>
 
       <div className="flex-1 flex flex-col lg:flex-row">
         <aside className="w-full lg:w-80 glass border-b lg:border-b-0 lg:border-e border-white/5 p-4 flex flex-col gap-4">
           <div>
-            <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 block">Validated Value Proposition</label>
+            <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 block">{t("fields.valueProp")}</label>
             <textarea
               value={valueProp}
               onChange={(e) => setValueProp(e.target.value)}
-              placeholder="e.g. AI-powered inventory management for Egyptian SMEs"
+              placeholder={t("fields.valuePropPlaceholder")}
               rows={3}
               className="w-full bg-white/5 border border-white/10 rounded-xl p-3 text-sm text-slate-200 placeholder:text-slate-500 outline-none focus:border-brand-500/50 resize-none"
             />
           </div>
           <div>
-            <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 block">Riskiest Assumption</label>
+            <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 block">{t("fields.assumption")}</label>
             <input
               value={assumption}
               onChange={(e) => setAssumption(e.target.value)}
-              placeholder="e.g. SMEs will pay for automation"
+              placeholder={t("fields.assumptionPlaceholder")}
               className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-sm text-slate-200 placeholder:text-slate-500 outline-none focus:border-brand-500/50"
             />
           </div>
           <div>
-            <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 block">ICP Description</label>
+            <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 block">{t("fields.icp")}</label>
             <input
               value={icpDescription}
               onChange={(e) => setIcpDescription(e.target.value)}
-              placeholder="e.g. Retail store owners in Cairo, 10–50 employees"
+              placeholder={t("fields.icpPlaceholder")}
               className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-sm text-slate-200 placeholder:text-slate-500 outline-none focus:border-brand-500/50"
             />
           </div>
           <div>
-            <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 block">CTA Goal</label>
+            <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 block">{t("fields.ctaGoal")}</label>
             <select
               value={ctaGoal}
               onChange={(e) => setCtaGoal(e.target.value)}
               className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-sm text-slate-200 outline-none focus:border-brand-500/50"
             >
-              {["sign_up", "book_demo", "download", "waitlist", "contact"].map((g) => (
-                <option key={g} value={g} className="bg-slate-900">{g.replace("_", " ")}</option>
+              {CTA_OPTIONS.map((g) => (
+                <option key={g.value} value={g.value} className="bg-slate-900">{g.label}</option>
               ))}
             </select>
           </div>
@@ -137,9 +148,7 @@ export default function LandingDashboardPage() {
               onChange={(e) => setPdplConsent(e.target.checked)}
               className="mt-0.5 w-4 h-4 rounded border-white/20 accent-brand-500"
             />
-            <span className="text-xs text-slate-400">
-              I confirm visitors will give explicit consent before any personal data is collected (Egypt PDPL §11.4).
-            </span>
+            <span className="text-xs text-slate-400">{t("consent")}</span>
           </label>
 
           <button
@@ -148,7 +157,7 @@ export default function LandingDashboardPage() {
             className="w-full py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 btn-glow text-white disabled:opacity-40 disabled:cursor-not-allowed"
           >
             {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Layout className="w-4 h-4" />}
-            {isLoading ? "Generating…" : "Generate Landing Page"}
+            {isLoading ? t("actions.running") : t("actions.generate")}
           </button>
         </aside>
 
@@ -177,11 +186,12 @@ export default function LandingDashboardPage() {
               <div className="flex items-center gap-2 mb-4">
                 <CheckCircle2 className="w-5 h-5 text-green-400" />
                 <span className="text-sm font-semibold text-slate-200">
-                  {result.sections.length} sections generated
+                  {t("sectionsGenerated", { count: result.sections.length })}
                 </span>
               </div>
               {result.sections.map((section, idx) => {
-                const sectionTitle = (section.sectionType ?? section.section_type ?? `section_${idx + 1}`).replace(/_/g, " ");
+                const sectionTypeKey = (section.sectionType ?? section.section_type ?? "hero") as string;
+                const sectionTitle = t(`sectionTypes.${sectionTypeKey}`);
                 const sectionBody = section.bodyText ?? section.body;
                 const sectionCta = section.ctaLabel ?? section.cta_text;
                 return (
@@ -190,7 +200,7 @@ export default function LandingDashboardPage() {
                       onClick={() => setOpenSection(openSection === `${idx}` ? null : `${idx}`)}
                       className="w-full flex items-center justify-between px-4 py-3 text-start hover:bg-white/5 transition-colors"
                     >
-                      <span className="text-sm font-semibold text-slate-200 capitalize">
+                      <span className="text-sm font-semibold text-slate-200">
                         {sectionTitle}
                       </span>
                       <span className="text-xs text-slate-500">{openSection === `${idx}` ? "▲" : "▼"}</span>
@@ -201,11 +211,11 @@ export default function LandingDashboardPage() {
                         {sectionBody && <p className="text-sm text-slate-300">{sectionBody}</p>}
                         {sectionCta && (
                           <span className="inline-block text-xs font-semibold px-3 py-1 rounded-lg bg-brand-500/20 text-brand-400 border border-brand-500/30">
-                            CTA: {sectionCta}
+                            {sectionCta}
                           </span>
                         )}
                         {section.layoutNotes && (
-                          <p className="text-xs text-slate-500">{section.layoutNotes}</p>
+                          <p className="text-xs text-slate-500" dir="ltr">{section.layoutNotes}</p>
                         )}
                       </div>
                     )}
@@ -220,8 +230,8 @@ export default function LandingDashboardPage() {
               <div className="w-16 h-16 rounded-2xl bg-brand-500/10 flex items-center justify-center mb-4">
                 <Layout className="w-8 h-8 text-brand-400" />
               </div>
-              <h2 className="text-xl font-bold text-slate-200 mb-2">Landing Page Agent</h2>
-              <p className="text-slate-400 text-sm max-w-sm">Generate conversion-optimised landing page sections from your validated value proposition.</p>
+              <h2 className="text-xl font-bold text-slate-200 mb-2">{t("title")}</h2>
+              <p className="text-slate-400 text-sm max-w-sm">{t("subtitle")}</p>
             </div>
           )}
         </main>

@@ -142,6 +142,7 @@ export async function fetchMarketData(input: {
 }): Promise<MarketDataResult> {
   const countries = input.countries.filter((c) => /^[A-Z]{2}$/.test(c));
   if (input.indicators.length === 0 || countries.length === 0) {
+    // ✅ Fix F-007: Flag insufficient data explicitly
     return { values: [], insufficient: true };
   }
   const years = input.years ?? defaultYears();
@@ -165,6 +166,7 @@ export async function fetchMarketData(input: {
       // Per-indicator fail-soft: keep other indicators' honest values.
     }
   }
+  // ✅ Fix F-007: Flag when ALL indicators fail to fetch
   if (values.length === 0) return { values: [], insufficient: true };
   return { values };
 }

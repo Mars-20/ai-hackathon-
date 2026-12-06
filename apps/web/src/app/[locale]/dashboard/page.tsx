@@ -10,7 +10,7 @@ import {
   Brain, Plus, LogOut, Users, ChevronDown,
   ArrowRight, FlaskConical, Target, CheckCircle2, Clock,
   TrendingUp, Zap, Crown, User as UserIcon, History, ShieldCheck, MessageCircle,
-  Share2, Layout, FileSpreadsheet,
+  Share2, Layout, FileSpreadsheet, CalendarDays,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { MEMORY_COPY } from "@/lib/companion/copy";
@@ -45,6 +45,7 @@ export default function DashboardPage() {
   const locale = useLocale() as AppLocale;
   const t = useTranslations("nav");
   const tDash = useTranslations("dashboard");
+  const tAgents = useTranslations("agents");
   const tShared = useTranslations("shared");
 
   const [data, setData] = useState<DashboardData>({
@@ -379,6 +380,18 @@ export default function DashboardPage() {
               </Link>
             )}
 
+            {/* Mentors directory */}
+            <Link
+              href={withLocale("/dashboard/mentors", locale)}
+              className="glass glass-hover flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs text-slate-300 border border-white/5"
+              id="mentors-link"
+              title={tDash("header.mentorsLink")}
+              aria-label={tDash("header.mentorsLink")}
+            >
+              <CalendarDays className="w-3.5 h-3.5 text-brand-400" />
+              <span className="hidden sm:inline">{tDash("header.mentorsLink")}</span>
+            </Link>
+
             {/* Assistant entry */}
             <Link
               href={withLocale("/assistant", locale)}
@@ -465,7 +478,7 @@ export default function DashboardPage() {
 
           {/* AI Agents Hub */}
           <div className="mb-8">
-            <h2 className="font-bold text-slate-200 text-sm mb-3">AI Agents Hub</h2>
+            <h2 className="font-bold text-slate-200 text-sm mb-3">{tAgents("hub.title")}</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <Link
                 href={withLocale("/hr", locale)}
@@ -475,8 +488,8 @@ export default function DashboardPage() {
                   <Users className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-slate-200">HR Agent</div>
-                  <div className="text-xs text-slate-500 truncate">Job specs, interview questions, offer letters</div>
+                  <div className="text-sm font-semibold text-slate-200">{tAgents("hr.title")}</div>
+                  <div className="text-xs text-slate-500 truncate">{tAgents("hub.hrDesc")}</div>
                 </div>
               </Link>
               <Link
@@ -487,8 +500,8 @@ export default function DashboardPage() {
                   <Share2 className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-slate-200">Social Media Agent</div>
-                  <div className="text-xs text-slate-500 truncate">Brand voice, post copy, calendars</div>
+                  <div className="text-sm font-semibold text-slate-200">{tAgents("social.title")}</div>
+                  <div className="text-xs text-slate-500 truncate">{tAgents("hub.socialDesc")}</div>
                 </div>
               </Link>
               <Link
@@ -499,8 +512,8 @@ export default function DashboardPage() {
                   <Layout className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-slate-200">Landing Page Agent</div>
-                  <div className="text-xs text-slate-500 truncate">Section copy & PDPL consent</div>
+                  <div className="text-sm font-semibold text-slate-200">{tAgents("landing.title")}</div>
+                  <div className="text-xs text-slate-500 truncate">{tAgents("hub.landingDesc")}</div>
                 </div>
               </Link>
               <Link
@@ -511,8 +524,8 @@ export default function DashboardPage() {
                   <FileSpreadsheet className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-slate-200">Files Hub</div>
-                  <div className="text-xs text-slate-500 truncate">Parse, analyze & generate all file types</div>
+                  <div className="text-sm font-semibold text-slate-200">{tAgents("hub.filesTitle")}</div>
+                  <div className="text-xs text-slate-500 truncate">{tAgents("hub.filesDesc")}</div>
                 </div>
               </Link>
             </div>

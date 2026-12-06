@@ -22,7 +22,7 @@ const hardening = readFileSync(
     "20261021000003_integration_rls_hardening.sql",
   ),
   "utf8",
-);
+).replace(/\r\n/g, "\n");
 
 /** The column list of a `grant select (...)` statement. */
 function grantedColumns(table: string): string[] {

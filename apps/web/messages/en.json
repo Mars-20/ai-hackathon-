@@ -19,7 +19,8 @@
       "noWorkspace": "No Workspace",
       "newWorkspace": "New Workspace",
       "signOutTitle": "Sign out",
-      "workspacesTitle": "Your Workspaces"
+      "workspacesTitle": "Your Workspaces",
+      "mentorsLink": "Mentors"
     },
     "inviteModal": {
       "emailPlaceholder": "colleague@company.com",
@@ -430,7 +431,9 @@
       "source": "Source",
       "successCriteria": "Success criteria",
       "targetSample": "Target sample",
-      "timeToRun": "Time to run"
+      "timeToRun": "Time to run",
+      "warningLeading": "Leading question: implies a desired answer. Rewrite it as open-ended (e.g. 'How do you currently handle X?')",
+      "warningHypothetical": "Hypothetical question: ask about past behavior instead (The Mom Test principle). Add 'Tell me about the last time…' framing."
     },
     "controls": {
       "examples": [
@@ -664,7 +667,8 @@
       "threadCap": "This conversation is full ({max} messages). Start a new chat to continue.",
       "sensitiveContent": "This answer couldn't be shown (sensitive content). Rephrase and try again.",
       "rateLimited": "Too many requests — wait a bit then retry{wait}.",
-      "requestFailed": "Request failed ({status})"
+      "requestFailed": "Request failed ({status})",
+      "modelUnavailable": "AI providers temporarily unavailable. Please retry shortly."
     },
     "samples": [
       "What is the strongest evidence supporting my idea?",
@@ -687,7 +691,16 @@
       "retry": "Retry",
       "confirm": "Confirm",
       "undo": "Undo",
-      "actionFailed": "Action failed ({code})"
+      "actionFailed": "Action failed ({code})",
+      "failedPrefix": "Action failed",
+      "denied": {
+        "notAvailable": "This tool is not available yet",
+        "blockedSecret": "Tool arguments contain a blocked secret",
+        "tooManyCalls": "Too many tool calls. Try again shortly.",
+        "invalidArguments": "Tool arguments are invalid. You can try again.",
+        "quotaUnavailable": "The quota check is unavailable. Try again shortly.",
+        "quotaExhausted": "The tool family quota is exhausted. It renews tomorrow."
+      }
     },
     "toolTableMore": "+{count} more",
     "toolTableEmpty": "No rows to show.",
@@ -879,10 +892,11 @@
         "users": "Users",
         "workspaces": "Workspaces",
         "content": "Content",
-      "analytics": "Analytics",
-      "improvement": "Improvement",
-      "ops": "Ops",
-        "requests": "Requests"
+        "analytics": "Analytics",
+        "improvement": "Improvement",
+        "ops": "Ops",
+        "requests": "Requests",
+        "mentors": "Mentors"
       }
     },
     "overview": {
@@ -1221,6 +1235,129 @@
       "failuresColumn": "Failures",
       "negativeColumn": "Negative",
       "empty": "No signals recorded for this window yet."
+    },
+    "mentors": {
+      "title": "Mentor operations",
+      "intro": "Manage the mentor directory, consultation offers, availability and coordination queue.",
+      "catalog": "Catalog",
+      "bookings": "Bookings and follow-up",
+      "refresh": "Refresh",
+      "name": "Display name",
+      "slug": "URL slug",
+      "bio": "Profile description",
+      "timezone": "IANA timezone",
+      "saveMentor": "Save mentor",
+      "publish": "Published",
+      "draft": "Draft",
+      "archived": "Archived",
+      "category": "Area",
+      "categoryEn": "Area name (English)",
+      "categoryAr": "Area name (Arabic)",
+      "specialty": "Specialty",
+      "specialtyEn": "Specialty name (English)",
+      "specialtyAr": "Specialty name (Arabic)",
+      "chooseCategory": "Choose area",
+      "saveCategory": "Save area",
+      "saveSpecialty": "Save specialty",
+      "offer": "Consultation offer",
+      "mentor": "Mentor",
+      "chooseMentor": "Choose mentor",
+      "titleEn": "Offer title (English)",
+      "titleAr": "Offer title (Arabic)",
+      "duration": "Duration (minutes)",
+      "price": "Price in minor units",
+      "currency": "Currency code",
+      "modality": "Coordination type",
+      "saveOffer": "Save offer",
+      "slot": "Availability slot",
+      "localStart": "Local start date and time",
+      "createSlot": "Create slot",
+      "photo": "Profile photo",
+      "uploadPhoto": "Upload photo",
+      "coordinated": "Platform coordinated",
+      "external": "Mentor external",
+      "open": "Open",
+      "blocked": "Blocked",
+      "tabs": {
+        "catalog": "Mentor catalog",
+        "queue": "Booking coordination"
+      },
+      "empty": "No records found.",
+      "loadError": "Could not load mentor operations.",
+      "saveError": "Could not save this change.",
+      "saved": "Changes saved.",
+      "slotError": "Use an unambiguous valid local time and IANA timezone.",
+      "photoError": "Upload a JPEG, PNG or WebP image up to 2 MB.",
+      "bookingQueue": "Consultation requests",
+      "followup": "Follow-up",
+      "needsContact": "Needs contact",
+      "contacted": "Contacted",
+      "detailsReady": "Session details ready",
+      "closed": "Closed",
+      "setContacted": "Mark contacted",
+      "closeFollowup": "Close follow-up",
+      "meetingUrl": "HTTPS meeting link",
+      "instructions": "Meeting instructions",
+      "saveDetails": "Save meeting details",
+      "cancelBooking": "Cancel booking",
+      "complete": "Mark complete",
+      "noShow": "Mark no-show",
+      "reason": "Reason (required for cancellation)",
+      "revocations": "Credential revocation tasks",
+      "reveal": "View credential/task",
+      "secret": "Credential to revoke",
+      "confirmRevocation": "Confirm revoked",
+      "contactTask": "Instructions-only task: contact provider and invalidate old instructions.",
+      "taskDone": "Task completed.",
+      "unresolved": "Open",
+      "resolved": "Completed",
+      "confirmAction": "Confirm action",
+      "noBookings": "No booking requests.",
+      "noTasks": "No pending revocation tasks.",
+      "meetingPrivate": "Meeting details are private and shown only to the booking owner.",
+      "platformOnly": "Only platform administrators can access this page.",
+      "newMentor": "Create new mentor",
+      "chooseSpecialty": "Choose specialty",
+      "chooseOffer": "Choose offer",
+      "chooseOfferFields": "Select a mentor, area and specialty first.",
+      "status": "Profile status",
+      "offerRevisionNotice": "Offer changes create a new version; create a new offer when terms change.",
+      "utcOffset": "UTC offset for ambiguous local time (minutes)",
+      "photoHelp": "Private photo storage · JPEG, PNG or WebP · maximum 2 MB.",
+      "currentMentors": "Mentors and inventory",
+      "selectBooking": "Select booking",
+      "manageSelected": "Add or update session details",
+      "revocationHelp": "Credentials appear only after opening a specific task. Verify revocation with the meeting provider before confirming.",
+      "instructionsTask": "Instructions only",
+      "adminNoPayment": "No payment collection is enabled.",
+      "adminCancel": "Cancel this booking",
+      "cancelReason": "Cancellation reason (required)",
+      "mentorContact": "Private mentor contact",
+      "mentorEmail": "Mentor email",
+      "mentorPhone": "Mentor phone",
+      "preferredContact": "Preferred contact method",
+      "saveContact": "Save private contact",
+      "contactPrivacy": "Contact details are visible to platform coordinators only.",
+      "blockSlot": "Block slot",
+      "reopenSlot": "Reopen slot",
+      "archiveOffer": "Archive offer",
+      "active": "Active",
+      "inactive": "Inactive",
+      "bookingStatus": {
+        "confirmed": "Confirmed",
+        "cancelled_by_user": "Cancelled by customer",
+        "cancelled_by_admin": "Cancelled by platform",
+        "completed": "Completed",
+        "no_show": "No-show"
+      },
+      "followupState": {
+        "needs_contact": "Needs contact",
+        "contacted": "Contacted",
+        "details_ready": "Session details ready",
+        "closed": "Closed"
+      },
+      "booked": "Booked",
+      "cancelled": "Cancelled"
     }
   },
   "reports": {
@@ -1379,7 +1516,8 @@
         "targetAmount": "Target Check",
         "instrument": "Instrument",
         "valuationCap": "Valuation Cap",
-        "useOfProceeds": "Use of Proceeds"
+        "useOfProceeds": "Use of Proceeds",
+        "moatNote": "High switching barriers with deeply embedded automated operations."
       },
       "onePager": {
         "title": "Executive One-Pager",
@@ -1425,7 +1563,8 @@
     "totalResponses": "Total Responses: {count}",
     "commitmentCount": "Commitment / Contacts: {count}",
     "timeGivenCount": "Time given: {count}",
-    "realtimeBadge": "Feeds Go/Stop gate in real time"
+    "realtimeBadge": "Feeds Go/Stop gate in real time",
+    "poweredBy": "Powered by"
   },
   "publicMemo": {
     "verifiedAudit": "Verified Anti-Hallucination Audit · Validation Copilot",
@@ -1442,7 +1581,8 @@
     "ctaTitle": "Want to validate your own idea with real proof?",
     "ctaDesc": "Use Validation Copilot to map risks and test real market evidence before writing a single line of production code.",
     "ctaButton": "Start Validating Free Now",
-    "notFound": "Validation memo not found or access revoked"
+    "notFound": "Validation memo not found or access revoked",
+    "verifiedBy": "Verified by"
   },
   "insights": {
     "responseDrop": "Response rate dropped",
@@ -1462,7 +1602,7 @@
     "recommendTestAssumption": "Test the open assumption",
     "recommendKeepMomentum": "Keep the momentum",
     "recommendStartExperiment": "Start the first experiment"
-    },
+  },
   "guides": {
     "indexTitle": "Validation guides",
     "indexDescription": "Practical bilingual guides to validating startup ideas and researching markets."
@@ -1488,5 +1628,374 @@
       "objective": "Specify the objective function and coefficients.",
       "assumptions": "Confirm critical assumptions before solving."
     }
+  },
+  "agents": {
+    "hr": {
+      "title": "HR Agent",
+      "subtitle": "Enter a role and generate job descriptions, interview questions, or offer letters.",
+      "tabs": {
+        "jd": "Job Description",
+        "questions": "Interview Questions",
+        "offer": "Offer Letter"
+      },
+      "fields": {
+        "role": "Role / Job Title",
+        "rolePlaceholder": "e.g. Senior Backend Engineer",
+        "department": "Department",
+        "departmentPlaceholder": "e.g. Engineering",
+        "seniority": "Seniority",
+        "candidateName": "Candidate Name (Optional)",
+        "candidateNamePlaceholder": "e.g. Omar Hassan",
+        "salary": "Base Salary (EGP)"
+      },
+      "actions": {
+        "generate": "Generate",
+        "running": "Running…"
+      },
+      "stages": {
+        "phone_screen": "Phone Screen",
+        "technical": "Technical",
+        "case_study": "Case Study",
+        "final": "Final",
+        "offer": "Offer"
+      },
+      "results": {
+        "recommendation": "Recommendation",
+        "recommendationHire": "Hire",
+        "recommendationHold": "Hold",
+        "recommendationReject": "Reject",
+        "score": "Score",
+        "overallScore": "Overall Score",
+        "rubricPassed": "Rubric criteria met",
+        "rubricFailed": "Rubric criteria not met",
+        "strengths": "Strengths",
+        "development": "Development Areas"
+      },
+      "errors": {
+        "invalidWeights": "Evaluation dimension weights must sum to 1.0.",
+        "invalidStartDate": "Offer start date must be at least 7 days from today.",
+        "unauthorized": "Please sign in to use the HR Agent."
+      }
+    },
+    "social": {
+      "title": "Social Media Agent",
+      "subtitle": "Generate brand voice profiles, posts, and content calendars with AI.",
+      "tabs": {
+        "brand_voice": "Brand Voice",
+        "post": "Generate Post",
+        "calendar": "Content Calendar"
+      },
+      "fields": {
+        "brandName": "Brand Name",
+        "brandNamePlaceholder": "e.g. Acme Corp",
+        "writingSample": "Writing Sample (Optional)",
+        "writingSamplePlaceholder": "Paste a sample post or founder note to infer tone...",
+        "sourcePostUrls": "Public post URLs",
+        "sourcePostUrlsPlaceholder": "Add at least 3 public URLs, one per line.",
+        "platform": "Platform",
+        "coreMessage": "Core Message",
+        "coreMessagePlaceholder": "What do you want to communicate?"
+      },
+      "actions": {
+        "generate": "Generate",
+        "running": "Running…"
+      },
+      "results": {
+        "escalationBadge": "Escalation — human review required",
+        "humanReviewRequired": "This reply requires founder review before sending.",
+        "alignmentScore": "Brand voice alignment",
+        "topPost": "Top performing post",
+        "postsAnalyzed": "Posts analyzed"
+      },
+      "errors": {
+        "unauthorized": "Please sign in to use the Social Media Agent."
+      }
+    },
+    "landing": {
+      "title": "Landing Page Agent",
+      "subtitle": "Generate conversion-optimised landing page sections from your validated value proposition.",
+      "fields": {
+        "valueProp": "Validated Value Proposition",
+        "valuePropPlaceholder": "e.g. AI-powered inventory management for Egyptian SMEs",
+        "assumption": "Riskiest Assumption",
+        "assumptionPlaceholder": "e.g. SMEs will pay for automation",
+        "icp": "ICP Description",
+        "icpPlaceholder": "e.g. Retail store owners in Cairo, 10–50 employees",
+        "ctaGoal": "CTA Goal"
+      },
+      "ctaGoals": {
+        "sign_up": "Sign up",
+        "book_demo": "Book a demo",
+        "download": "Download",
+        "waitlist": "Join waitlist",
+        "contact": "Contact"
+      },
+      "consent": "I confirm visitors will give explicit consent before any personal data is collected (Egypt PDPL §11.4).",
+      "sectionsGenerated": "{count} sections generated",
+      "sectionTypes": {
+        "hero": "Hero",
+        "problem": "Problem",
+        "solution": "Solution",
+        "social_proof": "Social Proof",
+        "cta": "CTA",
+        "faq": "FAQ"
+      },
+      "actions": {
+        "generate": "Generate Landing Page",
+        "running": "Generating…"
+      },
+      "errors": {
+        "pdplConsent": "Explicit consent text is mandatory under PDPL Law 151/2020.",
+        "unauthorized": "Please sign in to use the Landing Page Agent."
+      }
+    },
+    "hub": {
+      "title": "AI Agents Hub",
+      "hrDesc": "Job specs, interview questions, offer letters",
+      "socialDesc": "Brand voice, post copy, calendars",
+      "landingDesc": "Section copy & PDPL consent",
+      "filesTitle": "Files Hub",
+      "filesDesc": "Parse, analyze & generate all file types"
+    }
+  },
+  "files": {
+    "title": "Universal Files Hub",
+    "badge": "Multi-Format Engine",
+    "modes": {
+      "analyze": "Analyze & Parse",
+      "generate": "Generate & Export"
+    },
+    "upload": {
+      "title": "Click to upload or drag and drop any file",
+      "desc": "Supports PDF, Word (.docx), Excel (.xlsx), CSV, JSON, Markdown, Images, and Code files up to 25MB."
+    },
+    "analyze": {
+      "copied": "Copied",
+      "copyText": "Copy Extracted Text",
+      "metrics": {
+        "words": "Word Count",
+        "linesPages": "Lines / Pages",
+        "pages": "{count} pages",
+        "lines": "{count} lines",
+        "rowsCols": "Rows & Cols",
+        "rowsColsValue": "{rows}r × {cols}c",
+        "na": "N/A",
+        "accuracy": "Detection Accuracy",
+        "high": "High"
+      },
+      "structuredTable": "Extracted Structured Data Table",
+      "fullText": "Extracted Full Text Content"
+    },
+    "generate": {
+      "templatesLabel": "Quick Templates:",
+      "templates": {
+        "validation": "Validation Report",
+        "financial": "Financial Projection",
+        "team": "Team Directory"
+      },
+      "formatLabel": "Export Format",
+      "formats": {
+        "pdf": "PDF Document",
+        "docx": "Word Document",
+        "xlsx": "Excel Spreadsheet",
+        "csv": "CSV Dataset",
+        "json": "JSON Data",
+        "md": "Markdown Document",
+        "txt": "Plain Text"
+      },
+      "docTitle": "Document Title",
+      "docTitlePlaceholder": "e.g. Executive Summary",
+      "docDesc": "Subtitle / Description",
+      "docDescPlaceholder": "e.g. Generated by AI-OS Autonomous Core",
+      "generateCta": "Generate & Download ({format})",
+      "sectionsTitle": "Content Sections",
+      "addSection": "Add Section",
+      "newSectionHeading": "New Section",
+      "newSectionContent": "Section details...",
+      "headingPlaceholder": "Heading...",
+      "contentPlaceholder": "Section text paragraph...",
+      "tabularTitle": "Tabular Data (For Excel, CSV, PDF & Word)",
+      "headersLabel": "Column Headers (comma-separated)",
+      "headersPlaceholder": "e.g. Month, Revenue, Expense, Net",
+      "rowsLabel": "Data Rows (one per line, comma-separated)",
+      "rowsPlaceholder": "Jan, 10000, 4000, 6000\nFeb, 15000, 5000, 10000",
+      "successPattern": "Document generated & downloaded successfully ({filename}.{format})"
+    },
+    "tpl": {
+      "validation": {
+        "title": "Startup Idea Validation Report",
+        "desc": "Comprehensive multi-agent viability, customer problem interview, and market feasibility synthesis.",
+        "sections": [
+          {
+            "heading": "Executive Summary",
+            "content": "The venture addresses a critical market gap in automated enterprise operations, exhibiting strong early willingness-to-pay indicators.",
+            "items": [
+              "Target market size: $4.2B TAM with 28% CAGR",
+              "Unit economics: Estimated LTV/CAC ratio of 4.5x",
+              "Customer interviews: 14 of 18 B2B leads confirmed immediate interest"
+            ]
+          },
+          {
+            "heading": "Risk Assessment & Mitigation",
+            "content": "Primary operational risks pertain to regulatory compliance and customer integration friction.",
+            "items": [
+              "Implement strict PDPL and GDPR consent controls",
+              "Provide one-click sandbox integrations to reduce onboarding time"
+            ]
+          }
+        ],
+        "headers": [
+          "Metric",
+          "Target Q1",
+          "Target Q2",
+          "Target Q3",
+          "Target Q4"
+        ],
+        "rowLabels": [
+          "Active Workspaces",
+          "Monthly Recurring Revenue ($)",
+          "Gross Retention Rate (%)"
+        ]
+      },
+      "financial": {
+        "title": "Quarterly Financial Projections",
+        "desc": "Detailed revenue streams, operational expenses, and runway sensitivity analysis.",
+        "sections": [
+          {
+            "heading": "Financial Overview",
+            "content": "Projections assume a 15-month runway with balanced headcount scaling and conservative marketing spend.",
+            "items": [
+              "Break-even expected by Month 18",
+              "Gross margins targeted at 82%"
+            ]
+          }
+        ],
+        "headers": [
+          "Category",
+          "Q1 Actual",
+          "Q2 Forecast",
+          "Q3 Forecast",
+          "Q4 Forecast"
+        ],
+        "rowLabels": [
+          "Software Subscriptions",
+          "Enterprise Services",
+          "Cloud Infrastructure",
+          "R&D & Engineering",
+          "Net Operating Income"
+        ]
+      },
+      "team": {
+        "title": "Organization & Team Directory",
+        "desc": "Cross-functional team roles, departments, seniority levels, and contact alignment.",
+        "sections": [
+          {
+            "heading": "Operational Structure",
+            "content": "Autonomous cross-functional pods consisting of engineering, product discovery, and growth marketing.",
+            "items": [
+              "Core Pod: AI Platform & Multi-Agent Orchestration",
+              "Growth Pod: Customer Acquisition & Retention"
+            ]
+          }
+        ],
+        "headers": [
+          "Full Name",
+          "Role",
+          "Department",
+          "Seniority",
+          "Status"
+        ],
+        "rowLabels": []
+      }
+    }
+  },
+  "mentors": {
+    "eyebrow": "Founder support",
+    "directoryTitle": "Find a mentor for your next move",
+    "directoryIntro": "Book a focused consultation with experienced operators and specialists who can help your company move forward.",
+    "myBookings": "My consultations",
+    "filters": "Filter mentors",
+    "searchPlaceholder": "Search mentors by name",
+    "category": "Area",
+    "specialty": "Specialty",
+    "allCategories": "All areas",
+    "allSpecialties": "All specialties",
+    "meetingType": "Session format",
+    "allMeetingTypes": "All formats",
+    "coordinated": "Coordinated by Ai_OS",
+    "external": "Arranged with the mentor",
+    "resultsCount": "{count} mentors",
+    "loadError": "We could not load the mentor directory. Try again in a moment.",
+    "emptyTitle": "No mentors match these filters",
+    "emptyDescription": "Try a different search or clear one of the filters.",
+    "mentor": "Mentor",
+    "noBio": "Profile details will be added soon.",
+    "fromPrice": "From {price}",
+    "viewMentor": "View profile and availability",
+    "profileError": "We could not load this mentor profile.",
+    "availabilityError": "Availability could not be loaded. Refresh the page and try again.",
+    "mentorMissing": "This mentor is no longer available.",
+    "backToDirectory": "Back to mentors",
+    "offerings": "Consultation options",
+    "minutes": "{count} min",
+    "bookConsultation": "Book a consultation",
+    "availabilityWindow": "Available times are shown in the mentor’s timezone. Slots are held only after confirmation.",
+    "availableTimes": "Available times",
+    "chooseTime": "Choose a time",
+    "noSlots": "No open times right now",
+    "timezoneNotice": "Times are displayed in {timezone}. Check the timezone before confirming.",
+    "externalNotice": "The mentor will coordinate the session details with you after your booking.",
+    "confirmBooking": "Confirm booking request",
+    "booking": "Confirming…",
+    "bookingSuccess": "Your consultation is booked. The mentor will share the session details with you.",
+    "slotChanged": "This time or price has changed. Choose a current available time and try again.",
+    "bookingError": "We could not confirm this booking. Please try again.",
+    "noPaymentNotice": "Payment is not collected in Ai_OS at this stage. This request coordinates your consultation.",
+    "bookingsError": "We could not load your consultations.",
+    "bookingHistoryIntro": "See your consultation times, status and confirmed meeting instructions.",
+    "refresh": "Refresh consultations",
+    "noBookingsTitle": "No consultations yet",
+    "noBookingsDescription": "Browse mentors and book a session when you are ready.",
+    "browseMentors": "Browse mentors",
+    "status": {
+      "confirmed": "Confirmed",
+      "cancelled_by_user": "Cancelled by you",
+      "cancelled_by_admin": "Cancelled",
+      "completed": "Completed",
+      "no_show": "Marked as no-show"
+    },
+    "showInstructions": "Show meeting details",
+    "detailsPending": "Meeting details are not ready yet. Check again later.",
+    "openMeeting": "Open meeting",
+    "cancelBooking": "Cancel booking",
+    "cancellationCutoff": "Self-cancellation is available until 24 hours before the session. Contact support for help after that.",
+    "actionError": "We could not complete this action.",
+    "rescheduleFromSupport": "To change this time, contact the platform team. Rescheduling will be available here soon.",
+    "rescheduleBooking": "Reschedule",
+    "rescheduleIntro": "Choose another open time. Your current booking stays active until the change succeeds.",
+    "confirmReschedule": "Confirm new time",
+    "dismiss": "Keep current time",
+    "offerNoLongerAvailable": "This consultation option is no longer available.",
+    "previous": "Previous",
+    "next": "Next",
+    "pageOf": "Page {page} of {pages}",
+    "loading": "Loading mentor…"
+  },
+  "composioIntegrations": {
+    "searchResults": "Search Results:"
+  },
+  "skillsManagement": {
+    "title": "Skills Management",
+    "description": "Enable or disable skill packs for your workspace",
+    "disable": "Disable {name}",
+    "enable": "Enable {name}",
+    "recommended": "Recommended for companies with {count}+ employees",
+    "updating": "Updating…",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "note": "Note:",
+    "disabledDescription": "Disabled skills will not appear in the Agent router and will not be accessible through the API. You can enable them anytime.",
+    "updateFailed": "Failed to update skill",
+    "networkError": "Network error. Please try again."
   }
 }

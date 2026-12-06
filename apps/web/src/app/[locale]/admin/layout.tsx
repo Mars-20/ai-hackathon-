@@ -30,7 +30,8 @@ interface NavItem {
     | "analytics"
     | "improvement"
     | "ops"
-    | "requests";
+    | "requests"
+    | "mentors";
   platformOnly: boolean;
 }
 
@@ -43,6 +44,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/admin/improvement", labelKey: "improvement", platformOnly: false },
   { href: "/admin/ops", labelKey: "ops", platformOnly: true },
   { href: "/admin/requests", labelKey: "requests", platformOnly: true },
+  { href: "/admin/mentors", labelKey: "mentors", platformOnly: true },
 ];
 
 async function resolveTier(locale: AppLocale): Promise<"platform" | "workspace"> {

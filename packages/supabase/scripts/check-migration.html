@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Skill Registry Migration Checker</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .card {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-top: 0;
+        }
+        .status {
+            margin: 20px 0;
+            padding: 15px;
+            border-radius: 5px;
+            font-weight: 600;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .warning {
+            background: #fff3cd;
+            color: #856404;
+            border: 1px solid #ffeaa7;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .info {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 5px 10px 0;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        button:disabled {
+            background: #6c757d;
+            cursor: not-allowed;
+        }
+        .log {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 5px;
+            margin-top: 20px;
+            font-family: 'Courier New', monospace;
+            font-size: 14px;
+            white-space: pre-wrap;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .link {
+            color: #007bff;
+            text-decoration: none;
+        }
+        .link:hover {
+            text-decoration: underline;
+        }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h1>🔧 Skill Registry Migration Checker</h1>
+        
+        <div id="status" class="status info">
+            Click "Check Migration Status" to verify the database state.
+        </div>
+
+        <button onclick="checkMigration()" id="checkBtn">Check Migration Status</button>
+        <button onclick="openDashboard()">Open Supabase Dashboard</button>
+        <button onclick="copySql()">Copy CLI Check Command</button>
+
+        <div class="log" id="log">Ready to check...</div>
+    </div>
+
+    <script>
+        const PROJECT_REF = 'qgolznxdfokbggsdmxlu';
+        const log = (msg) => {
+            const logEl = document.getElementById('log');
+            logEl.textContent += msg + '\n';
+            logEl.scrollTop = logEl.scrollHeight;
+        };
+        const setStatus = (msg, type) => {
+            const statusEl = document.getElementById('status');
+            statusEl.textContent = msg;
+            statusEl.className = 'status ' + type;
+        };
+        function checkMigration() {
+            document.getElementById('log').textContent = '';
+            setStatus('Use the Supabase CLI to check migration state.', 'info');
+            log('This page stores no database credentials and does not make database requests.');
+            log('Run: supabase migration list --remote=' + PROJECT_REF);
+            log('For the skill metadata row count, run supabase db query with --read-only.');
+        }
+        function openDashboard() {
+            window.open(`https://supabase.com/dashboard/project/${PROJECT_REF}/editor`, '_blank');
+        }
+        function copySql() {
+            const command = `supabase migration list --remote=${PROJECT_REF}`;
+            navigator.clipboard?.writeText(command).then(() => alert('CLI command copied.'));
+        }
+        window.addEventListener('load', checkMigration);
+</script>
+</body>
+</html>

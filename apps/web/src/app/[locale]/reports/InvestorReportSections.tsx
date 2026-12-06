@@ -398,7 +398,7 @@ export async function ReportIcMemoSection({
           </p>
           <div className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-center gap-2.5 text-xs text-slate-300">
             <Zap className="w-4 h-4 text-amber-400 shrink-0" />
-            <span>High switching barriers with deeply embedded automated operations.</span>
+            <span>{t("moatNote")}</span>
           </div>
         </div>
       </section>

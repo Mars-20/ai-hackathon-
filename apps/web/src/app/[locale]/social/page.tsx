@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { ArrowLeft, Share2, Loader2, Globe, PenTool, Calendar, AlertCircle } from "lucide-react";
 import { withLocale, type AppLocale } from "@/lib/i18n-path";
 import { cn } from "@/lib/utils";
@@ -10,19 +10,24 @@ import { cn } from "@/lib/utils";
 type SocialTab = "brand_voice" | "post" | "calendar";
 
 const PLATFORMS = ["LinkedIn", "Twitter/X", "Instagram", "Facebook", "TikTok"];
-const TABS: { id: SocialTab; label: string; icon: React.ReactNode }[] = [
-  { id: "brand_voice", label: "Brand Voice", icon: <Globe className="w-4 h-4" /> },
-  { id: "post", label: "Generate Post", icon: <PenTool className="w-4 h-4" /> },
-  { id: "calendar", label: "Content Calendar", icon: <Calendar className="w-4 h-4" /> },
-];
 
 export default function SocialDashboardPage() {
   const locale = useLocale() as AppLocale;
+  const t = useTranslations("agents.social");
+  const isAr = locale === "ar";
+
+  const TABS: { id: SocialTab; label: string; icon: React.ReactNode }[] = [
+    { id: "brand_voice", label: t("tabs.brand_voice"), icon: <Globe className="w-4 h-4" /> },
+    { id: "post", label: t("tabs.post"), icon: <PenTool className="w-4 h-4" /> },
+    { id: "calendar", label: t("tabs.calendar"), icon: <Calendar className="w-4 h-4" /> },
+  ];
+
   const [activeTab, setActiveTab] = useState<SocialTab>("brand_voice");
   const [platform, setPlatform] = useState("LinkedIn");
   const [message, setMessage] = useState("");
   const [brandName, setBrandName] = useState("");
   const [writingSample, setWritingSample] = useState("");
+  const [sourcePostUrlsText, setSourcePostUrlsText] = useState("");
   const [result, setResult] = useState<Record<string, unknown> | string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,10 +39,16 @@ export default function SocialDashboardPage() {
     setResult(null);
     try {
       const payload = activeTab === "post"
-        ? { task_type: "post", platform, core_message: message }
+        ? { task_type: "post", platform, core_message: message, language: isAr ? "arabic" : "english" }
         : activeTab === "brand_voice"
-        ? { task_type: "brand_voice", brand_name: brandName, writing_sample: writingSample }
-        : { task_type: "calendar", platform, brand_name: brandName };
+        ? {
+            task_type: "brand_voice",
+            brand_name: brandName,
+            writing_sample: writingSample,
+            source_post_urls: sourcePostUrlsText.split(/\r?\n/).map((url) => url.trim()).filter(Boolean),
+            language: isAr ? "arabic" : "english",
+          }
+        : { task_type: "calendar", platform, brand_name: brandName, language: isAr ? "arabic" : "english" };
       const res = await fetch("/api/agent/social-media", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -62,43 +73,55 @@ export default function SocialDashboardPage() {
   };
 
   return (
-    <div dir={locale === "ar" ? "rtl" : "ltr"} className="min-h-dvh flex flex-col bg-slate-950">
+    <div dir={isAr ? "rtl" : "ltr"} className="min-h-dvh flex flex-col bg-slate-950">
       <header className="glass border-b border-white/5 sticky top-0 z-40">
         <div className="container-app h-14 flex items-center gap-4">
           <Link href={withLocale("/dashboard", locale)} className="flex items-center gap-2 text-slate-400 hover:text-slate-200 transition-colors">
             <ArrowLeft className="w-4 h-4" />
           </Link>
           <Share2 className="w-5 h-5 text-brand-400" />
-          <span className="font-bold text-sm text-slate-200">Social Media Agent</span>
+          <span className="font-bold text-sm text-slate-200">{t("title")}</span>
         </div>
       </header>
 
       <div className="flex-1 flex flex-col lg:flex-row">
         <aside className="w-full lg:w-72 glass border-b lg:border-b-0 lg:border-e border-white/5 p-4 flex flex-col gap-4">
           <div>
-            <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 block">Brand Name</label>
+            <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 block">{t("fields.brandName")}</label>
             <input
               value={brandName}
               onChange={(e) => setBrandName(e.target.value)}
-              placeholder="e.g. Acme Corp"
+              placeholder={t("fields.brandNamePlaceholder")}
               className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-sm text-slate-200 placeholder:text-slate-500 outline-none focus:border-brand-500/50"
             />
           </div>
           {activeTab === "brand_voice" && (
-            <div>
-              <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 block">Writing Sample (Optional)</label>
-              <textarea
-                value={writingSample}
-                onChange={(e) => setWritingSample(e.target.value)}
-                placeholder="Paste a sample post or founder note to infer tone..."
-                rows={4}
-                className="w-full bg-white/5 border border-white/10 rounded-xl p-3 text-sm text-slate-200 placeholder:text-slate-500 outline-none focus:border-brand-500/50 resize-none"
-              />
-            </div>
+            <>
+              <div>
+                <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 block">{t("fields.writingSample")}</label>
+                <textarea
+                  value={writingSample}
+                  onChange={(e) => setWritingSample(e.target.value)}
+                  placeholder={t("fields.writingSamplePlaceholder")}
+                  rows={4}
+                  className="w-full bg-white/5 border border-white/10 rounded-xl p-3 text-sm text-slate-200 placeholder:text-slate-500 outline-none focus:border-brand-500/50 resize-none"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 block">{t("fields.sourcePostUrls")}</label>
+                <textarea
+                  value={sourcePostUrlsText}
+                  onChange={(e) => setSourcePostUrlsText(e.target.value)}
+                  placeholder={t("fields.sourcePostUrlsPlaceholder")}
+                  rows={3}
+                  className="w-full bg-white/5 border border-white/10 rounded-xl p-3 text-sm text-slate-200 placeholder:text-slate-500 outline-none focus:border-brand-500/50 resize-none"
+                />
+              </div>
+            </>
           )}
           {(activeTab === "post" || activeTab === "calendar") && (
             <div>
-              <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 block">Platform</label>
+              <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 block">{t("fields.platform")}</label>
               <select
                 value={platform}
                 onChange={(e) => setPlatform(e.target.value)}
@@ -110,11 +133,11 @@ export default function SocialDashboardPage() {
           )}
           {activeTab === "post" && (
             <div>
-              <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 block">Core Message</label>
+              <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 block">{t("fields.coreMessage")}</label>
               <textarea
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
-                placeholder="What do you want to communicate?"
+                placeholder={t("fields.coreMessagePlaceholder")}
                 rows={4}
                 className="w-full bg-white/5 border border-white/10 rounded-xl p-3 text-sm text-slate-200 placeholder:text-slate-500 outline-none focus:border-brand-500/50 resize-none"
               />
@@ -126,7 +149,7 @@ export default function SocialDashboardPage() {
             className="w-full py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 btn-glow text-white disabled:opacity-40 disabled:cursor-not-allowed"
           >
             {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Share2 className="w-4 h-4" />}
-            {isLoading ? "Running…" : "Generate"}
+            {isLoading ? t("actions.running") : t("actions.generate")}
           </button>
         </aside>
 
@@ -163,7 +186,7 @@ export default function SocialDashboardPage() {
 
           {Boolean(result) && !isLoading && (
             <div className="glass rounded-2xl p-6 border border-white/5">
-              <pre className="text-sm text-slate-200 whitespace-pre-wrap font-mono leading-relaxed">
+              <pre className="text-sm text-slate-200 whitespace-pre-wrap font-mono leading-relaxed" dir="ltr">
                 {typeof result === "string" ? result : JSON.stringify(result, null, 2)}
               </pre>
             </div>
@@ -174,8 +197,8 @@ export default function SocialDashboardPage() {
               <div className="w-16 h-16 rounded-2xl bg-brand-500/10 flex items-center justify-center mb-4">
                 <Share2 className="w-8 h-8 text-brand-400" />
               </div>
-              <h2 className="text-xl font-bold text-slate-200 mb-2">Social Media Agent</h2>
-              <p className="text-slate-400 text-sm max-w-sm">Generate brand voice profiles, posts, and content calendars with AI.</p>
+              <h2 className="text-xl font-bold text-slate-200 mb-2">{t("title")}</h2>
+              <p className="text-slate-400 text-sm max-w-sm">{t("subtitle")}</p>
             </div>
           )}
         </main>

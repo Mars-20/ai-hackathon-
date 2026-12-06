@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient, createServiceRoleClient } from "@/lib/supabase/server";
 import { buildSurveyShareLinks } from "@/lib/surveys";
+import { resolveLocale } from "@/lib/reports-csv";
 
 export async function GET(request: NextRequest) {
   try {
@@ -77,7 +78,9 @@ export async function GET(request: NextRequest) {
 
     const origin = request.nextUrl.origin;
     const typed = survey as unknown as { token: string; title: string; response_count: number | null };
-    const shareLinks = buildSurveyShareLinks(origin, typed.token, typed.title, "ar");
+    // Share links follow the founder's UI locale (cookie > Accept-Language)
+    const founderLocale = resolveLocale(request);
+    const shareLinks = buildSurveyShareLinks(origin, typed.token, typed.title, founderLocale);
 
     return NextResponse.json({
       has_survey: true,

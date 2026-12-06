@@ -274,6 +274,8 @@ export default function AssistantPanel({
           message: text,
           conversation_id: activeId ?? undefined,
           client_message_id: key,
+          // Bilingual: drives the assistant's reply language (body > cookie)
+          locale: panelLocale,
         }),
         signal: abortRef.current.signal,
       });
@@ -357,9 +359,11 @@ export default function AssistantPanel({
               break;
             case "error":
               setError(
-                typeof data.message === "string" && data.message
-                  ? data.message
-                  : tAsst("errors.failed")
+                data.code === "MODEL_UNAVAILABLE"
+                  ? tAsst("errors.modelUnavailable")
+                  : typeof data.message === "string" && data.message
+                    ? data.message
+                    : tAsst("errors.failed")
               );
               break;
           }
@@ -405,7 +409,7 @@ export default function AssistantPanel({
       setSending(false);
       setThinking(false);
     }
-  }, [input, sending, activeId, refreshThreads, tAsst]);
+  }, [input, sending, activeId, refreshThreads, tAsst, panelLocale]);
 
   const stop = () => {
     abortRef.current?.abort();

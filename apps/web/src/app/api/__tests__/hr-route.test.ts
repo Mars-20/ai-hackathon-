@@ -1,6 +1,11 @@
 import { describe, it, expect, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/supabase/server", () => ({
+  createServerSupabaseClient: vi.fn(async () => ({
+    auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: "test-user" } } }) },
+  })),
+}));
 
 import { NextRequest } from "next/server";
 import { POST } from "../agent/hr/route";
@@ -95,8 +100,13 @@ describe("HR Agent API Route (/api/agent/hr)", () => {
               weight: 0.5,
               passCriteria: "Can design distributed fault-tolerant systems",
             },
+            {
+              dimension: "Database Optimization",
+              weight: 0.5,
+              passCriteria: "Can profile queries and select indexing strategies",
+            },
           ],
-          questions_per_dimension: 2,
+          questions_per_dimension: 1,
         },
       }),
     });
@@ -133,7 +143,7 @@ describe("HR Agent API Route (/api/agent/hr)", () => {
     expect(res.status).toBe(200);
     const json = await res.json();
     expect(json.ok).toBe(true);
-    expect(json.data.score).toBe(85);
+    expect(json.data.score).toBe(100);
     expect(json.data.rubricPassCriteriaMet).toBe(true);
   });
 

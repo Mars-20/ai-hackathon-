@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useRef, useMemo, useEffect } from "react";
 import Link from "next/link";
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
   ArrowLeft,
   UploadCloud,
@@ -58,92 +58,67 @@ interface SectionItem {
   items: string[];
 }
 
-const TEMPLATES: Record<
-  string,
-  {
-    title: string;
-    description: string;
-    sections: SectionItem[];
-    headers: string[];
-    rows: Array<Array<string | number>>;
-  }
-> = {
-  validationReport: {
-    title: "Startup Idea Validation Report",
-    description: "Comprehensive multi-agent viability, customer problem interview, and market feasibility synthesis.",
-    sections: [
-      {
-        heading: "Executive Summary",
-        content: "The venture addresses a critical market gap in automated enterprise operations, exhibiting strong early willingness-to-pay indicators.",
-        items: [
-          "Target market size: $4.2B TAM with 28% CAGR",
-          "Unit economics: Estimated LTV/CAC ratio of 4.5x",
-          "Customer interviews: 14 of 18 B2B leads confirmed immediate interest",
-        ],
-      },
-      {
-        heading: "Risk Assessment & Mitigation",
-        content: "Primary operational risks pertain to regulatory compliance and customer integration friction.",
-        items: [
-          "Implement strict PDPL and GDPR consent controls",
-          "Provide one-click sandbox integrations to reduce onboarding time",
-        ],
-      },
-    ],
-    headers: ["Metric", "Target Q1", "Target Q2", "Target Q3", "Target Q4"],
-    rows: [
-      ["Active Workspaces", 100, 350, 800, 2000],
-      ["Monthly Recurring Revenue ($)", 5000, 22000, 65000, 180000],
-      ["Gross Retention Rate (%)", 92, 94, 95, 96],
-    ],
-  },
-  financialProjection: {
-    title: "Quarterly Financial Projections",
-    description: "Detailed revenue streams, operational expenses, and runway sensitivity analysis.",
-    sections: [
-      {
-        heading: "Financial Overview",
-        content: "Projections assume a 15-month runway with balanced headcount scaling and conservative marketing spend.",
-        items: [
-          "Break-even expected by Month 18",
-          "Gross margins targeted at 82%",
-        ],
-      },
-    ],
-    headers: ["Category", "Q1 Actual", "Q2 Forecast", "Q3 Forecast", "Q4 Forecast"],
-    rows: [
-      ["Software Subscriptions", 45000, 72000, 115000, 190000],
-      ["Enterprise Services", 15000, 25000, 40000, 60000],
-      ["Cloud Infrastructure", -8000, -12000, -18000, -28000],
-      ["R&D & Engineering", -35000, -50000, -75000, -110000],
-      ["Net Operating Income", 17000, 35000, 62000, 112000],
-    ],
-  },
-  teamDirectory: {
-    title: "Organization & Team Directory",
-    description: "Cross-functional team roles, departments, seniority levels, and contact alignment.",
-    sections: [
-      {
-        heading: "Operational Structure",
-        content: "Autonomous cross-functional pods consisting of engineering, product discovery, and growth marketing.",
-        items: [
-          "Core Pod: AI Platform & Multi-Agent Orchestration",
-          "Growth Pod: Customer Acquisition & Retention",
-        ],
-      },
-    ],
-    headers: ["Full Name", "Role", "Department", "Seniority", "Status"],
-    rows: [
-      ["Sarah Chen", "Principal AI Architect", "Engineering", "Principal", "Active"],
-      ["Tariq Al-Mansour", "Head of Product", "Product", "Director", "Active"],
-      ["Elena Rostova", "Senior Full-Stack Engineer", "Engineering", "Senior", "Active"],
-      ["Zaid Al-Harbi", "Growth & Retention Lead", "Marketing", "Lead", "Active"],
-    ],
-  },
+interface DocTemplate {
+  title: string;
+  description: string;
+  sections: SectionItem[];
+  headers: string[];
+  rows: Array<Array<string | number>>;
+}
+
+/**
+ * Numeric row values (locale-independent sample data). Row labels come from
+ * the i18n `files.tpl.*.rowLabels` arrays so generated docs match the UI
+ * locale; the numbers themselves are identical in both locales.
+ */
+const TEMPLATE_NUMBERS: Record<string, Array<Array<string | number>>> = {
+  validation: [
+    [100, 350, 800, 2000],
+    [5000, 22000, 65000, 180000],
+    [92, 94, 95, 96],
+  ],
+  financial: [
+    [45000, 72000, 115000, 190000],
+    [15000, 25000, 40000, 60000],
+    [-8000, -12000, -18000, -28000],
+    [-35000, -50000, -75000, -110000],
+    [17000, 35000, 62000, 112000],
+  ],
+  team: [
+    ["Sarah Chen", "Principal AI Architect", "Engineering", "Principal", "Active"],
+    ["Tariq Al-Mansour", "Head of Product", "Product", "Director", "Active"],
+    ["Elena Rostova", "Senior Full-Stack Engineer", "Engineering", "Senior", "Active"],
+    ["Zaid Al-Harbi", "Growth & Retention Lead", "Marketing", "Lead", "Active"],
+  ],
 };
 
 export default function FilesHubPage() {
   const locale = useLocale() as AppLocale;
+  const t = useTranslations("files");
+
+  // Localized templates — rebuilt when the locale changes
+  const TEMPLATES: Record<string, DocTemplate> = useMemo(() => {
+    const build = (key: "validation" | "financial" | "team"): DocTemplate => {
+      const rowLabels = (t.raw(`tpl.${key}.rowLabels`) as string[]) ?? [];
+      const rows =
+        key === "team"
+          ? TEMPLATE_NUMBERS[key]
+          : TEMPLATE_NUMBERS[key].map((nums, i) => [rowLabels[i] ?? `Row ${i + 1}`, ...nums]);
+      return {
+        title: t(`tpl.${key}.title`),
+        description: t(`tpl.${key}.desc`),
+        sections: t.raw(`tpl.${key}.sections`) as SectionItem[],
+        headers: t.raw(`tpl.${key}.headers`) as string[],
+        rows,
+      };
+    };
+    return {
+      validationReport: build("validation"),
+      financialProjection: build("financial"),
+      teamDirectory: build("team"),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locale]);
 
   const [mode, setMode] = useState<HubMode>("analyze");
 
@@ -156,16 +131,28 @@ export default function FilesHubPage() {
 
   // ── Generator State ───────────────────────────────────────────────────────
   const [format, setFormat] = useState<OutputFormat>("pdf");
-  const [docTitle, setDocTitle] = useState(TEMPLATES.validationReport.title);
-  const [docDescription, setDocDescription] = useState(TEMPLATES.validationReport.description);
-  const [sections, setSections] = useState<SectionItem[]>(TEMPLATES.validationReport.sections);
-  const [headersText, setHeadersText] = useState(TEMPLATES.validationReport.headers.join(", "));
-  const [rowsText, setRowsText] = useState(
-    TEMPLATES.validationReport.rows.map((r) => r.join(", ")).join("\n")
-  );
+  const [docTitle, setDocTitle] = useState("");
+  const [docDescription, setDocDescription] = useState("");
+  const [sections, setSections] = useState<SectionItem[]>([]);
+  const [headersText, setHeadersText] = useState("");
+  const [rowsText, setRowsText] = useState("");
   const [generating, setGenerating] = useState(false);
   const [generateError, setGenerateError] = useState<string | null>(null);
   const [generateSuccess, setGenerateSuccess] = useState<string | null>(null);
+
+  // Seed the generator with the default template once (after mount, so the
+  // localized useMemo templates have resolved — avoids render-phase setState)
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (seeded.current || !TEMPLATES.validationReport) return;
+    seeded.current = true;
+    const tmpl = TEMPLATES.validationReport;
+    setDocTitle(tmpl.title);
+    setDocDescription(tmpl.description);
+    setSections(tmpl.sections);
+    setHeadersText(tmpl.headers.join(", "));
+    setRowsText(tmpl.rows.map((r) => r.join(", ")).join("\n"));
+  }, [TEMPLATES]);
 
   // ── Handle File Upload & Analysis ─────────────────────────────────────────
   const handleFileUpload = async (file: File) => {
@@ -223,7 +210,7 @@ export default function FilesHubPage() {
   const addSection = () => {
     setSections([
       ...sections,
-      { heading: "New Section", content: "Section details...", items: [] },
+      { heading: t("generate.newSectionHeading"), content: t("generate.newSectionContent"), items: [] },
     ]);
   };
 
@@ -295,13 +282,25 @@ export default function FilesHubPage() {
       document.body.removeChild(a);
       setTimeout(() => window.URL.revokeObjectURL(url), 1000);
 
-      setGenerateSuccess(`Document generated & downloaded successfully (${payload.filename}.${format})`);
+      setGenerateSuccess(
+        t("generate.successPattern", { filename: payload.filename, format })
+      );
     } catch (err) {
       setGenerateError(err instanceof Error ? err.message : String(err));
     } finally {
       setGenerating(false);
     }
   };
+
+  const FORMAT_OPTIONS: Array<{ id: OutputFormat; label: string; ext: string; color: string }> = [
+    { id: "pdf", label: t("generate.formats.pdf"), ext: ".pdf", color: "text-red-400" },
+    { id: "docx", label: t("generate.formats.docx"), ext: ".docx", color: "text-blue-400" },
+    { id: "xlsx", label: t("generate.formats.xlsx"), ext: ".xlsx", color: "text-emerald-400" },
+    { id: "csv", label: t("generate.formats.csv"), ext: ".csv", color: "text-teal-400" },
+    { id: "json", label: t("generate.formats.json"), ext: ".json", color: "text-amber-400" },
+    { id: "md", label: t("generate.formats.md"), ext: ".md", color: "text-slate-300" },
+    { id: "txt", label: t("generate.formats.txt"), ext: ".txt", color: "text-slate-400" },
+  ];
 
   return (
     <div dir={locale === "ar" ? "rtl" : "ltr"} className="min-h-dvh flex flex-col bg-slate-950 text-slate-100">
@@ -320,10 +319,10 @@ export default function FilesHubPage() {
             </div>
             <div>
               <span className="font-bold text-sm text-slate-200">
-                Universal Files Hub
+                {t("title")}
               </span>
               <span className="text-[10px] text-violet-400 ms-2 px-1.5 py-0.5 rounded-full bg-violet-500/10 border border-violet-500/20">
-                Multi-Format Engine
+                {t("badge")}
               </span>
             </div>
           </div>
@@ -339,7 +338,7 @@ export default function FilesHubPage() {
               }`}
             >
               <UploadCloud className="w-3.5 h-3.5" />
-              Analyze & Parse
+              {t("modes.analyze")}
             </button>
             <button
               onClick={() => setMode("generate")}
@@ -350,7 +349,7 @@ export default function FilesHubPage() {
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
-              Generate & Export
+              {t("modes.generate")}
             </button>
           </div>
         </div>
@@ -388,10 +387,10 @@ export default function FilesHubPage() {
                 )}
               </div>
               <h3 className="font-bold text-slate-200 text-base mb-1">
-                Click to upload or drag and drop any file
+                {t("upload.title")}
               </h3>
               <p className="text-slate-400 text-xs max-w-md mx-auto mb-4">
-                Supports PDF, Word (.docx), Excel (.xlsx), CSV, JSON, Markdown, Images, and Code files up to 25MB.
+                {t("upload.desc")}
               </p>
 
               {/* Badges */}
@@ -466,12 +465,12 @@ export default function FilesHubPage() {
                       {copied ? (
                         <>
                           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                          <span className="text-emerald-400">Copied</span>
+                          <span className="text-emerald-400">{t("analyze.copied")}</span>
                         </>
                       ) : (
                         <>
                           <Copy className="w-3.5 h-3.5" />
-                          <span>Copy Extracted Text</span>
+                          <span>{t("analyze.copyText")}</span>
                         </>
                       )}
                     </button>
@@ -481,7 +480,7 @@ export default function FilesHubPage() {
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4">
                     <div className="bg-white/5 rounded-xl p-3 border border-white/5">
                       <span className="text-[11px] text-slate-400 block mb-1">
-                        Word Count
+                        {t("analyze.metrics.words")}
                       </span>
                       <span className="text-lg font-black text-slate-200">
                         {parsedData.metadata.wordCount?.toLocaleString() || 0}
@@ -489,30 +488,33 @@ export default function FilesHubPage() {
                     </div>
                     <div className="bg-white/5 rounded-xl p-3 border border-white/5">
                       <span className="text-[11px] text-slate-400 block mb-1">
-                        Lines / Pages
+                        {t("analyze.metrics.linesPages")}
                       </span>
                       <span className="text-lg font-black text-slate-200">
                         {parsedData.metadata.pageCount
-                          ? `${parsedData.metadata.pageCount} pages`
-                          : `${parsedData.metadata.lineCount || 0} lines`}
+                          ? t("analyze.metrics.pages", { count: parsedData.metadata.pageCount })
+                          : t("analyze.metrics.lines", { count: parsedData.metadata.lineCount || 0 })}
                       </span>
                     </div>
                     <div className="bg-white/5 rounded-xl p-3 border border-white/5">
                       <span className="text-[11px] text-slate-400 block mb-1">
-                        Rows & Cols
+                        {t("analyze.metrics.rowsCols")}
                       </span>
                       <span className="text-lg font-black text-slate-200">
                         {parsedData.metadata.rowCount !== undefined
-                          ? `${parsedData.metadata.rowCount}r × ${parsedData.metadata.columnCount || 0}c`
-                          : "N/A"}
+                          ? t("analyze.metrics.rowsColsValue", {
+                              rows: parsedData.metadata.rowCount,
+                              cols: parsedData.metadata.columnCount || 0,
+                            })
+                          : t("analyze.metrics.na")}
                       </span>
                     </div>
                     <div className="bg-white/5 rounded-xl p-3 border border-white/5">
                       <span className="text-[11px] text-slate-400 block mb-1">
-                        Detection Accuracy
+                        {t("analyze.metrics.accuracy")}
                       </span>
                       <span className="text-lg font-black text-emerald-400 capitalize">
-                        {parsedData.metadata.confidence || "High"}
+                        {parsedData.metadata.confidence || t("analyze.metrics.high")}
                       </span>
                     </div>
                   </div>
@@ -523,7 +525,7 @@ export default function FilesHubPage() {
                   <div className="glass rounded-2xl p-5 border border-white/5">
                     <h4 className="font-bold text-slate-200 text-sm mb-3 flex items-center gap-2">
                       <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
-                      Extracted Structured Data Table
+                      {t("analyze.structuredTable")}
                     </h4>
                     <div className="overflow-x-auto rounded-xl border border-white/5 max-h-80">
                       <table className="w-full text-xs text-start">
@@ -556,9 +558,9 @@ export default function FilesHubPage() {
                 <div className="glass rounded-2xl p-5 border border-white/5">
                   <h4 className="font-bold text-slate-200 text-sm mb-3 flex items-center gap-2">
                     <Eye className="w-4 h-4 text-violet-400" />
-                    Extracted Full Text Content
+                    {t("analyze.fullText")}
                   </h4>
-                  <pre className="bg-slate-900/90 rounded-xl p-4 text-xs font-mono text-slate-300 overflow-x-auto max-h-96 whitespace-pre-wrap leading-relaxed border border-white/5">
+                  <pre className="bg-slate-900/90 rounded-xl p-4 text-xs font-mono text-slate-300 overflow-x-auto max-h-96 whitespace-pre-wrap leading-relaxed border border-white/5" dir="ltr">
                     {parsedData.text}
                   </pre>
                 </div>
@@ -573,25 +575,25 @@ export default function FilesHubPage() {
             {/* Quick Templates Bar */}
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-slate-400 font-semibold me-2">
-                Quick Templates:
+                {t("generate.templatesLabel")}
               </span>
               <button
                 onClick={() => loadTemplate("validationReport")}
                 className="px-3 py-1.5 glass glass-hover rounded-xl text-xs text-slate-300 hover:text-white transition-colors"
               >
-                Validation Report
+                {t("generate.templates.validation")}
               </button>
               <button
                 onClick={() => loadTemplate("financialProjection")}
                 className="px-3 py-1.5 glass glass-hover rounded-xl text-xs text-slate-300 hover:text-white transition-colors"
               >
-                Financial Projection
+                {t("generate.templates.financial")}
               </button>
               <button
                 onClick={() => loadTemplate("teamDirectory")}
                 className="px-3 py-1.5 glass glass-hover rounded-xl text-xs text-slate-300 hover:text-white transition-colors"
               >
-                Team Directory
+                {t("generate.templates.team")}
               </button>
             </div>
 
@@ -601,22 +603,14 @@ export default function FilesHubPage() {
                 {/* Format Selection */}
                 <div className="glass rounded-2xl p-4 border border-white/5 space-y-3">
                   <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider block">
-                    Export Format
+                    {t("generate.formatLabel")}
                   </label>
                   <div className="grid grid-cols-2 gap-2">
-                    {[
-                      { id: "pdf", label: "PDF Document", ext: ".pdf", color: "text-red-400" },
-                      { id: "docx", label: "Word Document", ext: ".docx", color: "text-blue-400" },
-                      { id: "xlsx", label: "Excel Spreadsheet", ext: ".xlsx", color: "text-emerald-400" },
-                      { id: "csv", label: "CSV Dataset", ext: ".csv", color: "text-teal-400" },
-                      { id: "json", label: "JSON Data", ext: ".json", color: "text-amber-400" },
-                      { id: "md", label: "Markdown Document", ext: ".md", color: "text-slate-300" },
-                      { id: "txt", label: "Plain Text", ext: ".txt", color: "text-slate-400" },
-                    ].map((f) => (
+                    {FORMAT_OPTIONS.map((f) => (
                       <button
                         key={f.id}
                         type="button"
-                        onClick={() => setFormat(f.id as OutputFormat)}
+                        onClick={() => setFormat(f.id)}
                         className={`p-2.5 rounded-xl text-xs text-start border transition-all ${
                           format === f.id
                             ? "bg-violet-600/20 border-violet-500 text-white font-bold"
@@ -634,25 +628,25 @@ export default function FilesHubPage() {
                 <div className="glass rounded-2xl p-4 border border-white/5 space-y-3">
                   <div>
                     <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider block mb-1">
-                      Document Title
+                      {t("generate.docTitle")}
                     </label>
                     <input
                       value={docTitle}
                       onChange={(e) => setDocTitle(e.target.value)}
-                      placeholder="e.g. Executive Summary"
+                      placeholder={t("generate.docTitlePlaceholder")}
                       className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-sm text-slate-200 outline-none focus:border-violet-500/50"
                     />
                   </div>
 
                   <div>
                     <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider block mb-1">
-                      Subtitle / Description
+                      {t("generate.docDesc")}
                     </label>
                     <textarea
                       value={docDescription}
                       onChange={(e) => setDocDescription(e.target.value)}
                       rows={2}
-                      placeholder="e.g. Generated by AI-OS Autonomous Core"
+                      placeholder={t("generate.docDescPlaceholder")}
                       className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-200 outline-none focus:border-violet-500/50"
                     />
                   </div>
@@ -669,7 +663,7 @@ export default function FilesHubPage() {
                   ) : (
                     <Download className="w-4 h-4" />
                   )}
-                  {`Generate & Download (${format.toUpperCase()})`}
+                  {t("generate.generateCta", { format: format.toUpperCase() })}
                 </button>
 
                 {/* Feedback Alerts */}
@@ -694,14 +688,14 @@ export default function FilesHubPage() {
                   <div className="flex items-center justify-between">
                     <h3 className="font-bold text-slate-200 text-sm flex items-center gap-2">
                       <Layers className="w-4 h-4 text-violet-400" />
-                      Content Sections
+                      {t("generate.sectionsTitle")}
                     </h3>
                     <button
                       onClick={addSection}
                       className="px-2.5 py-1 rounded-lg bg-violet-600/20 text-violet-300 hover:bg-violet-600/30 text-xs flex items-center gap-1 transition-colors"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      Add Section
+                      {t("generate.addSection")}
                     </button>
                   </div>
 
@@ -715,7 +709,7 @@ export default function FilesHubPage() {
                           <input
                             value={section.heading}
                             onChange={(e) => updateSection(idx, "heading", e.target.value)}
-                            placeholder="Heading..."
+                            placeholder={t("generate.headingPlaceholder")}
                             className="bg-transparent font-semibold text-sm text-slate-200 outline-none border-b border-transparent focus:border-violet-500/50 flex-1"
                           />
                           <button
@@ -728,7 +722,7 @@ export default function FilesHubPage() {
                         <textarea
                           value={section.content}
                           onChange={(e) => updateSection(idx, "content", e.target.value)}
-                          placeholder="Section text paragraph..."
+                          placeholder={t("generate.contentPlaceholder")}
                           rows={2}
                           className="w-full bg-slate-900/60 border border-white/5 rounded-lg p-2.5 text-xs text-slate-300 outline-none focus:border-violet-500/50"
                         />
@@ -741,31 +735,33 @@ export default function FilesHubPage() {
                 <div className="glass rounded-2xl p-5 border border-white/5 space-y-4">
                   <h3 className="font-bold text-slate-200 text-sm flex items-center gap-2">
                     <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
-                    Tabular Data (For Excel, CSV, PDF & Word)
+                    {t("generate.tabularTitle")}
                   </h3>
 
                   <div>
                     <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-                      Column Headers (comma-separated)
+                      {t("generate.headersLabel")}
                     </label>
                     <input
                       value={headersText}
                       onChange={(e) => setHeadersText(e.target.value)}
-                      placeholder="e.g. Month, Revenue, Expense, Net"
+                      placeholder={t("generate.headersPlaceholder")}
                       className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-200 outline-none focus:border-violet-500/50 font-mono"
+                      dir="ltr"
                     />
                   </div>
 
                   <div>
                     <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-                      Data Rows (one per line, comma-separated)
+                      {t("generate.rowsLabel")}
                     </label>
                     <textarea
                       value={rowsText}
                       onChange={(e) => setRowsText(e.target.value)}
                       rows={5}
-                      placeholder="Jan, 10000, 4000, 6000&#10;Feb, 15000, 5000, 10000"
+                      placeholder={t("generate.rowsPlaceholder")}
                       className="w-full bg-slate-900/60 border border-white/5 rounded-xl p-3 text-xs text-slate-300 outline-none focus:border-violet-500/50 font-mono leading-relaxed"
+                      dir="ltr"
                     />
                   </div>
                 </div>

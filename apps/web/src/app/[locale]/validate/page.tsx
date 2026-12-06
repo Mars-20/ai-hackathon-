@@ -311,6 +311,8 @@ function ValidateDashboard() {
           uploaded_data: uploadedData,
           workspace_id,
           user_id,
+          // Bilingual: drives every Planner prompt's output language
+          locale,
           ...(clarification
             ? {
                 clarification_questions: clarification.questions,
@@ -526,7 +528,7 @@ function ValidateDashboard() {
   // run INSIDE this callback, so anon classification (!user_id) can never go
   // stale from a closed-over value — it is intentionally NOT a dep. All
   // closed-over inputs (idea, uploadedData, isLoading, tVal, tShared) are deps.
-  }, [idea, uploadedData, isLoading, tVal, tShared]);
+  }, [idea, uploadedData, isLoading, tVal, tShared, locale]);
 
   const handleStop = () => {
     abortRef.current?.abort();

@@ -1,3 +1,21 @@
+/**
+ * F-042: Workflow Agent Route
+ * 
+ * Status: IMPLEMENTED ✅
+ * 
+ * This route orchestrates multi-step workflows across skills.
+ * Currently supports "full-launch-workflow" which chains:
+ * 1. startup-intake
+ * 2. assumption-mapping
+ * 3. market-research
+ * 4. experiment-designer
+ * 
+ * Future workflows can be added by:
+ * 1. Creating workflow script in packages/skills/workflows/
+ * 2. Exporting WORKFLOW_SCRIPT and WORKFLOW_META constants
+ * 3. Adding case to workflow resolver below
+ */
+
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { apiSuccess, apiError, apiRateLimited } from "@/lib/api-response";

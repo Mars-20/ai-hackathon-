@@ -6,6 +6,20 @@ const createNextIntlPlugin = require("next-intl/plugin");
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 const path = require("node:path");
 
+// Allow the configured Supabase endpoint (including self-hosted and local
+// development instances) without broadening connect-src to arbitrary hosts.
+const supabaseConnectSources = (() => {
+  try {
+    const endpoint = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL);
+    const sources = [endpoint.origin];
+    if (endpoint.protocol === "https:") sources.push(`wss://${endpoint.host}`);
+    if (endpoint.protocol === "http:") sources.push(`ws://${endpoint.host}`);
+    return sources;
+  } catch {
+    return [];
+  }
+})();
+
 // ── Security Headers ───────────────────────────────────────────────────────
 // Applied to every response (pages + API routes + static assets).
 // Tune CSP connect-src when adding new upstream API providers.
@@ -60,6 +74,7 @@ const SECURITY_HEADERS = [
         "connect-src 'self'",
         "https://*.supabase.co",
         "wss://*.supabase.co",
+        ...supabaseConnectSources,
         "https://api.groq.com",
         "https://generativelanguage.googleapis.com",
         "https://api.apollo.io",
@@ -81,16 +96,6 @@ const nextConfig = {
   outputFileTracingIncludes: {
     "/api/*": ["../../packages/skill-packs/**/*"],
   },
-  // Top-level (not experimental). Streaming metadata is disabled ENTIRELY:
-  // Next.js streams <title>/<meta> tags into <body> for any user agent
-  // outside its built-in bot list — a list that misses plain Googlebot and
-  // every AI answer-engine crawler, and can never cover future bots or
-  // JS-executing crawlers using browser UAs. Match-all forces blocking,
-  // head-placed metadata for every request. Safe: every metadata resolver
-  // in the tree is synchronous or params-only (pinned by
-  // metadata-placement.test.ts), so first-byte is not gated on fetching.
-  // Pinned by src/lib/__tests__/html-limited-bots.test.ts.
-  htmlLimitedBots: /.*/i,
   experimental: {
     serverActions: {
       // Enumerate every origin that may send Server Actions.
@@ -102,6 +107,16 @@ const nextConfig = {
       ].filter(Boolean),
     },
   },
+  // Top-level (not experimental). Streaming metadata is disabled ENTIRELY:
+  // Next.js streams <title>/<meta> tags into <body> for any user agent
+  // outside its built-in bot list — a list that misses plain Googlebot and
+  // every AI answer-engine crawler, and can never cover future bots or
+  // JS-executing crawlers using browser UAs. Match-all forces blocking,
+  // head-placed metadata for every request. Safe: every metadata resolver
+  // in the tree is synchronous or params-only (pinned by
+  // metadata-placement.test.ts), so first-byte is not gated on fetching.
+  // Pinned by src/lib/__tests__/html-limited-bots.test.ts.
+  htmlLimitedBots: /.*/i,
   typescript: {
     ignoreBuildErrors: false,
   },
@@ -111,6 +126,13 @@ const nextConfig = {
       {
         source: "/(.*)",
         headers: SECURITY_HEADERS,
+      },
+      {
+        source: "/api/:path*",
+        headers: [
+          { key: "Cache-Control", value: "private, no-store, max-age=0, must-revalidate" },
+          { key: "Pragma", value: "no-cache" },
+        ],
       },
     ];
   },

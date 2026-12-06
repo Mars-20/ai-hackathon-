@@ -1,6 +1,11 @@
 import { describe, it, expect, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/supabase/server", () => ({
+  createServerSupabaseClient: vi.fn(async () => ({
+    auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: "test-user" } } }) },
+  })),
+}));
 
 import { NextRequest } from "next/server";
 import { POST } from "../agent/social-media/route";
@@ -37,7 +42,9 @@ describe("Social Media Agent API Route (/api/agent/social-media)", () => {
           writing_samples: [
             "We built this because we spent 3 months validating actual customer pain before writing a single line of code.",
             "Real metrics beat vanity projections every single time. Here is what happened.",
+            "We focus on useful, evidence-backed progress for our customers.",
           ],
+          source_post_urls: ["https://example.com/post/1", "https://example.com/post/2", "https://example.com/post/3"],
         },
       }),
     });
@@ -129,7 +136,7 @@ describe("Social Media Agent API Route (/api/agent/social-media)", () => {
   it("accepts simplified UI payloads for brand_voice (even short brand names), post, and calendar", async () => {
     const bvReq = new NextRequest("http://localhost/api/agent/social-media", {
       method: "POST",
-      body: JSON.stringify({ task_type: "brand_voice", brand_name: "Acme Corp" }),
+      body: JSON.stringify({ task_type: "brand_voice", brand_name: "Acme Corp", source_post_urls: ["https://example.com/post/1", "https://example.com/post/2", "https://example.com/post/3"] }),
     });
     const bvRes = await POST(bvReq);
     expect(bvRes.status).toBe(200);

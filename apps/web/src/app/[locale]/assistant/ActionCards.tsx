@@ -72,6 +72,42 @@ export function toolCardFromRow(
   };
 }
 
+type ActionFailureKey =
+  | "actions.failedPrefix"
+  | "actions.denied.notAvailable"
+  | "actions.denied.blockedSecret"
+  | "actions.denied.tooManyCalls"
+  | "actions.denied.invalidArguments"
+  | "actions.denied.quotaUnavailable"
+  | "actions.denied.quotaExhausted";
+
+const DENIED_SUMMARY_MAP: Array<[RegExp, ActionFailureKey]> = [
+  [/not available yet/, "actions.denied.notAvailable"],
+  [/blocked secret/, "actions.denied.blockedSecret"],
+  [/too many tool calls/, "actions.denied.tooManyCalls"],
+  [/invalid tool arguments/, "actions.denied.invalidArguments"],
+  [/quota check unavailable/, "actions.denied.quotaUnavailable"],
+  [/family quota exhausted/, "actions.denied.quotaExhausted"],
+];
+
+/** Translate the human-readable portion of a persisted "Action failed: <reason>" summary.
+ * Keeps the English wire form intact for card re-parsing (FAILED_PREFIX regex). */
+function localizeResultSummary(
+  summary: string,
+  locale: string,
+  translate: (key: ActionFailureKey) => string,
+): string {
+  if (locale !== "ar") return summary;
+  const FAILED_EN = "Action failed:";
+  if (!summary.startsWith(FAILED_EN)) return summary;
+  const reason = summary.slice(FAILED_EN.length).trim();
+  for (const [pattern, key] of DENIED_SUMMARY_MAP) {
+    if (pattern.test(reason)) return `${translate("actions.failedPrefix")}: ${translate(key)}`;
+  }
+  // Fallback: generic Arabic prefix + original reason (machine text)
+  return `${translate("actions.failedPrefix")}: ${reason}`;
+}
+
 interface ServerCard {
   tool: string;
   result_summary: string;
@@ -244,7 +280,7 @@ export default function ActionCards({
               <Icon className="w-4 h-4 text-brand-400 shrink-0" />
             )}
             <span className="flex-1 min-w-0 text-xs text-slate-300">
-              {card.result_summary}
+              {localizeResultSummary(card.result_summary, cardLocale, (key) => tActions(key))}
             </span>
             {showRetry && (
               <button

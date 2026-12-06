@@ -49,6 +49,7 @@ export interface ComposioExecutionResult {
   data: Record<string, unknown> | unknown;
   error?: string | null;
   log_id?: string;
+  _metadata?: Record<string, unknown>;
 }
 
 export interface ComposioSessionInfo {
@@ -284,6 +285,7 @@ export async function executeComposioAction(
   data: unknown;
   error?: string | null;
   log_id?: string;
+  _metadata?: Record<string, unknown>;
 }> {
   const apiKey = getComposioApiKey();
 
@@ -346,6 +348,8 @@ export async function executeComposioAction(
 
   const json = await directRes.json();
   const successful = directRes.ok && (json.successful !== false);
+  
+  // ✅ Fix F-008: Label external data with source metadata for Verifier
   return {
     summary: successful
       ? `Executed ${toolSlug} successfully`
@@ -354,6 +358,14 @@ export async function executeComposioAction(
     data: json.data || json,
     error: json.error?.message || (typeof json.error === "string" ? json.error : null),
     log_id: json.log_id,
+    _metadata: {
+      source: "external_app_composio",
+      app: toolSlug.split("_")[0], // e.g., "GITHUB_CREATE_ISSUE" → "GITHUB"
+      action: toolSlug,
+      timestamp: new Date().toISOString(),
+      trust_level: "unverified", // ✅ Verifier must check factual claims from external apps
+      user_id: userId,
+    }
   };
 }
 

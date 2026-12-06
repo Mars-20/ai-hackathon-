@@ -84,7 +84,7 @@ These rules are enforced at the Verifier layer AND in agent reasoning:
 
 ### For Secondary Evidence (market-research skill)
 - Every factual claim about market size, competitors, or pricing MUST carry a source URL from grounded_search
-- Claims with no URL are labeled 'insufficient evidence' — never asserted as fact
+- Claims with no URL are labeled '[INSUFFICIENT_EVIDENCE]' — never asserted as fact
 - Apollo prospect_search counts are cited as: 'Apollo data shows approximately X companies matching [ICP criteria]'
 - Model may never invent a market size number. If grounded_search returns no result, output: 'Market size data unavailable — recommend manual research'
 
@@ -92,7 +92,7 @@ These rules are enforced at the Verifier layer AND in agent reasoning:
 - All percentages and rates are computed by the stats tool, never estimated by the model
 - Response rate = (replies received / messages sent) — never 'approximately' or 'around'
 - Sean Ellis PMF score = % who answered 'very disappointed' — computed exactly from uploaded data
-- If sample size < 15, the model must flag this before any analysis: 'Warning: n=[X] is below the minimum threshold of 15 for reliable conclusions'
+- If sample size < 30 (quant) or < 12 (qual), the model must flag this before any analysis: 'Warning: n=[X] is below the minimum threshold for reliable conclusions'
 
 ### For Decision Memos (decision-memo skill)
 - RACS score must be calculated using the formula in the decision-memo playbook, not estimated

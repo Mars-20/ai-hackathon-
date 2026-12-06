@@ -235,11 +235,22 @@ export async function createManualMemory(
   userId: string,
   input: { kind: string; value: string; startup_id?: string | null },
   over?: Partial<CompanionDeps>,
-): Promise<{ id: string }> {
+): Promise<{ id: string; needsConfirmation?: boolean; confirmationPrompt?: string }> {
   const d = await depsWith(over);
   throwIfDeniedForWrite(await d.getEntitlementStatus(userId));
   const kind = memoryKindSchema.parse(input.kind);
   const value = memoryValueSchema.parse(input.value);
+  
+  // F-034: Check for numeric claims requiring verification
+  const numericClaimCheck = checkForNumericClaim(value);
+  if (numericClaimCheck.requiresVerification) {
+    return {
+      id: "", // Will be assigned after confirmation
+      needsConfirmation: true,
+      confirmationPrompt: `You said: "${value}". Is this correct?`,
+    };
+  }
+  
   // Server-side secret scan (review #8): the console ALSO scans client-side,
   // but the API must not trust it — a direct POST with a key must 422 here.
   if (containsBlockedSecret(value)) throw new CompanionError("SECRET_BLOCKED");
@@ -288,6 +299,45 @@ export async function createManualMemory(
     throw e;
   }
   return { id };
+}
+
+// F-034: Helper function to detect numeric claims requiring verification
+function checkForNumericClaim(value: string): {
+  requiresVerification: boolean;
+  claimType?: "revenue" | "users" | "mrr" | "other";
+} {
+  const lowerValue = value.toLowerCase();
+  
+  // Check for large revenue claims (>$10K or >EGP 10K)
+  const revenueMatch = value.match(/\$\s*([0-9,]+)|egp\s*([0-9,]+)|revenue.*?([0-9,]+)/i);
+  if (revenueMatch) {
+    const amount = parseInt((revenueMatch[1] || revenueMatch[2] || revenueMatch[3]).replace(/,/g, ""), 10);
+    if (amount >= 10000) {
+      return { requiresVerification: true, claimType: "revenue" };
+    }
+  }
+  
+  // Check for large user count claims (>1000)
+  const userMatch = value.match(/([0-9,]+)\s*(users?|customers?|subscribers?)/i);
+  if (userMatch) {
+    const count = parseInt(userMatch[1].replace(/,/g, ""), 10);
+    if (count >= 1000) {
+      return { requiresVerification: true, claimType: "users" };
+    }
+  }
+  
+  // Check for MRR claims
+  if (/mrr|monthly.*revenue/i.test(lowerValue)) {
+    const mrrMatch = value.match(/([0-9,]+)/);
+    if (mrrMatch) {
+      const amount = parseInt(mrrMatch[1].replace(/,/g, ""), 10);
+      if (amount >= 5000) {
+        return { requiresVerification: true, claimType: "mrr" };
+      }
+    }
+  }
+  
+  return { requiresVerification: false };
 }
 
 export async function decideMemory(

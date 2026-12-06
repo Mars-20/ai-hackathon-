@@ -5,6 +5,7 @@ import { defineConfig } from "@playwright/test";
 const executablePath = process.env.PW_CHROME_EXE;
 
 export default defineConfig({
+  globalSetup: process.env.MENTORS_E2E_MOCK_AUTH === "1" ? "./e2e/mentor-auth-stub.mjs" : undefined,
   testDir: "./e2e",
   fullyParallel: true,
   retries: process.env.CI ? 2 : 0,

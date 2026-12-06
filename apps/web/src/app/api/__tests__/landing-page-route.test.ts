@@ -1,6 +1,11 @@
 import { describe, it, expect, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/supabase/server", () => ({
+  createServerSupabaseClient: vi.fn(async () => ({
+    auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: "test-user" } } }) },
+  })),
+}));
 
 import { NextRequest } from "next/server";
 import { POST } from "../agent/landing-page/route";

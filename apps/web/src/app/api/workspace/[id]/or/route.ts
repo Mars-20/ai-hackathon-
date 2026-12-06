@@ -63,11 +63,5 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  if (!process.env.OR_ENGINE_ORIGIN) {
-    return new Response(
-      JSON.stringify({ error: "SOLVER_CONFIGURATION", message: "OR_ENGINE_ORIGIN is not configured" }),
-      { status: 503, headers: { "Content-Type": "application/json" } },
-    );
-  }
   return handle(request, (await params).id);
 }

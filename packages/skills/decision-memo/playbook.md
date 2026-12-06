@@ -10,6 +10,11 @@ Produce an **honest, evidence-backed, investor-grade Go / Iterate / Stop / Test 
 
 ## ⚠️ Hard Evidence Gates (Enforced in Code, Not Just Prompts)
 
+**F-038: Unified Sample Size Thresholds**
+- **Quantitative (survey, landing page test):** n ≥ 30
+- **Qualitative (interviews):** n ≥ 12 (saturation)
+- **Exception:** B2B niche may accept n ≥ 15 for qual if market <500 total
+
 ### Gate 1: "Go" Verdict Requirements (ALL must be satisfied)
 - [ ] ≥1 primary evidence item at **Rung 4+** (contact shared OR financial commitment)
 - [ ] Rung 4+ evidence from **≥3 independent respondents**
@@ -18,7 +23,7 @@ Produce an **honest, evidence-backed, investor-grade Go / Iterate / Stop / Test 
 - [ ] **Zero critical business model risks** unaddressed (channel, pricing, CAC/LTV ratio)
 
 ### Gate 2: "Stop" Verdict Requirements (ANY is sufficient)
-- Evidence clearly shows the problem **does not exist at scale** (n≥15, <20% frequency)
+- Evidence clearly shows the problem **does not exist at scale** (n≥30, <20% frequency)
 - **Market size confirmed < $10M TAM** and no adjacent markets identified
 - ≥3 rung 4+ signals explicitly **rejecting the solution** or switching back to status quo
 - Core economic unit (CAC > LTV by >3x with no path to improvement)
@@ -27,8 +32,8 @@ Produce an **honest, evidence-backed, investor-grade Go / Iterate / Stop / Test 
 | Confidence | Evidence Required |
 |------------|------------------|
 | **High** | Rung 5 (commitment) from ≥3 independent sources, n≥30, PMF≥40% |
-| **Medium** | Rung 3-4 from ≥5 sources, n≥15, PMF 25-39% |
-| **Low** | Only secondary/rung 1-2 primary evidence, n<15 |
+| **Medium** | Rung 3-4 from ≥5 sources, n≥30, PMF 25-39% |
+| **Low** | Only secondary/rung 1-2 primary evidence, n<30 |
 | **Insufficient** | Cannot assign confidence — output "Test More" + next experiment |
 
 > **Rule:** If evidence is thin, the ONLY correct output is "Test More" + **named** next experiment. An inflated "Iterate" verdict to avoid bad news is a failure of this skill.

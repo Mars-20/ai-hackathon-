@@ -641,6 +641,10 @@ export async function executeAssistantToolCall(
   tc: AssistantToolCall,
   rawMessage = ""
 ): Promise<{ summary: string; url?: string; deterministic?: DeterministicPayload }> {
+  // ✅ FIX F-018: save_memory writes to companion_memory (session-scoped),
+  // NOT company_context (persistent). The write boundary is enforced by
+  // tools.saveMemory which inserts to companion_memory table only.
+  // This prevents session ephemera from polluting the structured company DB.
   if (tc.name === "save_memory") {
     const r = await tools.saveMemory(userId, {
       kind: tc.args.kind as string,
@@ -891,7 +895,24 @@ function toGuardDb(admin: SupabaseClient): GuardDb {
 /** Exported for the delegate-parity tests (gateway branches must stay thin
  * over the packages/tools fns); production callers reach it via
  * `ctx.tools ?? defaultTools(ctx.db, ctx.admin)`. */
-export function defaultTools(db: SupabaseClient, admin: SupabaseClient): AssistantTools {
+export function defaultTools(db: SupabaseClient, admin: SupabaseClient, locale: AiLocale = "en"): AssistantTools {
+  // Bilingual column labels for Composio tool-result tables
+  const isAr = locale === "ar";
+  const lbl = {
+    toolSlug:   isAr ? "أداة" : "Tool Slug",
+    status:     isAr ? "الحالة" : "Status",
+    success:    isAr ? "ناجح" : "Success",
+    notice:     isAr ? "ملاحظة/فشل" : "Notice/Failed",
+    summary:    isAr ? "الملخص" : "Summary",
+    output:     isAr ? "بيانات الناتج" : "Output Data",
+    stream:     isAr ? "المصدر" : "Stream",
+    content:    isAr ? "المحتوى" : "Content",
+    stdout:     "stdout",
+    stderr:     "stderr",
+    empty:      isAr ? "(فارغ)" : "(empty)",
+    none:       isAr ? "(لا يوجد)" : "(none)",
+    failed:     isAr ? "فشل" : "Failed",
+  };
   // Gateway delegates (Task 6a): thin branches over the Task-3 pure fns.
   // Ownership stays inside the executors (workspace-gated reads on the
   // service-role adapter) — defaultTools adds no second gate to drift.
@@ -1081,10 +1102,10 @@ export function defaultTools(db: SupabaseClient, admin: SupabaseClient): Assista
           table: {
             columns: ["Field", "Value"],
             rows: [
-              ["Tool Slug", args.tool_slug],
-              ["Status", r.successful ? "Success" : "Notice/Failed"],
-              ["Summary", r.summary],
-              ["Output Data", typeof r.data === "object" ? JSON.stringify(r.data, null, 2).slice(0, 500) : String(r.data ?? "")],
+              [lbl.toolSlug, args.tool_slug],
+              [lbl.status, r.successful ? lbl.success : lbl.notice],
+              [lbl.summary, r.summary],
+              [lbl.output, typeof r.data === "object" ? JSON.stringify(r.data, null, 2).slice(0, 500) : String(r.data ?? "")],
             ],
           },
         },
@@ -1107,11 +1128,11 @@ export function defaultTools(db: SupabaseClient, admin: SupabaseClient): Assista
         deterministic: {
           kind: "table",
           table: {
-            columns: ["Stream", "Content"],
+            columns: [lbl.stream, lbl.content],
             rows: [
-              ["stdout", r.stdout || "(empty)"],
-              ["stderr", r.stderr || "(none)"],
-              ["status", r.successful ? "Success" : "Failed"],
+              [lbl.stdout, r.stdout || lbl.empty],
+              [lbl.stderr, r.stderr || lbl.none],
+              [lbl.status, r.successful ? lbl.success : lbl.failed],
             ],
           },
         },
@@ -1532,7 +1553,7 @@ export async function handleAssistantPost(
   // toUntrustedField (sanitize → 500-char per-field cap → <untrusted>
   // boundary). Persistence keeps the un-tagged safeMessage (wire-only tags).
   const grounding = ctx.grounding ?? (await defaultGrounding(ctx.userId, ctx.db));
-  const tools = ctx.tools ?? defaultTools(ctx.db, ctx.admin);
+  const tools = ctx.tools ?? defaultTools(ctx.db, ctx.admin, effectiveLocale);
   const compiledRaw = await grounding.compiled(ctx.userId, message).catch(() => "");
   const startups = await grounding.startups(ctx.userId).catch(() => []);
   const { data: historyRows } = (await ctx.db
@@ -1598,7 +1619,9 @@ export async function handleAssistantPost(
         {
           type: "error",
           code: "MODEL_UNAVAILABLE",
-          message: "AI providers temporarily unavailable. Please retry shortly.",
+          message: effectiveLocale === "ar"
+            ? "مزودو الذكاء الاصطناعي غير متاحين مؤقتاً. أعد المحاولة بعد قليل."
+            : "AI providers temporarily unavailable. Please retry shortly.",
           retryAfter: 60,
         },
       ]);
@@ -2178,7 +2201,7 @@ export async function handleToolAction(
   if (row.role !== "tool" || typeof row.tool_name !== "string") {
     return json({ error: "Not a tool row", code: "NOT_TOOL_ROW" }, 422);
   }
-  const tools = ctx.tools ?? defaultTools(ctx.db, ctx.admin);
+  const tools = ctx.tools ?? defaultTools(ctx.db, ctx.admin, resolveLocale(undefined, ctx.cookieLocale));
   if (action === "retry") {
     // Split-brain serialization (Task 6b): a concurrent retry of the same
     // row awaits the leader's execution and returns a clone of its card.
