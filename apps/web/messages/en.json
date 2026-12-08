@@ -1997,5 +1997,22 @@
     "disabledDescription": "Disabled skills will not appear in the Agent router and will not be accessible through the API. You can enable them anytime.",
     "updateFailed": "Failed to update skill",
     "networkError": "Network error. Please try again."
+  },
+  "telegramSettings": {
+    "title": "Connect Telegram",
+    "description": "Securely connect your Telegram account to use the AI-OS bot and follow agent runs.",
+    "telegramOriginNotice": "This link came from Telegram. Confirm linking it to your current AI-OS account.",
+    "connected": "Telegram is connected.",
+    "connectedAs": "Connected as @{username}.",
+    "notConnected": "No Telegram account is connected.",
+    "linkedSuccessfully": "Telegram connected successfully. You can return to the bot.",
+    "connecting": "Connecting…",
+    "confirmLink": "Confirm Telegram account",
+    "creating": "Creating…",
+    "createLink": "Create secure connection link",
+    "openTelegram": "Open Telegram to finish linking (valid for 10 minutes)",
+    "hint": "Create a fresh link to reconnect. Open it in a private chat with the bot.",
+    "createFailed": "Could not create a link. Please try again.",
+    "linkFailed": "Could not link Telegram. Please try again."
   }
 }
