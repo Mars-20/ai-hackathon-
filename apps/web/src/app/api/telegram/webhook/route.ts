@@ -4,7 +4,7 @@
 // FIX F-036: Receive updates from Telegram Bot API and route to command handlers
 
 import { NextRequest, NextResponse } from "next/server";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { getUserIdFromTelegram } from "@/lib/telegram/user-mapping";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import { getLastTrace, getTraceHistory, formatTraceMessage } from "@/lib/telegram/trace-storage";
@@ -17,6 +17,7 @@ interface TelegramMessage {
     username?: string;
     first_name?: string;
     last_name?: string;
+    language_code?: string;
   };
 }
 
@@ -107,6 +108,20 @@ function formatRelativeTime(timestamp: string, locale: "ar" | "en" = "en"): stri
 
 export async function POST(req: NextRequest) {
   try {
+    const expectedWebhookSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
+    const providedWebhookSecret = req.headers.get("x-telegram-bot-api-secret-token");
+    if (!expectedWebhookSecret || !providedWebhookSecret) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    const expectedSecretBytes = Buffer.from(expectedWebhookSecret);
+    const providedSecretBytes = Buffer.from(providedWebhookSecret);
+    if (
+      expectedSecretBytes.length !== providedSecretBytes.length ||
+      !timingSafeEqual(expectedSecretBytes, providedSecretBytes)
+    ) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
     // Parse JSON body
     let update: TelegramUpdate;
     try {
@@ -371,24 +386,43 @@ No agent executions found.
         }
       }
     } else if (commandName === "/link") {
-      const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://validation-copilot.vercel.app";
-      const linkUrl = new URL("/ar/settings/telegram", appUrl).toString();
-      
-      responseText = `🔗 <b>Link Your Account / ربط حسابك</b>
+      if (!telegramUserId) {
+        responseText = "تعذر تحديد حساب تيليجرام. حاول إرسال /link مرة أخرى.";
+      } else {
+        const rawLinkToken = randomBytes(32).toString("base64url");
+        const tokenHash = createHash("sha256").update(rawLinkToken).digest("hex");
+        const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+        const admin = createServiceRoleClient();
+        await admin.from("telegram_platform_link_tokens").delete().eq("telegram_user_id", telegramUserId);
+        await admin.from("telegram_platform_link_tokens").delete().lt("expires_at", new Date().toISOString());
+        const { error } = await admin.from("telegram_platform_link_tokens").insert({
+          token_hash: tokenHash,
+          telegram_user_id: telegramUserId,
+          telegram_username: from?.username || null,
+          expires_at: expiresAt,
+        });
+
+        if (error) {
+          console.error("[Telegram] Could not create platform link token:", error.code);
+          responseText = "تعذر إنشاء رابط الربط الآن. حاول مرة أخرى بعد قليل.";
+        } else {
+          const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://validation-copilot.vercel.app";
+          const locale = from?.language_code?.toLowerCase().startsWith("ar") ? "ar" : "en";
+          const linkUrl = new URL(`/${locale}/settings/telegram`, appUrl);
+          linkUrl.searchParams.set("telegram_link", rawLinkToken);
+
+          responseText = `🔗 <b>Link Your Account / ربط حسابك</b>
 
 <b>📝 Instructions:</b>
 
-1️⃣ Open the secure Telegram settings page:
-   ${linkUrl}
+1️⃣ Open this secure one-time link (valid for 15 minutes):
+   ${linkUrl.toString()}
 
 2️⃣ Sign in to your AI-OS account
    قم بتسجيل الدخول إلى حسابك
 
-3️⃣ Create a secure connection link
-   أنشئ رابط ربط آمن
-
-4️⃣ Open the Telegram link and press Start
-   افتح رابط تيليجرام واضغط على Start
+3️⃣ Confirm linking your Telegram account on the page
+   أكّد ربط حساب تيليجرام في الصفحة
 
 <b>✨ Benefits:</b>
 • Get real-time agent traces
@@ -397,7 +431,9 @@ No agent executions found.
 • Access all bot features
 
 <b>🔒 Privacy:</b>
-Your Telegram ID is securely linked to your AI-OS account. No messages are stored or shared.`;
+Your Telegram account is linked only after you confirm while signed in. This link expires in 15 minutes.`;
+        }
+      }
     } else if (commandText === "/status") {
       if (!telegramUserId) {
         responseText = `❌ Error: Could not identify your Telegram account.`;

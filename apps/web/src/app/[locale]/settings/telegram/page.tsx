@@ -5,13 +5,16 @@ import { TelegramLinkPanel } from "./telegram-link-panel";
 
 export default async function TelegramSettingsPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string }>;
+  searchParams: Promise<{ telegram_link?: string }>;
 }) {
-  const { locale } = await params;
+  const [{ locale }, query] = await Promise.all([params, searchParams]);
   const supabase = await createServerSupabaseClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect(`/${locale}/login?next=${encodeURIComponent(`/${locale}/settings/telegram`)}`);
+  const returnPath = `/${locale}/settings/telegram${query.telegram_link ? `?telegram_link=${encodeURIComponent(query.telegram_link)}` : ""}`;
+  if (!user) redirect(`/${locale}/login?next=${encodeURIComponent(returnPath)}`);
 
   const link = await getTelegramLink(user.id);
   return (
@@ -28,6 +31,7 @@ export default async function TelegramSettingsPage({
         locale={locale}
         linkedAt={link?.linked_at ?? null}
         username={link?.telegram_username ?? null}
+        botLinkToken={query.telegram_link ?? null}
       />
     </main>
   );
