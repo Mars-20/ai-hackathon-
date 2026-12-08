@@ -297,8 +297,22 @@
   "nav": {
     "assistant": "Assistant",
     "dashboard": "Dashboard",
+    "files": "Files",
+    "hr": "HR agent",
     "history": "History",
+    "integrations": "App integrations",
+    "landing": "Landing page agent",
     "login": "Log in",
+    "memories": "Memories",
+    "menuLabel": "Application navigation",
+    "mentors": "Mentors",
+    "more": "All tools",
+    "closeMenu": "Close navigation",
+    "optimization": "Optimization lab",
+    "plans": "Plans and access",
+    "settingsSkills": "Skill settings",
+    "settingsTelegram": "Telegram connection",
+    "social": "Social media agent",
     "validate": "Validate"
   },
   "shared": {
@@ -1985,6 +1999,10 @@
     "searchResults": "Search Results:"
   },
   "skillsManagement": {
+    "noWorkspaceTitle": "No workspace found",
+    "noWorkspaceDescription": "You need to be part of a workspace to manage skills.",
+    "accessDeniedTitle": "Access denied",
+    "accessDeniedDescription": "Only workspace owners and admins can manage skills.",
     "title": "Skills Management",
     "description": "Enable or disable skill packs for your workspace",
     "disable": "Disable {name}",

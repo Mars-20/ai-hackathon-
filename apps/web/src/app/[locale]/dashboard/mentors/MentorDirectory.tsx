@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { Search, CalendarDays, UserRound, SlidersHorizontal } from "lucide-react";
+import { Search, CalendarDays, UserRound, SlidersHorizontal, ArrowLeft } from "lucide-react";
 import { withLocale, type AppLocale } from "@/lib/i18n-path";
 import MentorPhoto from "./MentorPhoto";
 import { formatMinorCurrency } from "@/lib/mentors/money";
@@ -17,6 +17,7 @@ type InitialFilters = { query: string; category: string; specialty: string; moda
 export default function MentorDirectory({ initialFilters }: { initialFilters: InitialFilters }) {
   const locale = useLocale() as AppLocale;
   const t = useTranslations("mentors");
+  const tShared = useTranslations("shared.actions");
   const [mentors, setMentors] = useState<Mentor[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [query, setQuery] = useState(initialFilters.query);
@@ -66,12 +67,13 @@ export default function MentorDirectory({ initialFilters }: { initialFilters: In
   }, [query, category, specialty, modality, page]);
 
   return <main className="container-app min-h-dvh pt-24 pb-16" dir={locale === "ar" ? "rtl" : "ltr"}>
+    <Link href={withLocale("/dashboard", locale)} className="mb-5 inline-flex min-h-11 items-center gap-2 text-sm text-slate-400 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"><ArrowLeft className="w-4 h-4" />{tShared("backToDashboard")}</Link>
     <div className="flex flex-wrap items-end justify-between gap-4 mb-8">
       <div><p className="text-xs uppercase tracking-[.2em] text-brand-400 mb-2">{t("eyebrow")}</p><h1 className="text-3xl font-bold text-white">{t("directoryTitle")}</h1><p className="text-slate-400 mt-2 max-w-2xl">{t("directoryIntro")}</p></div>
       <Link href={withLocale("/dashboard/mentors/bookings", locale)} className="glass glass-hover px-4 py-2.5 rounded-xl text-sm text-slate-200 flex items-center gap-2"><CalendarDays className="w-4 h-4 text-brand-400" />{t("myBookings")}</Link>
     </div>
     <section className="glass rounded-2xl border border-white/10 p-4 mb-7 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3" aria-label={t("filters")}>
-      <label className="relative"><Search className="absolute start-3 top-3 w-4 h-4 text-slate-500" /><input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder={t("searchPlaceholder")} className="w-full bg-slate-950/60 border border-white/10 rounded-xl ps-10 pe-3 py-2.5 text-sm text-white" /></label>
+      <label className="relative"><Search className="absolute start-3 top-3 w-4 h-4 text-slate-500" /><input aria-label={t("searchPlaceholder")} value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder={t("searchPlaceholder")} className="w-full bg-slate-950/60 border border-white/10 rounded-xl ps-10 pe-3 py-2.5 text-sm text-white" /></label>
       <label className="sr-only" htmlFor="mentor-category">{t("category")}</label><select id="mentor-category" value={category} onChange={(event) => { setCategory(event.target.value); setSpecialty(""); setPage(1); }} className="bg-slate-950/60 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-slate-200"><option value="">{t("allCategories")}</option>{categories.map((item) => <option key={item.id} value={item.id}>{categoryLabel(item)}</option>)}</select>
       <label className="sr-only" htmlFor="mentor-specialty">{t("specialty")}</label><select id="mentor-specialty" value={specialty} onChange={(event) => { setSpecialty(event.target.value); setPage(1); }} disabled={!specialties.length} className="bg-slate-950/60 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-slate-200 disabled:opacity-50"><option value="">{t("allSpecialties")}</option>{specialties.map((item) => <option key={item.id} value={item.id}>{categoryLabel(item)}</option>)}</select>
       <label className="sr-only" htmlFor="mentor-modality">{t("meetingType")}</label><select id="mentor-modality" value={modality} onChange={(event) => { setModality(event.target.value); setPage(1); }} className="bg-slate-950/60 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-slate-200"><option value="">{t("allMeetingTypes")}</option><option value="platform_coordinated">{t("coordinated")}</option><option value="mentor_external">{t("external")}</option></select>

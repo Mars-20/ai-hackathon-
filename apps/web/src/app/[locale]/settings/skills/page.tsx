@@ -10,6 +10,9 @@ import { redirect } from "next/navigation";
 import { SkillsManagementClient } from "./skills-client";
 import { getWorkspaceSkills } from "@/lib/skill-registry";
 import { resolveEffectiveWorkspaceId } from "@/lib/agent-workspace";
+import Link from "next/link";
+import { getTranslations } from "next-intl/server";
+import { withLocale } from "@/lib/i18n-path";
 
 export const metadata = {
   title: "Skills Management | AI-OS",
@@ -22,6 +25,9 @@ export default async function SkillsManagementPage({
   params: Promise<{ locale: string }>;
 }) {
   const { locale } = await params;
+  const appLocale = locale === "ar" ? "ar" : "en";
+  const t = await getTranslations({ locale, namespace: "shared.actions" });
+  const tSkills = await getTranslations({ locale, namespace: "skillsManagement" });
   const supabase = await createServerSupabaseClient();
   const { data: { user } } = await supabase.auth.getUser();
 
@@ -33,12 +39,13 @@ export default async function SkillsManagementPage({
   const workspaceId = await resolveEffectiveWorkspaceId(supabase, user.id, "");
   if (!workspaceId) {
     return (
-      <div className="p-8">
-        <h1 className="text-2xl font-bold mb-4">No Workspace Found</h1>
-        <p className="text-gray-600">
-          You need to be part of a workspace to manage skills.
-        </p>
-      </div>
+      <main className="container-app max-w-3xl mx-auto py-6 sm:py-8">
+        <Link href={withLocale("/dashboard", appLocale)} className="mb-6 inline-flex min-h-11 items-center text-sm text-slate-400 hover:text-white">{t("backToDashboard")}</Link>
+        <section className="glass rounded-2xl border border-white/10 p-6 sm:p-8">
+          <h1 className="text-2xl font-bold text-white mb-3">{tSkills("noWorkspaceTitle")}</h1>
+          <p className="text-slate-400">{tSkills("noWorkspaceDescription")}</p>
+        </section>
+      </main>
     );
   }
 
@@ -52,12 +59,13 @@ export default async function SkillsManagementPage({
 
   if (!membership || !["owner", "admin"].includes(membership.role)) {
     return (
-      <div className="p-8">
-        <h1 className="text-2xl font-bold mb-4">Access Denied</h1>
-        <p className="text-gray-600">
-          Only workspace owners and admins can manage skills.
-        </p>
-      </div>
+      <main className="container-app max-w-3xl mx-auto py-6 sm:py-8">
+        <Link href={withLocale("/dashboard", appLocale)} className="mb-6 inline-flex min-h-11 items-center text-sm text-slate-400 hover:text-white">{t("backToDashboard")}</Link>
+        <section className="glass rounded-2xl border border-white/10 p-6 sm:p-8">
+          <h1 className="text-2xl font-bold text-white mb-3">{tSkills("accessDeniedTitle")}</h1>
+          <p className="text-slate-400">{tSkills("accessDeniedDescription")}</p>
+        </section>
+      </main>
     );
   }
 
@@ -65,7 +73,8 @@ export default async function SkillsManagementPage({
   const enabledSkills = await getWorkspaceSkills(workspaceId);
 
   return (
-    <div className="max-w-6xl mx-auto p-8">
+    <div className="container-app max-w-6xl mx-auto py-6 sm:py-8">
+      <Link href={withLocale("/dashboard", appLocale)} className="mb-6 inline-flex min-h-11 items-center text-sm text-slate-400 hover:text-white">{t("backToDashboard")}</Link>
       <SkillsManagementClient
         locale={locale}
         workspaceId={workspaceId}

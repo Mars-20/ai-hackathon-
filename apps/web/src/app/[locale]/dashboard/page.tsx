@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useCallback, Suspense } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
@@ -10,7 +10,7 @@ import {
   Brain, Plus, LogOut, Users, ChevronDown,
   ArrowRight, FlaskConical, Target, CheckCircle2, Clock,
   TrendingUp, Zap, Crown, User as UserIcon, History, ShieldCheck, MessageCircle,
-  Share2, Layout, FileSpreadsheet, CalendarDays,
+  Share2, Layout, FileSpreadsheet, CalendarDays, Menu, X, Settings, Compass, Plug,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { MEMORY_COPY } from "@/lib/companion/copy";
@@ -41,6 +41,7 @@ const ROLE_BADGE_STYLE: Record<MemberRole, string> = {
 
 export default function DashboardPage() {
   const router = useRouter();
+  const pathname = usePathname();
   const supabase = createClient();
   const locale = useLocale() as AppLocale;
   const t = useTranslations("nav");
@@ -60,6 +61,8 @@ export default function DashboardPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
   const [showWorkspaceSwitcher, setShowWorkspaceSwitcher] = useState(false);
+  const [showQuickNav, setShowQuickNav] = useState(false);
+  const quickNavButtonRef = useRef<HTMLButtonElement>(null);
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<MemberRole>("member");
@@ -294,21 +297,43 @@ export default function DashboardPage() {
 
   const { user, workspaces, activeWorkspace, members, startups } = data;
   const canInvite = activeWorkspace && ["owner", "admin"].includes(activeWorkspace.role);
+  const quickNavLinks = [
+    { href: withLocale("/dashboard", locale), label: t("dashboard"), icon: <Target className="w-4 h-4" /> },
+    { href: withLocale("/validate", locale), label: t("validate"), icon: <FlaskConical className="w-4 h-4" /> },
+    { href: withLocale("/assistant", locale), label: t("assistant"), icon: <MessageCircle className="w-4 h-4" /> },
+    { href: withLocale("/assistant?integrations=1", locale), label: t("integrations"), icon: <Plug className="w-4 h-4" /> },
+    { href: withLocale("/history", locale), label: t("history"), icon: <History className="w-4 h-4" /> },
+    { href: withLocale("/memories", locale), label: t("memories"), icon: <Brain className="w-4 h-4" /> },
+    { href: withLocale("/hr", locale), label: t("hr"), icon: <Users className="w-4 h-4" /> },
+    { href: withLocale("/social", locale), label: t("social"), icon: <Share2 className="w-4 h-4" /> },
+    { href: withLocale("/landing", locale), label: t("landing"), icon: <Layout className="w-4 h-4" /> },
+    { href: withLocale("/files", locale), label: t("files"), icon: <FileSpreadsheet className="w-4 h-4" /> },
+    {
+      href: withLocale(`/or${activeWorkspace ? `?workspaceId=${encodeURIComponent(activeWorkspace.id)}` : ""}`, locale),
+      label: t("optimization"),
+      icon: <Compass className="w-4 h-4" />,
+    },
+    { href: withLocale("/dashboard/mentors", locale), label: t("mentors"), icon: <CalendarDays className="w-4 h-4" /> },
+    { href: withLocale("/settings/telegram", locale), label: t("settingsTelegram"), icon: <MessageCircle className="w-4 h-4" /> },
+    { href: withLocale("/plans", locale), label: t("plans"), icon: <Crown className="w-4 h-4" /> },
+    ...(canInvite ? [{ href: withLocale("/settings/skills", locale), label: t("settingsSkills"), icon: <Settings className="w-4 h-4" /> }] : []),
+    ...(isAdmin ? [{ href: withLocale("/admin", locale), label: tDash("header.adminLink"), icon: <ShieldCheck className="w-4 h-4" /> }] : []),
+  ];
 
   return (
     <div className="min-h-dvh">
       {/* ── HEADER ──────────────────────────────────────────────────────────── */}
       <header className="fixed top-0 start-0 end-0 z-50 glass border-b border-white/5 safe-top">
-        <div className="container-app flex items-center justify-between h-14">
+        <div className="container-app flex items-center justify-between gap-2 min-h-14">
           {/* Logo */}
-          <div className="flex items-center gap-2">
+          <Link href={withLocale("/dashboard", locale)} className="flex items-center gap-2 min-w-0 shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400" aria-label={t("dashboard")}>
             <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-brand-500 to-accent-500 flex items-center justify-center">
               <Brain className="w-4 h-4 text-white" />
             </div>
-            <span className="font-bold text-sm tracking-tight">
+            <span className="hidden sm:block font-bold text-sm tracking-tight whitespace-nowrap">
               Validation <span className="gradient-text">Copilot</span>
             </span>
-          </div>
+          </Link>
 
           <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
             {/* Language switch (i18n Task 3) */}
@@ -316,11 +341,13 @@ export default function DashboardPage() {
               <LanguageSwitcher locale={locale} />
             </Suspense>
             {/* Workspace Switcher */}
-            <div className="relative">
+            <div className="relative shrink-0">
               <button
                 onClick={() => setShowWorkspaceSwitcher(!showWorkspaceSwitcher)}
-                className="glass glass-hover flex items-center gap-2 px-1.5 sm:px-3 py-1.5 rounded-lg text-xs border border-white/5"
+                className="glass glass-hover flex items-center gap-2 min-h-11 px-1.5 sm:px-3 py-1.5 rounded-lg text-xs border border-white/5"
                 id="workspace-switcher-btn"
+                aria-label={tDash("header.workspacesTitle")}
+                aria-expanded={showWorkspaceSwitcher}
               >
                 <span className="w-5 h-5 rounded bg-gradient-to-br from-brand-500 to-accent-500 flex items-center justify-center text-white text-xs font-bold">
                   {activeWorkspace?.name?.[0] || "W"}
@@ -366,6 +393,7 @@ export default function DashboardPage() {
               )}
             </div>
 
+            <nav className="hidden xl:flex items-center gap-1.5" aria-label={t("menuLabel")}>
             {/* Admin entry (gate-checked, UX-only) */}
             {isAdmin && (
               <Link
@@ -427,21 +455,81 @@ export default function DashboardPage() {
               <Brain className="w-3.5 h-3.5 text-brand-400" />
               <span className="hidden sm:inline">{MEMORY_COPY.page_title}</span>
             </Link>
+            </nav>
+
+            <button
+              type="button"
+              onClick={() => setShowQuickNav((open) => !open)}
+              ref={quickNavButtonRef}
+              className="glass glass-hover inline-flex h-11 min-w-11 items-center justify-center rounded-lg border border-white/10 text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+              aria-label={showQuickNav ? t("closeMenu") : t("more")}
+              aria-expanded={showQuickNav}
+              aria-controls="dashboard-quick-navigation"
+              id="dashboard-menu-button"
+            >
+              {showQuickNav ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
 
             {/* User avatar / sign out */}
-            <div className="flex items-center gap-2">
+            <div className="hidden sm:flex items-center gap-2">
               <div className="w-7 h-7 rounded-full bg-gradient-to-br from-brand-500 to-accent-500 flex items-center justify-center text-white text-xs font-bold overflow-hidden">
                 {user?.avatar_url
                   /* eslint-disable-next-line @next/next/no-img-element */
                   ? <img src={user.avatar_url} alt={tDash("header.avatarAlt")} className="w-full h-full object-cover" />
                   : user?.full_name?.[0] || user?.email?.[0]?.toUpperCase() || "?"}
               </div>
-              <button onClick={handleSignOut} className="text-slate-500 hover:text-red-400 transition-colors" title={tDash("header.signOutTitle")} aria-label={tDash("header.signOutTitle")}>
-                <LogOut className="w-4 h-4" />
-              </button>
             </div>
+            <button onClick={handleSignOut} className="hidden sm:inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 transition-colors hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400" title={tDash("header.signOutTitle")} aria-label={tDash("header.signOutTitle")}>
+              <LogOut className="w-4 h-4" />
+            </button>
           </div>
         </div>
+        {showQuickNav && (
+          <nav
+            id="dashboard-quick-navigation"
+            aria-label={t("menuLabel")}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                setShowQuickNav(false);
+                quickNavButtonRef.current?.focus();
+              }
+            }}
+            className="absolute top-full inset-x-0 max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-white/10 bg-slate-950/95 shadow-2xl backdrop-blur-xl"
+          >
+            <div className="container-app grid grid-cols-1 min-[420px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 py-3">
+              {quickNavLinks.map((item) => {
+                const itemPath = item.href.split("?")[0];
+                const isCurrent = pathname === itemPath || (
+                  itemPath !== withLocale("/dashboard", locale) &&
+                  pathname?.startsWith(`${itemPath}/`)
+                );
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setShowQuickNav(false)}
+                    aria-current={isCurrent ? "page" : undefined}
+                    className={`flex min-h-11 items-center gap-2.5 rounded-xl border px-3 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${isCurrent ? "border-brand-400/40 bg-brand-500/15 text-brand-100" : "border-white/5 bg-white/[0.03] text-slate-200 hover:border-brand-400/30 hover:bg-brand-500/10"}`}
+                  >
+                    <span className="shrink-0 text-brand-300" aria-hidden="true">{item.icon}</span>
+                    <span className="min-w-0 break-words leading-5">{item.label}</span>
+                  </Link>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowQuickNav(false);
+                  handleSignOut();
+                }}
+                className="sm:hidden flex min-h-11 items-center gap-2.5 rounded-xl border border-rose-500/20 bg-rose-500/5 px-3 py-2 text-sm text-rose-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+              >
+                <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 break-words leading-5">{tDash("header.signOutTitle")}</span>
+              </button>
+            </div>
+          </nav>
+        )}
       </header>
 
       {/* ── MAIN CONTENT ───────────────────────────────────────────────────── */}
@@ -651,7 +739,7 @@ export default function DashboardPage() {
       {/* ── INVITE MODAL ──────────────────────────────────────────────────── */}
       {showInviteModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.7)" }}>
-          <div className="glass rounded-3xl p-8 w-full max-w-md border border-white/10">
+          <div className="glass rounded-3xl p-5 sm:p-8 w-full max-w-md border border-white/10">
             <h3 className="font-bold text-slate-200 text-lg mb-1">{tDash("inviteModal.title")}</h3>
             <p className="text-slate-400 text-xs mb-6">{tDash("inviteModal.sub", { workspace: activeWorkspace?.name ?? "" })}</p>
 
@@ -666,7 +754,7 @@ export default function DashboardPage() {
                 id="invite-email-input"
               />
 
-              <div className="grid grid-cols-5 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                 {[...MEMBER_ROLES].reverse().map((r) => (
                   <button
                     key={r}

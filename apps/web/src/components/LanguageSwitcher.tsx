@@ -26,9 +26,9 @@ export default function LanguageSwitcher({ locale }: { locale: "ar" | "en" }) {
   return (
     <div role="group" aria-label={t("switchLanguage")} className="glass flex items-center gap-0.5 rounded-full p-0.5">
       <button onClick={() => switchTo("ar")} aria-label={t("switchToArabic")} aria-pressed={locale === "ar"} title={t("switchToArabic")}
-        className={`rounded-full px-2.5 py-1 text-xs transition-colors ${locale === "ar" ? "bg-brand-500/20 text-slate-100" : "text-slate-400 hover:text-slate-200"}`}>{t("arabicShort")}</button>
+        className={`min-h-11 min-w-11 rounded-full px-2.5 py-1 text-xs transition-colors ${locale === "ar" ? "bg-brand-500/20 text-slate-100" : "text-slate-400 hover:text-slate-200"}`}>{t("arabicShort")}</button>
       <button onClick={() => switchTo("en")} aria-label={t("switchToEnglish")} aria-pressed={locale === "en"} title={t("switchToEnglish")}
-        className={`rounded-full px-2.5 py-1 text-xs transition-colors ${locale === "en" ? "bg-brand-500/20 text-slate-100" : "text-slate-400 hover:text-slate-200"}`}>{t("englishShort")}</button>
+        className={`min-h-11 min-w-11 rounded-full px-2.5 py-1 text-xs transition-colors ${locale === "en" ? "bg-brand-500/20 text-slate-100" : "text-slate-400 hover:text-slate-200"}`}>{t("englishShort")}</button>
     </div>
   );
 }

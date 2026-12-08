@@ -20,10 +20,12 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: "
 
 export default async function AssistantPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string }>;
+  searchParams: Promise<{ integrations?: string }>;
 }) {
-  const { locale } = await params;
+  const [{ locale }, query] = await Promise.all([params, searchParams]);
   const appLocale = locale as AppLocale;
   let initialThreads: Array<{ id: string; title: string | null; created_at: string }> = [];
   try {
@@ -75,7 +77,7 @@ export default async function AssistantPage({
         </div>
       </header>
       <main className="container-app flex-1 py-6">
-        <AssistantView initialThreads={initialThreads} />
+        <AssistantView initialThreads={initialThreads} initialShowIntegrations={query.integrations === "1"} />
       </main>
     </div>
   );

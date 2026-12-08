@@ -24,8 +24,10 @@ function PanelSkeleton() {
 
 export default function AssistantView({
   initialThreads,
+  initialShowIntegrations = false,
 }: {
   initialThreads: AssistantThread[];
+  initialShowIntegrations?: boolean;
 }) {
-  return <Panel initialThreads={initialThreads} />;
+  return <Panel initialThreads={initialThreads} initialShowIntegrations={initialShowIntegrations} />;
 }

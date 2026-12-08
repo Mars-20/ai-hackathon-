@@ -2,7 +2,7 @@
 // WorkspaceSwitcher — client island for navigating between workspaces
 // (spec §7: workspace-tier callers see only their own workspaces; the list
 // is scoped server-side by GET /api/admin/workspaces, so the options here
-// can never leak cross-workspace rows). A <select> needs browser state,
+// can never leak cross-workspace rows). Native form controls need browser state,
 // hence a client component; the options themselves arrive as props from
 // the server page (no client-side Supabase reads, no secrets).
 // ─────────────────────────────────────────────────────────────────────────────
@@ -37,11 +37,12 @@ export default function WorkspaceSwitcher({
   if (workspaces.length === 0) return null;
 
   return (
-    <label className="flex items-center gap-2 text-sm">
-      <span className="text-slate-500 text-xs font-medium uppercase tracking-wider">
+    <div className="flex items-center gap-2 text-sm">
+      <label htmlFor="admin-workspace-switcher" className="text-slate-500 text-xs font-medium uppercase tracking-wider">
         {t("label")}
-      </span>
+      </label>
       <select
+        id="admin-workspace-switcher"
         value={currentId ?? ""}
         onChange={(e) => {
           const id = e.target.value;
@@ -57,6 +58,6 @@ export default function WorkspaceSwitcher({
           </option>
         ))}
       </select>
-    </label>
+    </div>
   );
 }

@@ -297,8 +297,22 @@
   "nav": {
     "assistant": "المساعد",
     "dashboard": "لوحة التحكم",
+    "files": "الملفات",
+    "hr": "وكيل الموارد البشرية",
     "history": "السجل",
+    "integrations": "ربط التطبيقات",
+    "landing": "وكيل صفحات الهبوط",
     "login": "تسجيل الدخول",
+    "memories": "الذاكرة",
+    "menuLabel": "التنقل في المنصة",
+    "mentors": "المرشدون",
+    "more": "كل الأدوات",
+    "closeMenu": "إغلاق قائمة التنقل",
+    "optimization": "مختبر التحسين",
+    "plans": "الخطط والصلاحيات",
+    "settingsSkills": "إعدادات المهارات",
+    "settingsTelegram": "ربط تيليجرام",
+    "social": "وكيل التواصل الاجتماعي",
     "validate": "ابدأ التحقق"
   },
   "shared": {
@@ -1985,6 +1999,10 @@
     "searchResults": "نتائج البحث:"
   },
   "skillsManagement": {
+    "noWorkspaceTitle": "لم يتم العثور على مساحة عمل",
+    "noWorkspaceDescription": "يجب أن تكون عضوًا في مساحة عمل لإدارة المهارات.",
+    "accessDeniedTitle": "غير مسموح بالوصول",
+    "accessDeniedDescription": "يمكن لمالكي مساحة العمل ومشرفيها فقط إدارة المهارات.",
     "title": "إدارة المهارات",
     "description": "فعّل أو عطّل حزم المهارات لمساحة العمل الخاصة بك",
     "disable": "تعطيل {name}",

@@ -83,13 +83,13 @@ export function SkillsManagementClient({
         <h1 className="text-3xl font-bold mb-2">
           {t("title")}
         </h1>
-        <p className="text-gray-600">
+        <p className="text-slate-400">
           {t("description")}
         </p>
       </div>
 
       {error && (
-        <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded-lg text-red-800">
+        <div role="alert" aria-live="assertive" className="mb-4 p-4 bg-rose-500/10 border border-rose-500/20 rounded-xl text-rose-200">
           {error}
         </div>
       )}
@@ -103,41 +103,40 @@ export function SkillsManagementClient({
             <div
               key={skill.skillName}
               className={`
-                p-6 border-2 rounded-lg transition-all
-                ${isEnabled ? "border-blue-500 bg-blue-50" : "border-gray-200 bg-white"}
+                p-5 sm:p-6 border rounded-2xl transition-colors
+                ${isEnabled ? "border-brand-400/40 bg-brand-500/10" : "border-white/10 bg-white/[0.03]"}
                 ${isLoading ? "opacity-50" : ""}
               `}
             >
-              <div className="flex items-start justify-between mb-4">
-                <div className="flex-1">
-                  <h3 className="text-xl font-semibold mb-1">
+              <div className="flex items-start justify-between gap-4 mb-4">
+                <div className="flex-1 min-w-0">
+                  <h3 className="text-lg sm:text-xl font-semibold text-slate-100 mb-1 break-words">
                     {isArabic ? skill.displayNameAr : skill.displayNameEn}
                   </h3>
-                  <p className="text-sm text-gray-600">
+                  <p className="text-sm text-slate-400 leading-6">
                     {isArabic ? skill.descriptionAr : skill.descriptionEn}
                   </p>
                 </div>
                 <button
                   onClick={() => handleToggle(skill.skillName, isEnabled)}
                   disabled={isLoading}
+                  type="button"
                   className={`
-                    relative inline-flex h-6 w-11 items-center rounded-full
-                    transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2
-                    ${isEnabled ? "bg-blue-600" : "bg-gray-200"}
+                    inline-flex h-11 w-14 shrink-0 items-center justify-center rounded-xl
+                    transition-colors focus:outline-none focus:ring-2 focus:ring-brand-400 focus:ring-offset-2 focus:ring-offset-slate-950
                     ${isLoading ? "cursor-not-allowed" : "cursor-pointer"}
                   `}
+                  role="switch"
+                  aria-checked={isEnabled}
                   aria-label={
                     isEnabled
                     ? t("disable", { name: locale === "ar" ? skill.displayNameAr : skill.displayNameEn })
                     : t("enable", { name: locale === "ar" ? skill.displayNameAr : skill.displayNameEn })
                   }
                 >
-                  <span
-                    className={`
-                      inline-block h-4 w-4 transform rounded-full bg-white transition-transform
-                      ${isEnabled ? "translate-x-6" : "translate-x-1"}
-                    `}
-                  />
+                  <span className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${isEnabled ? "bg-brand-500" : "bg-slate-700"}`}>
+                    <span className={`absolute start-1 inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${isEnabled ? (isArabic ? "-translate-x-6" : "translate-x-6") : "translate-x-0"}`} />
+                  </span>
                 </button>
               </div>
 
@@ -147,7 +146,7 @@ export function SkillsManagementClient({
                   {skill.domainKeywords.slice(0, 5).map((keyword) => (
                     <span
                       key={keyword}
-                      className="text-xs px-2 py-1 bg-gray-100 text-gray-700 rounded"
+                      className="text-xs px-2 py-1 bg-white/5 text-slate-300 border border-white/10 rounded-full"
                     >
                       {keyword}
                     </span>
@@ -157,21 +156,21 @@ export function SkillsManagementClient({
 
               {/* Min company size notice */}
               {skill.minCompanySize && (
-                <div className="mt-3 text-xs text-gray-500">
+                <div className="mt-3 text-xs text-slate-500">
                   {t("recommended", { count: skill.minCompanySize })}
                 </div>
               )}
 
               {/* Status indicator */}
-              <div className="mt-4 pt-4 border-t border-gray-200">
+              <div className="mt-4 pt-4 border-t border-white/10">
                 <div className="flex items-center gap-2">
                   <div
                     className={`
                       h-2 w-2 rounded-full
-                      ${isEnabled ? "bg-green-500" : "bg-gray-400"}
+                      ${isEnabled ? "bg-emerald-400" : "bg-slate-600"}
                     `}
                   />
-                  <span className="text-sm text-gray-600">
+                  <span className="text-sm text-slate-300">
                     {isLoading ? t("updating") : isEnabled ? t("enabled") : t("disabled")}
                   </span>
                 </div>
@@ -182,8 +181,8 @@ export function SkillsManagementClient({
       </div>
 
       {/* Footer info */}
-      <div className="mt-8 p-4 bg-blue-50 border border-blue-200 rounded-lg">
-        <p className="text-sm text-blue-900">
+      <div className="mt-8 p-4 glass border border-brand-500/20 rounded-xl">
+        <p className="text-sm text-brand-100">
           <><strong>{t("note")}</strong> {t("disabledDescription")}</>
         </p>
       </div>

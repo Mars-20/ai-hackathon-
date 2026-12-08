@@ -3,6 +3,8 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { getTelegramLink } from "@/lib/telegram/user-mapping";
 import { TelegramLinkPanel } from "./telegram-link-panel";
 import { getTranslations } from "next-intl/server";
+import Link from "next/link";
+import { withLocale } from "@/lib/i18n-path";
 
 export default async function TelegramSettingsPage({
   params,
@@ -12,7 +14,9 @@ export default async function TelegramSettingsPage({
   searchParams: Promise<{ telegram_link?: string }>;
 }) {
   const [{ locale }, query] = await Promise.all([params, searchParams]);
+  const appLocale = locale === "ar" ? "ar" : "en";
   const t = await getTranslations({ locale, namespace: "telegramSettings" });
+  const tShared = await getTranslations({ locale, namespace: "shared.actions" });
   const supabase = await createServerSupabaseClient();
   const { data: { user } } = await supabase.auth.getUser();
   const returnPath = `/${locale}/settings/telegram${query.telegram_link ? `?telegram_link=${encodeURIComponent(query.telegram_link)}` : ""}`;
@@ -20,7 +24,8 @@ export default async function TelegramSettingsPage({
 
   const link = await getTelegramLink(user.id);
   return (
-    <main className="mx-auto max-w-2xl p-6 sm:p-10">
+    <main className="container-app mx-auto max-w-2xl py-6 sm:py-10">
+      <Link href={withLocale("/dashboard", appLocale)} className="mb-6 inline-flex min-h-11 items-center text-sm text-slate-400 hover:text-white">{tShared("backToDashboard")}</Link>
       <h1 className="text-3xl font-semibold">
         {t("title")}
       </h1>

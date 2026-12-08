@@ -98,9 +98,11 @@ function groupRows(rows: AssistantMessageRow[]): ClientMsg[] {
 export default function AssistantPanel({
   initialThreads = [],
   embedded = false,
+  initialShowIntegrations = false,
 }: {
   initialThreads?: AssistantThread[];
   embedded?: boolean;
+  initialShowIntegrations?: boolean;
 }) {
   const [threads, setThreads] = useState<AssistantThread[]>(initialThreads);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -116,7 +118,7 @@ export default function AssistantPanel({
   const [quota, setQuota] = useState<AssistantQuota | null>(null);
   const [prefs, setPrefs] = useState<AssistantPrefs | null>(null);
   const [showThreads, setShowThreads] = useState(false);
-  const [showIntegrations, setShowIntegrations] = useState(false);
+  const [showIntegrations, setShowIntegrations] = useState(initialShowIntegrations);
   // Req 5.5 — the continuity context a new session resumes with.
   const [contextPoints, setContextPoints] = useState<SessionContextPoint[]>([]);
   // Req 5.7 — the connected decisions of the session.
@@ -543,7 +545,10 @@ export default function AssistantPanel({
               <Plus className="w-3.5 h-3.5" /> {tAsst("list.newCta")}
             </button>
             <button
+              type="button"
               onClick={() => setShowIntegrations((v) => !v)}
+              aria-expanded={showIntegrations}
+              aria-controls="composio-integrations"
               className={`rounded-xl px-3 py-2 text-xs font-semibold flex items-center gap-1.5 justify-center border transition-all ${
                 showIntegrations
                   ? "bg-brand-500/20 text-brand-300 border-brand-500/40"
@@ -653,11 +658,13 @@ export default function AssistantPanel({
           )}
         </div>
 
-        {showIntegrations && (
-          <div className="mb-4 relative">
-            <ComposioIntegrationsCard />
-          </div>
-        )}
+        <div
+          id="composio-integrations"
+          hidden={!showIntegrations}
+          className={showIntegrations ? "mb-4 relative" : undefined}
+        >
+          {showIntegrations && <ComposioIntegrationsCard />}
+        </div>
 
         {/* ── Session context (Req 5.5) ── */}
         {contextPoints.length > 0 && (
