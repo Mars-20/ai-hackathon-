@@ -1,14 +1,15 @@
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // Telegram Bot Initialization
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// FIX F-036: Initialize bot on server startup and register webhook
+// FIX F-036: Initialize bot on server startup
 
 let botInitialized = false;
 let initPromise: Promise<void> | null = null;
 
 /**
- * Initialize Telegram bot once on server startup
- * Safe to call multiple times - initialization happens only once
+ * Mark the bot runtime as initialized without changing Telegram's webhook.
+ * Webhook registration is an explicit deployment operation; doing it from
+ * serverless startup can race across cold starts and clear the secret token.
  */
 export async function ensureBotInitialized(): Promise<void> {
   if (botInitialized) {
@@ -27,23 +28,7 @@ export async function ensureBotInitialized(): Promise<void> {
         return;
       }
 
-      // Set webhook URL
-      const webhookUrl = process.env.TELEGRAM_WEBHOOK_URL || `${process.env.NEXT_PUBLIC_APP_URL}/api/telegram/webhook`;
-      
-      const response = await fetch(`https://api.telegram.org/bot${token}/setWebhook`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: webhookUrl }),
-      });
-
-      const result = await response.json();
-      
-      if (!result.ok) {
-        console.error("[Telegram] Failed to set webhook:", result);
-        return;
-      }
-
-      console.log("[Telegram] Bot initialized successfully, webhook set to:", webhookUrl);
+      console.log("[Telegram] Bot runtime initialized; webhook configuration is managed separately.");
       botInitialized = true;
     } catch (error) {
       console.error("[Telegram] Bot initialization failed:", error);
