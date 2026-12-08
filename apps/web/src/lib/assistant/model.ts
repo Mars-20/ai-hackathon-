@@ -47,12 +47,15 @@ export const TOOL_SCHEMAS = {
 
 export type AssistantToolName = keyof typeof TOOL_SCHEMAS;
 
-/** Tools that mutate or delete EXISTING user rows (vs additive tools that
- * only create). Destructive calls are never executed from chat directly —
- * the server emits them as proposals and the user confirms in the UI
- * (Project C). Additive tools execute immediately and offer undo instead.
+/** Tools that mutate user data or act on external systems. These calls are
+ * never executed from chat directly — the server emits them as proposals
+ * and the user confirms in the UI (Project C).
  * Future delete_* tools (Project A) join this set and inherit the loop. */
-export const DESTRUCTIVE_ASSISTANT_TOOLS: AssistantToolName[] = ["update_experiment"];
+export const DESTRUCTIVE_ASSISTANT_TOOLS: AssistantToolName[] = [
+  "update_experiment",
+  "composio_execute_action",
+  "composio_remote_bash",
+];
 
 export function isDestructiveAssistantTool(name: string): boolean {
   return (DESTRUCTIVE_ASSISTANT_TOOLS as string[]).includes(name);
@@ -180,7 +183,7 @@ export function buildAssistantSystemInstruction(systemPrompt: string, context: s
 
 You are a grounded product assistant. Reply ONLY with valid JSON:
 {"reply": string, "citations": [{"kind": string, "id": string, "label": string}], "tool_calls": [{"name": string, "args": object}]}
-Rules: every factual claim about the user's data MUST cite a row id from the context below; with no supporting rows, say so explicitly and propose no tool. When the user provides new inputs, metrics, updates, corrections, or instructions, actively listen, acknowledge, incorporate their updates, and reason with their stated numbers. ${SAVE_MEMORY_TRIGGER} Tools marked destructive mutate existing rows: still propose them normally — the server holds them for user confirmation instead of executing.
+Rules: every factual claim about the user's data MUST cite a row id from the context below; with no supporting rows, say so explicitly and propose no tool. When the user provides new inputs, metrics, updates, corrections, or instructions, actively listen, acknowledge, incorporate their updates, and reason with their stated numbers. ${SAVE_MEMORY_TRIGGER} Tools marked destructive or external-action tools must be proposed normally — the server holds them for user confirmation instead of executing them directly.
 Citation markers: inside "reply", mark each cited claim INLINE with a marker whose letter matches the citation kind — [S#] startup, [A#] assumption, [E#] evidence, [D#] decision, [M#] memory (numbered in order of first use: [S1], [E1]…). The "citations" array MUST contain one entry per marker with the identical label (e.g. label "S1" for marker [S1]) and the cited row's id. Available tools:
 ${toolCatalog()}
 Workspace and conversation context:

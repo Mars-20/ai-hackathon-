@@ -1,4 +1,4 @@
-// Unified Tools Gateway — Composio Integration Suite (v3 REST API)
+// Unified Tools Gateway — Composio Integration Suite (v3.1 REST API)
 // Provides AI-OS agents, assistants, and founders with access to 1,000+ app toolkits
 // (GitHub, Slack, Gmail, Notion, Jira, Linear, HubSpot, Google Calendar, etc.)
 // Zero @/ imports: packages/tools layer convention.
@@ -59,8 +59,20 @@ export interface ComposioSessionInfo {
   created_at: number;
 }
 
-const COMPOSIO_BASE_URL = "https://backend.composio.dev/api/v3";
+const COMPOSIO_BASE_URL = "https://backend.composio.dev/api/v3.1";
 const DEFAULT_TIMEOUT_MS = 30_000;
+
+async function readComposioResponse(response: Response, operation: string) {
+  if (!response.ok) {
+    const body = await response.text();
+    throw new Error(`Composio ${operation} failed (${response.status}): ${body}`);
+  }
+  return response.json() as Promise<Record<string, any>>;
+}
+
+function sessionEndpoint(sessionId: string, action: string): string {
+  return `${COMPOSIO_BASE_URL}/tool_router/session/${encodeURIComponent(sessionId)}/${action}`;
+}
 
 /** Retrieve Composio API key from environment with fallback */
 export function getComposioApiKey(): string {
@@ -99,19 +111,19 @@ export async function getOrCreateComposioSession(
       "x-api-key": apiKey,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ user_id: userId }),
+    body: JSON.stringify({
+      user_id: userId,
+      search: { enable: true },
+      manage_connections: { enable: true },
+    }),
     signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
   });
 
-  if (!res.ok) {
-    const errorText = await res.text();
-    throw new Error(`Composio session creation failed (${res.status}): ${errorText}`);
-  }
-
-  const payload = (await res.json()) as {
+  const payload = await readComposioResponse(res, "session creation") as {
     session_id: string;
     mcp?: { url: string };
   };
+  if (!payload.session_id) throw new Error("Composio session response did not include a session ID.");
 
   const sessionInfo: ComposioSessionInfo = {
     session_id: payload.session_id,
@@ -141,31 +153,22 @@ export async function searchComposioTools(
   const apiKey = getComposioApiKey();
 
   const res = await fetch(
-    `${COMPOSIO_BASE_URL}/tool_router/session/${session.session_id}/execute`,
+    sessionEndpoint(session.session_id, "search"),
     {
       method: "POST",
       headers: {
         "x-api-key": apiKey,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        tool_slug: "COMPOSIO_SEARCH_TOOLS",
-        arguments: { query },
-      }),
+      body: JSON.stringify({ queries: [{ use_case: query }] }),
       signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
     }
   );
 
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Composio search failed (${res.status}): ${errText}`);
-  }
-
-  const json = await res.json();
-  const data = json.data || {};
-  const results: ComposioSearchResult[] = data.results || [];
+  const data = await readComposioResponse(res, "tool search");
+  const results: ComposioSearchResult[] = Array.isArray(data.results) ? data.results : [];
   const connectionStatuses: ComposioToolkitConnectionStatus[] =
-    data.toolkit_connection_statuses || [];
+    Array.isArray(data.toolkit_connection_statuses) ? data.toolkit_connection_statuses : [];
 
   const rows: string[][] = [];
   for (const item of results) {
@@ -212,28 +215,24 @@ export async function manageComposioConnections(
   const session = await getOrCreateComposioSession(userId);
   const apiKey = getComposioApiKey();
 
-  const res = await fetch(
-    `${COMPOSIO_BASE_URL}/tool_router/session/${session.session_id}/execute`,
-    {
-      method: "POST",
-      headers: {
-        "x-api-key": apiKey,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        tool_slug: "COMPOSIO_MANAGE_CONNECTIONS",
-        arguments: { toolkits },
-      }),
-      signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
-    }
-  );
+  const res = await fetch(sessionEndpoint(session.session_id, "execute_meta"), {
+    method: "POST",
+    headers: {
+      "x-api-key": apiKey,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      slug: "COMPOSIO_MANAGE_CONNECTIONS",
+      arguments: { toolkits },
+    }),
+    signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+  });
 
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Composio manage connections failed (${res.status}): ${errText}`);
+  const json = await readComposioResponse(res, "connection management");
+  if (json.result_type === "failed" || json.error) {
+    const error = typeof json.error === "string" ? json.error : "connection management did not complete";
+    throw new Error(`Composio connection management failed: ${error}`);
   }
-
-  const json = await res.json();
   const data = (json.data || {}) as ComposioManageConnectionsResult;
   const results = data.results || {};
 
@@ -256,8 +255,10 @@ export async function manageComposioConnections(
   if (needsAuth.length > 0) {
     const authList = needsAuth.map((r) => r.toolkit).join(", ");
     summary = `Authentication required for ${authList}. Please use the authorization link to connect.`;
-  } else {
+  } else if (Object.keys(results).length > 0) {
     summary = `All requested connections are active: ${toolkits.join(", ")}`;
+  } else {
+    summary = `Composio returned no connection status for: ${toolkits.join(", ")}`;
   }
 
   return {
@@ -271,8 +272,77 @@ export async function manageComposioConnections(
   };
 }
 
+/** Create a user-scoped Composio OAuth link for one toolkit. */
+export async function createComposioConnectionLink(
+  toolkit: string,
+  userId: string
+): Promise<{ redirect_url: string; connected_account_id?: string }> {
+  const session = await getOrCreateComposioSession(userId);
+  const apiKey = getComposioApiKey();
+  const response = await fetch(sessionEndpoint(session.session_id, "link"), {
+    method: "POST",
+    headers: {
+      "x-api-key": apiKey,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ toolkit }),
+    signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+  });
+  const result = await readComposioResponse(response, "connection link") as {
+    redirect_url?: string;
+    connected_account_id?: string;
+  };
+  if (typeof result.redirect_url !== "string" || !result.redirect_url.startsWith("https://")) {
+    throw new Error("Composio did not return a secure connection URL.");
+  }
+  return {
+    redirect_url: result.redirect_url,
+    ...(result.connected_account_id ? { connected_account_id: result.connected_account_id } : {}),
+  };
+}
+
+export interface ComposioConnectedAccount {
+  id: string;
+  toolkit_slug: string;
+  user_id: string;
+  status: string;
+  alias?: string;
+}
+
+/** List only the current user's Composio accounts for status display. */
+export async function listComposioConnections(
+  userId: string,
+  toolkits: string[] = []
+): Promise<ComposioConnectedAccount[]> {
+  const apiKey = getComposioApiKey();
+  const url = new URL(`${COMPOSIO_BASE_URL}/connected_accounts`);
+  url.searchParams.append("user_ids", userId);
+  url.searchParams.set("limit", "100");
+  for (const toolkit of toolkits) {
+    url.searchParams.append("toolkit_slugs", toolkit);
+  }
+
+  const response = await fetch(url, {
+    headers: { "x-api-key": apiKey },
+    signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+  });
+  const payload = await readComposioResponse(response, "connected account listing");
+  const items = Array.isArray(payload.items) ? payload.items : [];
+  return items.flatMap((item: Record<string, any>) => {
+    const toolkitSlug = item.toolkit?.slug;
+    if (typeof item.id !== "string" || typeof toolkitSlug !== "string") return [];
+    return [{
+      id: item.id,
+      toolkit_slug: toolkitSlug,
+      user_id: typeof item.user_id === "string" ? item.user_id : userId,
+      status: typeof item.status === "string" ? item.status : "UNKNOWN",
+      ...(typeof item.alias === "string" ? { alias: item.alias } : {}),
+    } satisfies ComposioConnectedAccount];
+  });
+}
+
 /**
- * Execute an external action via Composio Tool Router or direct execution.
+ * Execute an external action through the user's Composio Tool Router session.
  */
 export async function executeComposioAction(
   toolSlug: string,
@@ -289,74 +359,36 @@ export async function executeComposioAction(
 }> {
   const apiKey = getComposioApiKey();
 
-  // If running inside Tool Router session
-  try {
-    const session = await getOrCreateComposioSession(userId);
-    const res = await fetch(
-      `${COMPOSIO_BASE_URL}/tool_router/session/${session.session_id}/execute`,
-      {
-        method: "POST",
-        headers: {
-          "x-api-key": apiKey,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          tool_slug: toolSlug,
-          arguments: args,
-        }),
-        signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
-      }
-    );
-
-    if (res.ok) {
-      const json = await res.json();
-      const isOk = json.result_type === "completed" || json.successful === true;
-      return {
-        summary: isOk
-          ? `Executed ${toolSlug} successfully`
-          : `Execution of ${toolSlug} returned: ${json.error || json.result_type || "status check"}`,
-        successful: isOk,
-        data: json.data,
-        error: json.error ?? null,
-        log_id: json.log_id,
-      };
-    }
-  } catch {
-    // Fall back to direct tool execution endpoint
-  }
-
-  const directPayload: Record<string, unknown> = {
-    user_id: userId,
-    arguments: args,
-  };
-  if (connectedAccountId) {
-    directPayload.connected_account_id = connectedAccountId;
-  }
-
-  const directRes = await fetch(
-    `${COMPOSIO_BASE_URL}/tools/execute/${encodeURIComponent(toolSlug)}`,
-    {
-      method: "POST",
-      headers: {
-        "x-api-key": apiKey,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(directPayload),
-      signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
-    }
-  );
-
-  const json = await directRes.json();
-  const successful = directRes.ok && (json.successful !== false);
+  const session = await getOrCreateComposioSession(userId);
+  const response = await fetch(sessionEndpoint(session.session_id, "execute"), {
+    method: "POST",
+    headers: {
+      "x-api-key": apiKey,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      tool_slug: toolSlug,
+      arguments: args,
+      ...(connectedAccountId ? { account: connectedAccountId } : {}),
+    }),
+    signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+  });
+  const json = await readComposioResponse(response, `execution of ${toolSlug}`);
+  const successful = json.result_type === "completed" && !json.error;
+  const errorMessage = typeof json.error === "string"
+    ? json.error
+    : typeof json.error?.message === "string"
+      ? json.error.message
+      : null;
   
   // ✅ Fix F-008: Label external data with source metadata for Verifier
   return {
     summary: successful
       ? `Executed ${toolSlug} successfully`
-      : `Failed executing ${toolSlug}: ${json.error?.message || json.error || directRes.statusText}`,
+      : `Failed executing ${toolSlug}: ${errorMessage || json.result_type || "execution was not completed"}`,
     successful,
-    data: json.data || json,
-    error: json.error?.message || (typeof json.error === "string" ? json.error : null),
+    data: json.data ?? json,
+    error: errorMessage,
     log_id: json.log_id,
     _metadata: {
       source: "external_app_composio",
@@ -365,7 +397,7 @@ export async function executeComposioAction(
       timestamp: new Date().toISOString(),
       trust_level: "unverified", // ✅ Verifier must check factual claims from external apps
       user_id: userId,
-    }
+    },
   };
 }
 
@@ -385,23 +417,18 @@ export async function listComposioToolkits(
   table: { columns: string[]; rows: string[][] };
 }> {
   const apiKey = getComposioApiKey();
-  const limit = options.limit || 25;
+  const limit = Math.max(1, Math.min(1000, options.limit || 25));
   const url = new URL(`${COMPOSIO_BASE_URL}/toolkits`);
   if (options.category) url.searchParams.set("category", options.category);
   if (options.search) url.searchParams.set("search", options.search);
+  url.searchParams.set("limit", String(limit));
 
-  const res = await fetch(url.toString(), {
+  const res = await fetch(url, {
     headers: { "x-api-key": apiKey },
     signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
   });
-
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Failed to list toolkits (${res.status}): ${errText}`);
-  }
-
-  const data = await res.json();
-  const items: ComposioToolkitItem[] = data.items || [];
+  const data = await readComposioResponse(res, "toolkit listing");
+  const items: ComposioToolkitItem[] = Array.isArray(data.items) ? data.items : [];
   const filtered = options.search
     ? items.filter(
         (t) =>
@@ -444,28 +471,20 @@ export async function executeComposioRemoteBash(
   const session = await getOrCreateComposioSession(userId);
   const apiKey = getComposioApiKey();
 
-  const res = await fetch(
-    `${COMPOSIO_BASE_URL}/tool_router/session/${session.session_id}/execute`,
-    {
-      method: "POST",
-      headers: {
-        "x-api-key": apiKey,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        tool_slug: "COMPOSIO_REMOTE_BASH_TOOL",
-        arguments: { command },
-      }),
-      signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
-    }
-  );
+  const res = await fetch(sessionEndpoint(session.session_id, "execute_meta"), {
+    method: "POST",
+    headers: {
+      "x-api-key": apiKey,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      slug: "COMPOSIO_REMOTE_BASH_TOOL",
+      arguments: { command },
+    }),
+    signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+  });
 
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Remote bash failed (${res.status}): ${errText}`);
-  }
-
-  const json = await res.json();
+  const json = await readComposioResponse(res, "remote bash");
   const data = json.data || {};
   const stdout = typeof data.stdout === "string" ? data.stdout : "";
   const stderr = typeof data.stderr === "string" ? data.stderr : "";

@@ -220,7 +220,12 @@ export function getToolsForSkill(skillName: string): string[] {
     "real-estate-valuation": ["grounded_search", "stats"],
     "tax-relief": [],
     "decision-compass": ["stats"],
-    "composio-integration": ["composio_execute_action"],
+    "composio-integration": [
+      "composio_search_tools",
+      "composio_list_toolkits",
+      "composio_manage_connection",
+      "composio_execute_action",
+    ],
     "workflows": [],
   };
   

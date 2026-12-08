@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import {
+  createComposioConnectionLink,
   executeComposioAction,
   executeComposioRemoteBash,
+  listComposioConnections,
   listComposioToolkits,
   manageComposioConnections,
   searchComposioTools,
@@ -35,10 +37,26 @@ export async function GET(req: NextRequest) {
       const toolkitsParam = searchParams.get("toolkits");
       const toolkits = toolkitsParam
         ? toolkitsParam.split(",").map((t) => t.trim())
-        : ["github", "slack", "gmail", "notion", "googlecalendar"];
-
-      const res = await manageComposioConnections(toolkits, userId);
-      return NextResponse.json(res);
+        : [];
+      const accounts = await listComposioConnections(userId, toolkits);
+      const connections = accounts.reduce<Record<string, {
+        status: string;
+        connected_account_id: string;
+        alias?: string;
+      }>>((all, account) => {
+        const current = all[account.toolkit_slug];
+        const isActive = account.status.toUpperCase() === "ACTIVE";
+        const currentIsActive = current?.status.toUpperCase() === "ACTIVE";
+        if (!current || (isActive && !currentIsActive)) {
+          all[account.toolkit_slug] = {
+            status: account.status,
+            connected_account_id: account.id,
+            ...(account.alias ? { alias: account.alias } : {}),
+          };
+        }
+        return all;
+      }, {});
+      return NextResponse.json({ accounts, connections });
     }
 
     return NextResponse.json({ error: "Unknown action parameter" }, { status: 400 });
@@ -87,16 +105,12 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "connect") {
-      const toolkits: string[] = Array.isArray(body.toolkits)
-        ? body.toolkits
-        : [String(body.toolkit || "github")];
-      if (toolkits.length === 0) {
-        return NextResponse.json(
-          { error: "At least one toolkit is required" },
-          { status: 400 }
-        );
+      const legacyToolkits = Array.isArray(body.toolkits) ? body.toolkits : [];
+      const toolkit = String(body.toolkit || legacyToolkits[0] || "").trim().toLowerCase();
+      if (!/^[a-z0-9_]{1,80}$/.test(toolkit)) {
+        return NextResponse.json({ error: "A valid toolkit slug is required" }, { status: 400 });
       }
-      const res = await manageComposioConnections(toolkits, userId);
+      const res = await createComposioConnectionLink(toolkit, userId);
       return NextResponse.json(res);
     }
 

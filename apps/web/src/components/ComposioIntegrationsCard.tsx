@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import {
   ExternalLink,
@@ -68,23 +68,54 @@ export function ComposioIntegrationsCard() {
   const [connectLinks, setConnectLinks] = useState<Record<string, string>>({});
   const [searchResults, setSearchResults] = useState<Array<{ slug: string; name: string }>>([]);
   const [isSearching, setIsSearching] = useState(false);
+  const [connectedToolkits, setConnectedToolkits] = useState<Set<string>>(new Set());
+  const [error, setError] = useState<string | null>(null);
+
+  const refreshConnections = useCallback(async () => {
+    try {
+      const response = await fetch("/api/composio?action=connections", { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not load connected apps.");
+      const active = Object.entries(data.connections || {})
+        .filter(([, value]) => (value as { status?: string }).status?.toUpperCase() === "ACTIVE")
+        .map(([slug]) => slug);
+      setConnectedToolkits(new Set(active));
+      setError(null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not load connected apps.");
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshConnections();
+    const onFocus = () => void refreshConnections();
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") void refreshConnections();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [refreshConnections]);
 
   async function handleConnect(slug: string) {
     setConnectingSlug(slug);
+    setError(null);
     try {
       const res = await fetch("/api/composio", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "connect", toolkits: [slug] }),
+        body: JSON.stringify({ action: "connect", toolkit: slug }),
       });
       const data = await res.json();
-      const link = data.results?.[slug]?.redirect_url || data.redirect_url;
-      if (link) {
-        setConnectLinks((prev) => ({ ...prev, [slug]: link }));
-        window.open(link, "_blank", "noopener,noreferrer");
-      }
-    } catch (err) {
-      console.error("Failed to connect toolkit:", err);
+      if (!res.ok) throw new Error(data.error || "Could not start app authorization.");
+      const link = data.redirect_url;
+      if (typeof link !== "string") throw new Error("Composio did not return an authorization link.");
+      setConnectLinks((prev) => ({ ...prev, [slug]: link }));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not start app authorization.");
     } finally {
       setConnectingSlug(null);
     }
@@ -94,12 +125,15 @@ export function ComposioIntegrationsCard() {
     e.preventDefault();
     if (!searchQuery.trim()) return;
     setIsSearching(true);
+    setError(null);
     try {
       const res = await fetch(`/api/composio?action=toolkits&search=${encodeURIComponent(searchQuery)}&limit=6`);
       const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Search failed. Please try again.");
       setSearchResults(data.toolkits || []);
-    } catch (err) {
-      console.error("Search failed:", err);
+    } catch (reason) {
+      setSearchResults([]);
+      setError(reason instanceof Error ? reason.message : "Search failed. Please try again.");
     } finally {
       setIsSearching(false);
     }
@@ -156,14 +190,27 @@ export function ComposioIntegrationsCard() {
                 className="flex items-center justify-between p-2 rounded bg-black/20 border border-white/5 text-xs"
               >
                 <span className="font-medium text-slate-300 truncate">{t.name}</span>
-                <button
-                  type="button"
-                  onClick={() => handleConnect(t.slug)}
-                  disabled={connectingSlug === t.slug}
-                  className="text-[11px] px-2 py-0.5 rounded bg-brand-500/20 text-brand-300 hover:bg-brand-500/30 transition-colors shrink-0"
-                >
-                  {connectingSlug === t.slug ? "..." : "Connect"}
-                </button>
+                {connectedToolkits.has(t.slug) ? (
+                  <span className="text-[11px] text-emerald-400 shrink-0">Connected</span>
+                ) : connectLinks[t.slug] ? (
+                  <a
+                    href={connectLinks[t.slug]}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[11px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 shrink-0"
+                  >
+                    Open link <ExternalLink className="inline w-2.5 h-2.5" />
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleConnect(t.slug)}
+                    disabled={connectingSlug === t.slug}
+                    className="text-[11px] px-2 py-0.5 rounded bg-brand-500/20 text-brand-300 hover:bg-brand-500/30 transition-colors shrink-0"
+                  >
+                    {connectingSlug === t.slug ? "..." : "Connect"}
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -174,6 +221,7 @@ export function ComposioIntegrationsCard() {
         {FEATURED_TOOLKITS.map((tk) => {
           const isConnecting = connectingSlug === tk.slug;
           const link = connectLinks[tk.slug];
+          const isConnected = connectedToolkits.has(tk.slug);
 
           return (
             <div
@@ -193,7 +241,12 @@ export function ComposioIntegrationsCard() {
               </div>
 
               <div className="pt-1 flex items-center justify-between">
-                {link ? (
+                {isConnected ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400">
+                    <CheckCircle2 className="w-3 h-3" />
+                    Connected
+                  </span>
+                ) : link ? (
                   <a
                     href={link}
                     target="_blank"
@@ -228,6 +281,7 @@ export function ComposioIntegrationsCard() {
           );
         })}
       </div>
+      {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
     </section>
   );
 }
