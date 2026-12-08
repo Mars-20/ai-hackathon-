@@ -4,7 +4,9 @@
 // FIX F-036: Receive updates from Telegram Bot API and route to command handlers
 
 import { NextRequest, NextResponse } from "next/server";
+import { createHash } from "node:crypto";
 import { getUserIdFromTelegram } from "@/lib/telegram/user-mapping";
+import { createServiceRoleClient } from "@/lib/supabase/server";
 import { getLastTrace, getTraceHistory, formatTraceMessage } from "@/lib/telegram/trace-storage";
 
 interface TelegramMessage {
@@ -146,8 +148,23 @@ export async function POST(req: NextRequest) {
     let responseText = "";
     let replyMarkup: any = undefined;
 
-    if (commandText === "/start") {
-      responseText = `مرحباً ${userName}! 👋
+    const commandName = commandText.split(/\s+/, 1)[0].split("@")[0].toLowerCase();
+    if (commandName === "/start") {
+      const startToken = commandText.trim().split(/\s+/, 2)[1];
+      if (startToken) {
+        const tokenHash = createHash("sha256").update(startToken).digest("hex");
+        const admin = createServiceRoleClient();
+        const { data: linkedUserId, error } = await admin.rpc("consume_telegram_link_token", {
+          p_token_hash: tokenHash,
+          p_telegram_user_id: telegramUserId,
+          p_telegram_username: from?.username || null,
+        });
+        if (error) console.error("[Telegram] Account-link token redemption failed:", error.code);
+        responseText = linkedUserId
+          ? "✅ تم ربط حسابك بنجاح. أرسل /help لعرض الأوامر المتاحة."
+          : "❌ رابط الربط غير صالح أو منتهي الصلاحية أو مستخدم بالفعل. أنشئ رابطاً جديداً من المنصة.";
+      } else {
+        responseText = `مرحباً ${userName}! 👋
 أنا بوت AI-OS، مساعدك الذكي لمتابعة تنفيذ الوكلاء 🤖
 
 Welcome ${userName}! 👋
@@ -171,6 +188,7 @@ I'm your AI-OS assistant for tracking agent executions.
           { text: "❓ Help", callback_data: "cmd_help" },
         ],
       ]);
+      }
     } else if (commandText === "/help") {
       responseText = `📚 <b>Available Commands / الأوامر المتاحة</b>
 
@@ -352,29 +370,25 @@ No agent executions found.
           }
         }
       }
-    } else if (commandText === "/link") {
-      const linkUrl = process.env.NEXT_PUBLIC_APP_URL 
-        ? `${process.env.NEXT_PUBLIC_APP_URL}/settings/telegram`
-        : "https://ai-hackathon-gray.vercel.app/settings/telegram";
+    } else if (commandName === "/link") {
+      const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://validation-copilot.vercel.app";
+      const linkUrl = new URL("/ar/settings/telegram", appUrl).toString();
       
       responseText = `🔗 <b>Link Your Account / ربط حسابك</b>
 
 <b>📝 Instructions:</b>
 
-1️⃣ Visit AI-OS Dashboard:
+1️⃣ Open the secure Telegram settings page:
    ${linkUrl}
 
 2️⃣ Sign in to your AI-OS account
    قم بتسجيل الدخول إلى حسابك
 
-3️⃣ Go to Settings → Telegram
-   اذهب إلى الإعدادات → Telegram
+3️⃣ Create a secure connection link
+   أنشئ رابط ربط آمن
 
-4️⃣ Click "Link Telegram Account"
-   اضغط على "ربط حساب Telegram"
-
-5️⃣ Follow the verification steps
-   اتبع خطوات التحقق
+4️⃣ Open the Telegram link and press Start
+   افتح رابط تيليجرام واضغط على Start
 
 <b>✨ Benefits:</b>
 • Get real-time agent traces
