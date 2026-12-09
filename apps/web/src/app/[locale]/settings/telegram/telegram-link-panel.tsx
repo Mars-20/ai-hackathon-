@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 
 export function TelegramLinkPanel({
@@ -17,6 +17,58 @@ export function TelegramLinkPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [botLinked, setBotLinked] = useState(false);
+  const [connection, setConnection] = useState({ linkedAt, username });
+  const refreshing = useRef(false);
+
+  const refreshConnection = useCallback(async (signal?: AbortSignal) => {
+    if (refreshing.current) return;
+    refreshing.current = true;
+    try {
+      const response = await fetch("/api/telegram/status", {
+        cache: "no-store",
+        signal,
+      });
+      if (!response.ok) return;
+      const body: unknown = await response.json();
+      if (typeof body !== "object" || body === null) return;
+      const status = body as { linked?: unknown; username?: unknown; linkedAt?: unknown };
+      if (typeof status.linked !== "boolean") return;
+      setConnection({
+        linkedAt:
+          status.linked && typeof status.linkedAt === "string"
+            ? status.linkedAt
+            : null,
+        username:
+          status.linked && typeof status.username === "string"
+            ? status.username
+            : null,
+      });
+    } catch {
+      // Keep the last confirmed state during temporary network or session errors.
+    } finally {
+      refreshing.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") {
+        void refreshConnection(controller.signal);
+      }
+    };
+    const initialRefresh = window.setTimeout(refreshWhenVisible, 0);
+    const poll = window.setInterval(refreshWhenVisible, 5000);
+    window.addEventListener("focus", refreshWhenVisible);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      controller.abort();
+      window.clearTimeout(initialRefresh);
+      window.clearInterval(poll);
+      window.removeEventListener("focus", refreshWhenVisible);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
+  }, [refreshConnection]);
 
   async function createLink() {
     setBusy(true);
@@ -46,6 +98,7 @@ export function TelegramLinkPanel({
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || t("linkFailed"));
       setBotLinked(true);
+      void refreshConnection();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : t("linkFailed"));
     } finally {
@@ -57,8 +110,8 @@ export function TelegramLinkPanel({
     <section className="mt-8 rounded-xl border p-6">
       {botLinkToken ? (
         <p className="mb-4">{t("telegramOriginNotice")}</p>
-      ) : linkedAt ? (
-        <p className="mb-4">{username ? t("connectedAs", { username }) : t("connected")}</p>
+      ) : connection.linkedAt ? (
+        <p className="mb-4">{connection.username ? t("connectedAs", { username: connection.username }) : t("connected")}</p>
       ) : (
         <p className="mb-4">{t("notConnected")}</p>
       )}
