@@ -29,8 +29,10 @@ function applyFilters(rows: Row[], filters: Filter[]): Row[] {
           return Array.isArray(filter.val) && filter.val.includes(value);
         case "is":
           return filter.val === null
-            ? value !== null && value !== undefined
+            ? value === null || value === undefined
             : value === filter.val;
+        case "not_is":
+          return value !== null && value !== undefined;
         default:
           return true;
       }
@@ -41,19 +43,28 @@ function applyFilters(rows: Row[], filters: Filter[]): Row[] {
 function makeClient(rows: Row[]) {
   const filters: Filter[] = [];
   const from = () => {
+    const queryFilters: Filter[] = [];
+    const addFilter = (filter: Filter) => {
+      queryFilters.push(filter);
+      filters.push(filter);
+    };
     const builder = {
       select: () => builder,
       eq: (col: string, val: unknown) => {
-        filters.push({ col, op: "eq", val });
+        addFilter({ col, op: "eq", val });
         return builder;
       },
       gte: (col: string, val: unknown) => {
-        filters.push({ col, op: "gte", val });
+        addFilter({ col, op: "gte", val });
+        return builder;
+      },
+      is: (col: string, val: unknown) => {
+        addFilter({ col, op: "is", val });
         return builder;
       },
       lte: () => builder,
       not: (col: string, op: string, val: unknown) => {
-        filters.push({ col, op, val });
+        addFilter({ col, op: `not_${op}`, val });
         return builder;
       },
       order: () => builder,
@@ -61,7 +72,7 @@ function makeClient(rows: Row[]) {
       range: () => builder,
       ilike: () => builder,
       in: (col: string, vals: unknown[]) => {
-        filters.push({ col, op: "in", val: vals });
+        addFilter({ col, op: "in", val: vals });
         return builder;
       },
       then: (
@@ -69,7 +80,7 @@ function makeClient(rows: Row[]) {
         reject: (reason: unknown) => unknown
       ) =>
         Promise.resolve({
-          data: applyFilters(rows, filters),
+          data: applyFilters(rows, queryFilters),
           error: null,
         }).then(resolve, reject),
     };
@@ -126,9 +137,15 @@ describe("admin improvement queries", () => {
       row({
         id: "b",
         outcome: "failure",
-        user_rating: "negative",
+        user_rating: null,
         verifier_accepted: false,
         created_at: "2026-10-01T11:00:00.000Z",
+      }),
+      row({
+        id: "feedback",
+        user_rating: "negative",
+        message_id: "message-1",
+        created_at: "2026-10-01T12:00:00.000Z",
       }),
       row({
         id: "c",

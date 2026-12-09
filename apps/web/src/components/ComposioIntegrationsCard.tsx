@@ -87,7 +87,9 @@ export function ComposioIntegrationsCard() {
   }, []);
 
   useEffect(() => {
-    void refreshConnections();
+    // Defer the initial fetch so its async state updates do not run in the
+    // effect body; focus/visibility events continue to refresh immediately.
+    const initialRefresh = window.setTimeout(() => void refreshConnections(), 0);
     const onFocus = () => void refreshConnections();
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") void refreshConnections();
@@ -95,6 +97,7 @@ export function ComposioIntegrationsCard() {
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
+      window.clearTimeout(initialRefresh);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };

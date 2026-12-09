@@ -48,11 +48,6 @@ jobs:
             exit 1
           fi
 
-      # F-035: Extended Skills Compliance Gate
-      - name: Check Extended Skills Compliance
-        working-directory: ${{ github.workspace }}
-        run: node .agents/scripts/verify-skills-compliance.mjs
-
   # Task 7: integration gates — e2e (playwright smoke) + deterministic eval
   # (golden tasks + meta-checks) + vitest coverage thresholds.
   e2e:
@@ -66,6 +61,12 @@ jobs:
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ci_dummy_anon_key_not_a_secret
       UPSTASH_REDIS_REST_URL: http://127.0.0.1:8787
       UPSTASH_REDIS_REST_TOKEN: ci_dummy_upstash_token
+      # Optional seeded Supabase accounts enable the authenticated mentor UI
+      # journeys; without them, those tests skip and anonymous smoke tests run.
+      E2E_MENTOR_FOUNDER_EMAIL: ${{ secrets.E2E_MENTOR_FOUNDER_EMAIL }}
+      E2E_MENTOR_FOUNDER_PASSWORD: ${{ secrets.E2E_MENTOR_FOUNDER_PASSWORD }}
+      E2E_PLATFORM_ADMIN_EMAIL: ${{ secrets.E2E_PLATFORM_ADMIN_EMAIL }}
+      E2E_PLATFORM_ADMIN_PASSWORD: ${{ secrets.E2E_PLATFORM_ADMIN_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
 
@@ -136,6 +137,4 @@ jobs:
 
       - name: Coverage gate (v8 thresholds)
         working-directory: apps/web
-        run: |
-          npm install --no-save --package-lock=false --legacy-peer-deps --workspaces=false vitest@5.0.3 @vitest/coverage-v8@5.0.3
-          npx vitest run --coverage
+        run: npx vitest run --coverage

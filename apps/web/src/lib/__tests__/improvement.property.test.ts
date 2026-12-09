@@ -279,8 +279,8 @@ describe("Property 13 - the signal ledger never holds conversation content", () 
   });
 });
 
-describe("Property 14 - an update that conflicts with the criteria is rejected", () => {
-  it("rejects every conflicting update and asks for a manual review", async () => {
+describe("Property 14 - generated updates stay inactive until evaluated", () => {
+  it("keeps every update pending manual review, including conflict-free updates", async () => {
     await fc.assert(
       fc.asyncProperty(
         criteriaArb,
@@ -302,27 +302,20 @@ describe("Property 14 - an update that conflicts with the criteria is rejected",
           const conflicts = expectedConflicts(criteria, update);
           const result = await service.applyAutoUpdate(criteria.packId, update);
 
-          if (conflicts.length > 0) {
-            expect(result.applied).toBe(false);
-            expect(result.rejected).toBe(true);
-            expect(result.reviewRequested).toBe(true);
-            expect(result.version).toBeNull();
-            expect(result.conflicts).toEqual(conflicts);
-            expect(reviews.requests).toHaveLength(1);
-            expect(reviews.requests[0].packId).toBe(criteria.packId);
-            expect(reviews.requests[0].conflicts).toEqual(conflicts);
-            const record = playbooks.rows[playbooks.rows.length - 1];
-            expect(record.acceptanceCriteriaValidated).toBe(false);
-            expect(record.changeSource).toBe("auto_improvement");
-          } else {
-            expect(result.applied).toBe(true);
-            expect(result.rejected).toBe(false);
-            expect(result.reviewRequested).toBe(false);
-            expect(result.conflicts).toEqual([]);
-            expect(reviews.requests).toHaveLength(0);
-            const record = playbooks.rows[playbooks.rows.length - 1];
-            expect(record.acceptanceCriteriaValidated).toBe(true);
-          }
+          expect(result.applied).toBe(false);
+          expect(result.rejected).toBe(false);
+          expect(result.reviewRequested).toBe(true);
+          expect(result.version).toBeNull();
+          expect(result.conflicts).toEqual([
+            ...conflicts,
+            "Automated behavioral evaluation and runtime activation are unavailable; owner review is required.",
+          ]);
+          expect(reviews.requests).toHaveLength(1);
+          expect(reviews.requests[0].packId).toBe(criteria.packId);
+          expect(reviews.requests[0].conflicts).toEqual(result.conflicts);
+          const record = playbooks.rows[playbooks.rows.length - 1];
+          expect(record.acceptanceCriteriaValidated).toBe(false);
+          expect(record.changeSource).toBe("auto_improvement");
         }
       ),
       { numRuns: 60 }
@@ -339,7 +332,8 @@ describe("Property 14 - an update that conflicts with the criteria is rejected",
       validatedCriterionIds: [],
     });
     expect(result.applied).toBe(false);
-    expect(result.rejected).toBe(true);
+    expect(result.rejected).toBe(false);
+    expect(result.reviewRequested).toBe(true);
     expect(result.conflicts.length).toBeGreaterThan(0);
     expect(reviews.requests).toHaveLength(1);
     expect(playbooks.rows[playbooks.rows.length - 1].acceptanceCriteriaValidated).toBe(
@@ -366,14 +360,17 @@ describe("Property 15 - a rollback restores the target version exactly", () => {
           const packId = "validation-copilot";
           const { service, playbooks } = buildService(validCriteria(packId));
           for (let index = 0; index < contents.length; index += 1) {
-            const applied = await service.applyAutoUpdate(packId, {
+            await playbooks.insert({
+              id: `approved-${index}`,
               packId,
               version: `v${index}`,
               content: contents[index],
-              affectedCriterionIds: [],
-              validatedCriterionIds: [],
+              changeSource: "manual",
+              changedBy: "owner-1",
+              acceptanceCriteriaValidated: true,
+              rollbackOf: null,
+              createdAt: new Date("2026-10-19T00:00:00.000Z"),
             });
-            expect(applied.applied).toBe(true);
           }
 
           const targetVersion = `v${targetIndex % contents.length}`;
@@ -457,14 +454,14 @@ describe("the weekly analysis and the regression notice", () => {
     });
 
     const report = await service.runWeeklyAnalysis(workspaceId);
-    expect(report.totalSignals).toBe(3);
-    expect(report.failureCount).toBe(2);
+    expect(report.totalSignals).toBe(2);
+    expect(report.failureCount).toBe(1);
     expect(report.successCount).toBe(1);
     expect(report.negativeFeedbackCount).toBe(1);
     expect(report.mostFrequentFailurePoints[0].toolName).toBe("verifier");
-    expect(report.mostFrequentFailurePoints[0].count).toBe(2);
+    expect(report.mostFrequentFailurePoints[0].count).toBe(1);
     expect(report.slowestTools[0].toolName).toBe("verifier");
-    expect(report.mostRejectedClaims[0].count).toBe(2);
+    expect(report.mostRejectedClaims[0].count).toBe(1);
     expect(reports.reports).toHaveLength(1);
     expect(signals.rows).toHaveLength(3);
   });
@@ -473,7 +470,7 @@ describe("the weekly analysis and the regression notice", () => {
     const { service, signals, notifier } = buildService();
     const workspaceId = "22222222-2222-4222-8222-222222222222";
     const packId = "brand-identity";
-    const now = new Date();
+    const now = new Date("2026-10-19T00:00:00.000Z");
     const currentWeek: DateRange = {
       start: new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000),
       end: now,
@@ -483,7 +480,7 @@ describe("the weekly analysis and the regression notice", () => {
       end: currentWeek.start,
     };
 
-    for (let index = 0; index < 10; index += 1) {
+    for (let index = 0; index < 20; index += 1) {
       signals.rows.push({
         id: `old-${index}`,
         workspaceId,
@@ -499,7 +496,7 @@ describe("the weekly analysis and the regression notice", () => {
         createdAt: new Date(prevWeek.start.getTime() + 1000),
       });
     }
-    for (let index = 0; index < 10; index += 1) {
+    for (let index = 0; index < 20; index += 1) {
       signals.rows.push({
         id: `new-${index}`,
         workspaceId,
@@ -522,13 +519,13 @@ describe("the weekly analysis and the regression notice", () => {
       prevWeek,
       workspaceId
     );
-    expect(diff.currentSamples).toBe(10);
-    expect(diff.previousSamples).toBe(10);
-    expect(diff.dropPoints).toBe(50);
+    expect(diff.currentSamples).toBe(20);
+    expect(diff.previousSamples).toBe(20);
+    expect(diff.dropPoints).toBe(75);
     expect(diff.regressed).toBe(true);
     expect(notifier.notices).toHaveLength(1);
     expect(notifier.notices[0].packId).toBe(packId);
-    expect(notifier.notices[0].dropPoints).toBe(50);
+    expect(notifier.notices[0].dropPoints).toBe(75);
     expect(REGRESSION_DROP_THRESHOLD_POINTS).toBe(10);
   });
 });

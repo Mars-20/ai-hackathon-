@@ -28,12 +28,6 @@ vi.mock("@/lib/hermas/supervisor", () => ({
   getHermasSupervisor: vi.fn(),
 }));
 
-vi.mock("@/lib/improvement/improvement-server", () => ({
-  createServerSelfImprovementPipeline: vi.fn(),
-  createImprovementRecorder: vi.fn(),
-  createNegativeFeedbackRecorder: vi.fn(),
-}));
-
 vi.mock("@/lib/agent-workspace", () => ({
   resolveEffectiveWorkspaceId: vi.fn(),
 }));
@@ -48,11 +42,6 @@ import {
   listWorkspacesForInsights,
 } from "@/lib/assistant/insights-server";
 import { getHermasSupervisor } from "@/lib/hermas/supervisor";
-import {
-  createImprovementRecorder,
-  createNegativeFeedbackRecorder,
-  createServerSelfImprovementPipeline,
-} from "@/lib/improvement/improvement-server";
 import { resolveEffectiveWorkspaceId } from "@/lib/agent-workspace";
 
 import { GET as proactiveInsightsGET } from "@/app/api/cron/proactive-insights/route";
@@ -65,12 +54,12 @@ const mockedListWorkspaces = vi.mocked(listWorkspacesForInsights);
 const mockedDetect = vi.mocked(detectAndReportInsights);
 const mockedCreateSummary = vi.mocked(createWeeklySummary);
 const mockedGetSupervisor = vi.mocked(getHermasSupervisor);
-const mockedPipeline = vi.mocked(createServerSelfImprovementPipeline);
-const mockedRecorder = vi.mocked(createImprovementRecorder);
-const mockedNegativeRecorder = vi.mocked(createNegativeFeedbackRecorder);
 const mockedWorkspace = vi.mocked(resolveEffectiveWorkspaceId);
 
 const CRON_SECRET = "test-cron-secret";
+const SESSION_ID = "11111111-1111-4111-8111-111111111111";
+const MESSAGE_ID = "22222222-2222-4222-8222-222222222222";
+const feedbackUpsert = vi.fn();
 
 /**
  * The supervisor the cron routes announce their events through.
@@ -97,6 +86,7 @@ function cronRequest(path: string, secret: string | null = CRON_SECRET): NextReq
 function feedbackRequest(body: unknown): NextRequest {
   return new NextRequest("http://localhost/api/assistant/feedback", {
     method: "POST",
+    headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
 }
@@ -263,11 +253,11 @@ describe("cron — weekly summary", () => {
 });
 
 describe("POST /api/assistant/feedback", () => {
-  const user = { id: "user-1" };
+  const user = { id: "33333333-3333-4333-8333-333333333333" };
 
   function mockUserClient(
     conversation: unknown,
-    message: unknown = conversation
+    message: unknown = { id: MESSAGE_ID, role: "assistant" }
   ): void {
     const builder = (table: string): Record<string, unknown> => {
       const chain: Record<string, unknown> = {};
@@ -288,10 +278,12 @@ describe("POST /api/assistant/feedback", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockedService.mockReturnValue({} as never);
-    mockedPipeline.mockReturnValue({} as never);
+    feedbackUpsert.mockResolvedValue({ error: null });
+    mockedService.mockReturnValue({
+      from: vi.fn(() => ({ upsert: feedbackUpsert })),
+    } as never);
     mockedWorkspace.mockResolvedValue("ws-1");
-    mockUserClient({ id: "session-1" });
+    mockUserClient({ id: SESSION_ID, workspace_id: "ws-1" });
   });
 
   it("rejects an unauthenticated request", async () => {
@@ -301,7 +293,7 @@ describe("POST /api/assistant/feedback", () => {
     } as never);
 
     const res = await assistantFeedbackPOST(
-      feedbackRequest({ sessionId: "session-1", rating: "negative" })
+      feedbackRequest({ sessionId: SESSION_ID, messageId: MESSAGE_ID, rating: "negative" })
     );
     expect(res.status).toBe(401);
     await expect(res.json()).resolves.toMatchObject({
@@ -311,7 +303,7 @@ describe("POST /api/assistant/feedback", () => {
 
   it("rejects an invalid payload", async () => {
     const res = await assistantFeedbackPOST(
-      feedbackRequest({ sessionId: "session-1", rating: "sideways" })
+      feedbackRequest({ sessionId: SESSION_ID, messageId: MESSAGE_ID, rating: "sideways" })
     );
     expect(res.status).toBe(400);
     await expect(res.json()).resolves.toMatchObject({
@@ -323,7 +315,7 @@ describe("POST /api/assistant/feedback", () => {
     mockUserClient(null);
 
     const res = await assistantFeedbackPOST(
-      feedbackRequest({ sessionId: "session-1", rating: "negative" })
+      feedbackRequest({ sessionId: SESSION_ID, messageId: MESSAGE_ID, rating: "negative" })
     );
     expect(res.status).toBe(404);
     await expect(res.json()).resolves.toMatchObject({
@@ -336,8 +328,8 @@ describe("POST /api/assistant/feedback", () => {
 
     const res = await assistantFeedbackPOST(
       feedbackRequest({
-        sessionId: "session-1",
-        messageId: "msg-9",
+        sessionId: SESSION_ID,
+        messageId: "44444444-4444-4444-8444-444444444444",
         rating: "negative",
       })
     );
@@ -348,100 +340,81 @@ describe("POST /api/assistant/feedback", () => {
   });
 
   it("records the rated message on the signal", async () => {
-    mockUserClient({ id: "session-1" }, { id: "msg-1" });
-    const record = vi.fn().mockResolvedValue({ id: "signal-1" });
-    mockedNegativeRecorder.mockReturnValue(record as never);
+    mockUserClient({ id: SESSION_ID, workspace_id: "ws-1" });
 
     const res = await assistantFeedbackPOST(
       feedbackRequest({
-        sessionId: "session-1",
-        messageId: "msg-1",
+        sessionId: SESSION_ID,
+        messageId: MESSAGE_ID,
         rating: "negative",
       })
     );
     expect(res.status).toBe(200);
-    expect(record).toHaveBeenCalledWith(
-      "session-1",
-      expect.objectContaining({ messageId: "msg-1" })
+    expect(feedbackUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({ message_id: MESSAGE_ID, conversation_id: SESSION_ID, rating: "negative" }),
+      { onConflict: "message_id" }
     );
   });
 
   it("rejects the rating when the caller has no workspace", async () => {
-    mockedWorkspace.mockResolvedValue(null);
+    mockUserClient({ id: SESSION_ID, workspace_id: null });
 
     const res = await assistantFeedbackPOST(
-      feedbackRequest({ sessionId: "session-1", rating: "negative" })
+      feedbackRequest({ sessionId: SESSION_ID, messageId: MESSAGE_ID, rating: "negative" })
     );
     expect(res.status).toBe(409);
     await expect(res.json()).resolves.toMatchObject({ code: "NO_WORKSPACE" });
   });
 
   it("records a negative rating as a failure signal", async () => {
-    const record = vi.fn().mockResolvedValue({ id: "signal-1" });
-    mockedNegativeRecorder.mockReturnValue(record as never);
-
     const res = await assistantFeedbackPOST(
-      feedbackRequest({ sessionId: "session-1", rating: "negative" })
+      feedbackRequest({ sessionId: SESSION_ID, messageId: MESSAGE_ID, rating: "negative" })
     );
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toEqual({
       ok: true,
       recorded: "negative",
     });
-    expect(record).toHaveBeenCalledWith("session-1", {
-      workspaceId: "ws-1",
-      packId: "validation-copilot",
-      toolName: "assistant_chat",
-      verifierAccepted: false,
-      // No message was rated in this request, so the signal carries no message.
-      messageId: null,
-    });
+    expect(feedbackUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({ message_id: MESSAGE_ID, rating: "negative" }),
+      { onConflict: "message_id" }
+    );
   });
 
   it("records a positive rating as a success signal", async () => {
-    const record = vi.fn().mockResolvedValue({ id: "signal-1" });
-    mockedRecorder.mockReturnValue(record as never);
-
     const res = await assistantFeedbackPOST(
-      feedbackRequest({ sessionId: "session-1", rating: "positive" })
+      feedbackRequest({ sessionId: SESSION_ID, messageId: MESSAGE_ID, rating: "positive" })
     );
     expect(res.status).toBe(200);
-    expect(record).toHaveBeenCalledWith(
-      expect.objectContaining({
-        workspaceId: "ws-1",
-        sessionId: "session-1",
-        outcome: "success",
-        userRating: "positive",
-        verifierAccepted: true,
-      })
+    expect(feedbackUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({ message_id: MESSAGE_ID, rating: "positive" }),
+      { onConflict: "message_id" }
     );
   });
 
-  it("keeps the pack and the tool of the caller when they are given", async () => {
-    const record = vi.fn().mockResolvedValue({ id: "signal-1" });
-    mockedNegativeRecorder.mockReturnValue(record as never);
-
+  it("does not accept caller supplied pack and tool metadata", async () => {
     await assistantFeedbackPOST(
       feedbackRequest({
-        sessionId: "session-1",
+        sessionId: SESSION_ID,
+        messageId: MESSAGE_ID,
         rating: "negative",
         packId: "other-pack",
         toolName: "other_tool",
       })
     );
-    expect(record).toHaveBeenCalledWith(
-      "session-1",
-      expect.objectContaining({ packId: "other-pack", toolName: "other_tool" })
+    expect(feedbackUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({ message_id: MESSAGE_ID }),
+      { onConflict: "message_id" }
     );
+    expect(feedbackUpsert.mock.calls[0][0]).not.toHaveProperty("packId");
+    expect(feedbackUpsert.mock.calls[0][0]).not.toHaveProperty("toolName");
   });
 
   it("fails when the signal cannot be stored", async () => {
-    mockedNegativeRecorder.mockReturnValue(
-      vi.fn().mockRejectedValue(new Error("store is down")) as never
-    );
+    feedbackUpsert.mockResolvedValue({ error: new Error("store is down") });
 
     const res = await assistantFeedbackPOST(
-      feedbackRequest({ sessionId: "session-1", rating: "negative" })
+      feedbackRequest({ sessionId: SESSION_ID, messageId: MESSAGE_ID, rating: "negative" })
     );
     expect(res.status).toBe(503);
     await expect(res.json()).resolves.toMatchObject({

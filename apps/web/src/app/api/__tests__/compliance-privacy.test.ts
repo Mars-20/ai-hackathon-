@@ -18,6 +18,7 @@ const COMPLIANCE_MIGRATION = "20261021000001_compliance_privacy.sql";
 const ERASURE_RELIABILITY_MIGRATION = "20261129000000_erasure_active_request_uniqueness.sql";
 const ERASURE_VISIBILITY_MIGRATION = "20261129010000_erasure_hide_staged_rows.sql";
 const OR_PRIVACY_MIGRATION = "20261129120000_or_engine_schema_privacy.sql";
+const IMPROVEMENT_FEEDBACK_MIGRATION = "20261209120000_improvement_feedback_and_indexes.sql";
 
 function readMigration(file: string): string {
   return fs.readFileSync(path.join(MIGRATIONS_DIR, file), "utf8");
@@ -113,12 +114,14 @@ describe("Req 11.2 / 11.3: tenant data registry", () => {
       ...parseSqlRegistry(readMigration(OR_PRIVACY_MIGRATION)),
       ...parseSqlRegistry(readMigration("20261129130000_or_sync_lifecycle.sql")),
       ...parseSqlRegistry(readMigration("20261129140000_or_async_queue.sql")),
+      ...parseSqlRegistry(readMigration(IMPROVEMENT_FEEDBACK_MIGRATION)),
     ].sort((a, b) => a.tableName.localeCompare(b.tableName));
 
     expect(sqlRows).toHaveLength(TENANT_DATA_TABLES.length);
     expect(sqlRows.length).toBeGreaterThan(0);
 
-    for (const [index, table] of TENANT_DATA_TABLES.entries()) {
+    const registry = [...TENANT_DATA_TABLES].sort((a, b) => a.tableName.localeCompare(b.tableName));
+    for (const [index, table] of registry.entries()) {
       const row = sqlRows[index];
       expect(row.tableName).toBe(table.tableName);
       expect(row.scopeKind).toBe(table.scopeKind);
@@ -164,7 +167,7 @@ describe("Req 11.2 / 11.3: tenant data registry", () => {
   });
 
   test("every table with a soft delete column has the column in the migration", () => {
-    const sql = [COMPLIANCE_MIGRATION, OR_PRIVACY_MIGRATION, "20261129130000_or_sync_lifecycle.sql", "20261129140000_or_async_queue.sql"].map(readMigration).join("\n");
+    const sql = [COMPLIANCE_MIGRATION, OR_PRIVACY_MIGRATION, "20261129130000_or_sync_lifecycle.sql", "20261129140000_or_async_queue.sql", IMPROVEMENT_FEEDBACK_MIGRATION].map(readMigration).join("\n");
     for (const table of TENANT_DATA_TABLES) {
       if (!table.softDeleteColumn) continue;
       if (table.tableName.startsWith("or_")) {
@@ -185,7 +188,11 @@ describe("Req 11.2 / 11.3: tenant data registry", () => {
         expect(table.softDeleteColumn).toBe("deleted_at");
         continue;
       }
-      expect(statement).not.toBeNull();
+      if (statement) continue;
+      const createStatement = sql.match(
+        new RegExp(`create\\s+table\\s+(?:if\\s+not\\s+exists\\s+)?public\\.${table.tableName}\\s*\\(([\\s\\S]*?)\\n\\);`, "i"),
+      );
+      expect(createStatement?.[1]).toMatch(/deleted_at\s+timestamptz/i);
     }
   });
 

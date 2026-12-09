@@ -1,5 +1,10 @@
 import { expect, test } from "@playwright/test";
 
+const founderEmail = process.env.E2E_MENTOR_FOUNDER_EMAIL;
+const founderPassword = process.env.E2E_MENTOR_FOUNDER_PASSWORD;
+const platformAdminEmail = process.env.E2E_PLATFORM_ADMIN_EMAIL;
+const platformAdminPassword = process.env.E2E_PLATFORM_ADMIN_PASSWORD;
+
 test.describe("mentor consultation access boundaries", () => {
   test.setTimeout(90_000);
 
@@ -29,6 +34,7 @@ test.describe("mentor consultation access boundaries", () => {
   });
 
   test("authenticated founder discovers, books after a stale-slot conflict, sees details, and reschedules", async ({ page }) => {
+    test.skip(!founderEmail || !founderPassword, "Requires a seeded E2E founder account; CI runs the unauthenticated smoke suite.");
     const mentorId = "11111111-1111-4111-8111-111111111111";
     const offerId = "22222222-2222-4222-8222-222222222222";
     const staleSlotId = "33333333-3333-4333-8333-333333333333";
@@ -95,8 +101,8 @@ test.describe("mentor consultation access boundaries", () => {
     });
 
     await page.goto("/en/login?next=%2Fen%2Fdashboard%2Fmentors", { waitUntil: "domcontentloaded" });
-    await page.locator("#auth-email-input").fill("founder@example.test");
-    await page.locator("#auth-password-input").fill("test-password-123");
+    await page.locator("#auth-email-input").fill(founderEmail!);
+    await page.locator("#auth-password-input").fill(founderPassword!);
     await page.locator("#auth-submit-btn").click();
     await expect(page).toHaveURL(/\/en\/dashboard\/mentors$/);
     await expect(page.getByText("Test Mentor")).toBeVisible();
@@ -119,13 +125,14 @@ test.describe("mentor consultation access boundaries", () => {
     await expect(page.getByText(new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(rescheduledStart))).toBeVisible();
   });
   test("platform administrator can open the mentor operations console", async ({ page }) => {
+    test.skip(!platformAdminEmail || !platformAdminPassword, "Requires a seeded E2E platform administrator account; CI runs the unauthenticated smoke suite.");
     await page.route("**/api/admin/mentors", (route) => route.fulfill({ json: { mentors: [] } }));
     await page.route("**/api/mentors/categories", (route) => route.fulfill({ json: { categories: [] } }));
     await page.route("**/api/admin/mentors/bookings", (route) => route.fulfill({ json: { bookings: [] } }));
     await page.route("**/api/admin/mentors/revocations", (route) => route.fulfill({ json: { tasks: [] } }));
     await page.goto("/en/login?next=%2Fen%2Fadmin%2Fmentors", { waitUntil: "domcontentloaded" });
-    await page.locator("#auth-email-input").fill("platform@example.test");
-    await page.locator("#auth-password-input").fill("test-password-123");
+    await page.locator("#auth-email-input").fill(platformAdminEmail!);
+    await page.locator("#auth-password-input").fill(platformAdminPassword!);
     await page.locator("#auth-submit-btn").click();
     await expect(page).toHaveURL(/\/en\/admin\/mentors$/);
     await expect(page.getByRole("heading", { name: "Mentor operations" })).toBeVisible();
