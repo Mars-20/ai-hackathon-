@@ -57,10 +57,6 @@ function makeClient(rows: Row[]) {
         filters.push({ col, op: "is", val });
         return builder;
       },
-      is: (col: string, val: unknown) => {
-        filters.push({ col, op: "is", val });
-        return builder;
-      },
       lte: () => builder,
       not: (col: string, op: string, val: unknown) => {
         filters.push({ col, op: `not_${op}`, val });
