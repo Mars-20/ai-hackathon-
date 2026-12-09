@@ -350,7 +350,7 @@ export function computeFailurePoints(
 export function computeSlowestTools(signals: StoredImprovementSignal[]): SlowTool[] {
   const totals = new Map<string, { total: number; samples: number }>();
   for (const signal of signals) {
-    if (signal.userRating !== null) continue;
+    if (signal.userRating !== null || signal.latencyMs === null) continue;
     const existing = totals.get(signal.toolName);
     if (existing) {
       existing.total += signal.latencyMs;
@@ -556,7 +556,7 @@ export class SelfImprovementService implements SelfImprovementPipeline {
     // drops by more than ten points against the previous week.
     if (diff.regressed) {
       await this._ports.notifier.notifyRegression({
-        workspaceId,
+        workspaceId: workspaceId ?? null,
         packId: diff.packId,
         currentWeekStart: diff.currentWeek.start,
         currentSuccessRate: diff.currentSuccessRate,

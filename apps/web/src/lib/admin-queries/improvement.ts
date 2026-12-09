@@ -1,5 +1,5 @@
 import "server-only";
-import { scopedAdminQuery } from "@/lib/admin";
+import { scopedAdminQuery, type AdminQueryBuilder } from "@/lib/admin";
 import type { AdminQueryDeps } from "./shared";
 
 interface SignalRow {
@@ -260,7 +260,7 @@ async function readSignals(
     const count = Math.min(PAGE_SIZE, limit - offset);
     let page: unknown;
     if (admin.tier === "platform") {
-      let query = service
+      let query: AdminQueryBuilder = (service
         .from("improvement_signals")
         .select(
           "id,workspace_id,pack_id,tool_name,session_id,message_id,outcome,user_rating,verifier_accepted,latency_ms,cost_usd,created_at",
@@ -269,7 +269,7 @@ async function readSignals(
         .not("workspace_id", "is", null)
         .is("deleted_at", null)
         .order("created_at", { ascending: !newestFirst })
-        .order("id", { ascending: !newestFirst });
+        .order("id", { ascending: !newestFirst })) as unknown as AdminQueryBuilder;
       if (signalKind === "execution") query = query.is("user_rating", null);
       if (signalKind === "feedback") query = query.not("user_rating", "is", null);
       const res = await query.range(offset, offset + count - 1);
