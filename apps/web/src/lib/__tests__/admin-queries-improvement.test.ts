@@ -43,23 +43,28 @@ function applyFilters(rows: Row[], filters: Filter[]): Row[] {
 function makeClient(rows: Row[]) {
   const filters: Filter[] = [];
   const from = () => {
+    const queryFilters: Filter[] = [];
+    const addFilter = (filter: Filter) => {
+      queryFilters.push(filter);
+      filters.push(filter);
+    };
     const builder = {
       select: () => builder,
       eq: (col: string, val: unknown) => {
-        filters.push({ col, op: "eq", val });
+        addFilter({ col, op: "eq", val });
         return builder;
       },
       gte: (col: string, val: unknown) => {
-        filters.push({ col, op: "gte", val });
+        addFilter({ col, op: "gte", val });
         return builder;
       },
       is: (col: string, val: unknown) => {
-        filters.push({ col, op: "is", val });
+        addFilter({ col, op: "is", val });
         return builder;
       },
       lte: () => builder,
       not: (col: string, op: string, val: unknown) => {
-        filters.push({ col, op: `not_${op}`, val });
+        addFilter({ col, op: `not_${op}`, val });
         return builder;
       },
       order: () => builder,
@@ -67,7 +72,7 @@ function makeClient(rows: Row[]) {
       range: () => builder,
       ilike: () => builder,
       in: (col: string, vals: unknown[]) => {
-        filters.push({ col, op: "in", val: vals });
+        addFilter({ col, op: "in", val: vals });
         return builder;
       },
       then: (
@@ -75,7 +80,7 @@ function makeClient(rows: Row[]) {
         reject: (reason: unknown) => unknown
       ) =>
         Promise.resolve({
-          data: applyFilters(rows, filters),
+          data: applyFilters(rows, queryFilters),
           error: null,
         }).then(resolve, reject),
     };

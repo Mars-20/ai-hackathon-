@@ -84,7 +84,7 @@ describe("Composio Integration Suite", () => {
           headers: { "Content-Type": "application/json" },
         });
       }
-      if (url.includes("/execute")) {
+      if (url.includes("/search")) {
         return new Response(
           JSON.stringify({
             results: [

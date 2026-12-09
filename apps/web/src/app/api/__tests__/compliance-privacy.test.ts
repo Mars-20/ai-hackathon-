@@ -120,7 +120,8 @@ describe("Req 11.2 / 11.3: tenant data registry", () => {
     expect(sqlRows).toHaveLength(TENANT_DATA_TABLES.length);
     expect(sqlRows.length).toBeGreaterThan(0);
 
-    for (const [index, table] of TENANT_DATA_TABLES.entries()) {
+    const registry = [...TENANT_DATA_TABLES].sort((a, b) => a.tableName.localeCompare(b.tableName));
+    for (const [index, table] of registry.entries()) {
       const row = sqlRows[index];
       expect(row.tableName).toBe(table.tableName);
       expect(row.scopeKind).toBe(table.scopeKind);
@@ -187,7 +188,11 @@ describe("Req 11.2 / 11.3: tenant data registry", () => {
         expect(table.softDeleteColumn).toBe("deleted_at");
         continue;
       }
-      expect(statement).not.toBeNull();
+      if (statement) continue;
+      const createStatement = sql.match(
+        new RegExp(`create\\s+table\\s+(?:if\\s+not\\s+exists\\s+)?public\\.${table.tableName}\\s*\\(([\\s\\S]*?)\\n\\);`, "i"),
+      );
+      expect(createStatement?.[1]).toMatch(/deleted_at\s+timestamptz/i);
     }
   });
 

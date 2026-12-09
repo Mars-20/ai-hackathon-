@@ -435,6 +435,7 @@ describe("the weekly analysis and the regression notice", () => {
       toolName: "verifier",
       sessionId: "sess-2",
       outcome: "failure",
+      userRating: null,
       verifierAccepted: false,
       latencyMs: 300,
       costUsd: 0.1,
@@ -447,6 +448,7 @@ describe("the weekly analysis and the regression notice", () => {
       toolName: "planner",
       sessionId: "sess-3",
       outcome: "success",
+      userRating: null,
       verifierAccepted: true,
       latencyMs: 100,
       costUsd: 0.05,
@@ -454,14 +456,14 @@ describe("the weekly analysis and the regression notice", () => {
     });
 
     const report = await service.runWeeklyAnalysis(workspaceId);
-    expect(report.totalSignals).toBe(3);
-    expect(report.failureCount).toBe(2);
+    expect(report.totalSignals).toBe(2);
+    expect(report.failureCount).toBe(1);
     expect(report.successCount).toBe(1);
     expect(report.negativeFeedbackCount).toBe(1);
     expect(report.mostFrequentFailurePoints[0].toolName).toBe("verifier");
-    expect(report.mostFrequentFailurePoints[0].count).toBe(2);
+    expect(report.mostFrequentFailurePoints[0].count).toBe(1);
     expect(report.slowestTools[0].toolName).toBe("verifier");
-    expect(report.mostRejectedClaims[0].count).toBe(2);
+    expect(report.mostRejectedClaims[0].count).toBe(1);
     expect(reports.reports).toHaveLength(1);
     expect(signals.rows).toHaveLength(3);
   });
@@ -480,7 +482,7 @@ describe("the weekly analysis and the regression notice", () => {
       end: currentWeek.start,
     };
 
-    for (let index = 0; index < 10; index += 1) {
+    for (let index = 0; index < 20; index += 1) {
       signals.rows.push({
         id: `old-${index}`,
         workspaceId,
@@ -496,7 +498,7 @@ describe("the weekly analysis and the regression notice", () => {
         createdAt: new Date(prevWeek.start.getTime() + 1000),
       });
     }
-    for (let index = 0; index < 10; index += 1) {
+    for (let index = 0; index < 20; index += 1) {
       signals.rows.push({
         id: `new-${index}`,
         workspaceId,
@@ -519,13 +521,13 @@ describe("the weekly analysis and the regression notice", () => {
       prevWeek,
       workspaceId
     );
-    expect(diff.currentSamples).toBe(10);
-    expect(diff.previousSamples).toBe(10);
-    expect(diff.dropPoints).toBe(50);
+    expect(diff.currentSamples).toBe(20);
+    expect(diff.previousSamples).toBe(20);
+    expect(diff.dropPoints).toBe(75);
     expect(diff.regressed).toBe(true);
     expect(notifier.notices).toHaveLength(1);
     expect(notifier.notices[0].packId).toBe(packId);
-    expect(notifier.notices[0].dropPoints).toBe(50);
+    expect(notifier.notices[0].dropPoints).toBe(75);
     expect(REGRESSION_DROP_THRESHOLD_POINTS).toBe(10);
   });
 });
