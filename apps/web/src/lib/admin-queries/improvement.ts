@@ -272,7 +272,10 @@ async function readSignals(
         .order("id", { ascending: !newestFirst })) as unknown as AdminQueryBuilder;
       if (signalKind === "execution") query = query.is("user_rating", null);
       if (signalKind === "feedback") query = query.not("user_rating", "is", null);
-      const res = await query.range(offset, offset + count - 1);
+      const res = await (query.range(offset, offset + count - 1) as unknown as Promise<{
+        data: unknown;
+        error: unknown;
+      }>);
       if (res.error) throw res.error;
       page = res.data;
     } else {
