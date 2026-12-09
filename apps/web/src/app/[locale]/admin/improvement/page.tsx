@@ -32,19 +32,29 @@ interface PackRow {
   successRate: number;
   averageLatencyMs: number;
   failures: number;
+}
+
+interface WeeklyReportRow {
+  workspaceId: string | null;
+  rangeStart: string;
+  rangeEnd: string;
+  generatedAt: string;
+  totalSignals: number;
+  successRate: number | null;
   negativeFeedback: number;
 }
 
 interface ImprovementData {
   kpis: {
     totalSignals: number;
-    successRate: number;
+    successRate: number | null;
     negativeFeedback: number;
     rejectedClaims: number;
     packsTracked: number;
   };
   trends: TrendPoint[];
   packs: PackRow[];
+  weeklyReports: WeeklyReportRow[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -66,13 +76,13 @@ function narrowImprovement(body: unknown): ImprovementData | null {
   if (!isRecord(kpis)) return null;
 
   const totalSignals = asNumber(kpis["totalSignals"]);
-  const successRate = asNumber(kpis["successRate"]);
+  const successRate = kpis["successRate"] === null ? null : asNumber(kpis["successRate"]);
   const negativeFeedback = asNumber(kpis["negativeFeedback"]);
   const rejectedClaims = asNumber(kpis["rejectedClaims"]);
   const packsTracked = asNumber(kpis["packsTracked"]);
   if (
     totalSignals === null ||
-    successRate === null ||
+    (successRate === null && kpis["successRate"] !== null) ||
     negativeFeedback === null ||
     rejectedClaims === null ||
     packsTracked === null
@@ -112,6 +122,31 @@ function narrowImprovement(body: unknown): ImprovementData | null {
       successRate: asNumber(entry["successRate"]) ?? 0,
       averageLatencyMs: asNumber(entry["averageLatencyMs"]) ?? 0,
       failures: asNumber(entry["failures"]) ?? 0,
+    });
+  }
+
+  const rawReports = body["weeklyReports"];
+  if (!Array.isArray(rawReports)) return null;
+  const weeklyReports: WeeklyReportRow[] = [];
+  for (const entry of rawReports) {
+    if (!isRecord(entry)) continue;
+    const rangeStart = entry["rangeStart"];
+    const rangeEnd = entry["rangeEnd"];
+    const generatedAt = entry["generatedAt"];
+    const totalSignals = asNumber(entry["totalSignals"]);
+    if (
+      typeof rangeStart !== "string" ||
+      typeof rangeEnd !== "string" ||
+      typeof generatedAt !== "string" ||
+      totalSignals === null
+    ) continue;
+    weeklyReports.push({
+      workspaceId: typeof entry["workspaceId"] === "string" ? entry["workspaceId"] : null,
+      rangeStart,
+      rangeEnd,
+      generatedAt,
+      totalSignals,
+      successRate: entry["successRate"] === null ? null : asNumber(entry["successRate"]),
       negativeFeedback: asNumber(entry["negativeFeedback"]) ?? 0,
     });
   }
@@ -126,6 +161,7 @@ function narrowImprovement(body: unknown): ImprovementData | null {
     },
     trends,
     packs,
+    weeklyReports,
   };
 }
 
@@ -254,7 +290,11 @@ export default async function AdminImprovementPage({
             />
             <KpiCard
               label={t("kpiSuccessRate")}
-              value={`${Math.round(data.kpis.successRate * 100)}%`}
+              value={
+                data.kpis.successRate === null
+                  ? "—"
+                  : `${Math.round(data.kpis.successRate * 100)}%`
+              }
               hint={t("kpiSuccessRateHint")}
             />
             <KpiCard
@@ -299,7 +339,6 @@ export default async function AdminImprovementPage({
                       <th className="text-right py-2 px-4">{t("successRateColumn")}</th>
                       <th className="text-right py-2 px-4">{t("latencyColumn")}</th>
                       <th className="text-right py-2 px-4">{t("failuresColumn")}</th>
-                      <th className="text-right py-2 pl-4">{t("negativeColumn")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -312,7 +351,51 @@ export default async function AdminImprovementPage({
                         </td>
                         <td className="py-2 px-4 text-right">{Math.round(pack.averageLatencyMs)}ms</td>
                         <td className="py-2 px-4 text-right">{pack.failures}</td>
-                        <td className="py-2 pl-4 text-right">{pack.negativeFeedback}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          <section className="glass rounded-2xl p-5 border border-white/5">
+            <h2 className="font-bold text-sm mb-4">{t("weeklyReportsTitle")}</h2>
+            {data.weeklyReports.length === 0 ? (
+              <p className="text-sm text-slate-500 py-6 text-center">
+                {t("weeklyReportsEmpty")}
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-slate-500 text-xs uppercase">
+                      <th className="text-left py-2 pr-4">{t("reportPeriodColumn")}</th>
+                      <th className="text-left py-2 px-4">{t("reportWorkspaceColumn")}</th>
+                      <th className="text-right py-2 px-4">{t("signalsColumn")}</th>
+                      <th className="text-right py-2 px-4">{t("successRateColumn")}</th>
+                      <th className="text-right py-2 pl-4">{t("kpiNegativeFeedback")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.weeklyReports.map((report) => (
+                      <tr
+                        key={`${report.workspaceId ?? "platform"}:${report.rangeStart}`}
+                        className="border-t border-white/5"
+                      >
+                        <td className="py-2 pr-4">
+                          {report.rangeStart.slice(0, 10)} – {report.rangeEnd.slice(0, 10)}
+                        </td>
+                        <td className="py-2 px-4 font-mono text-xs">
+                          {report.workspaceId?.slice(0, 8) ?? "—"}
+                        </td>
+                        <td className="py-2 px-4 text-right">{report.totalSignals}</td>
+                        <td className="py-2 px-4 text-right text-brand-300">
+                          {report.successRate === null
+                            ? "—"
+                            : `${Math.round(report.successRate * 100)}%`}
+                        </td>
+                        <td className="py-2 pl-4 text-right">{report.negativeFeedback}</td>
                       </tr>
                     ))}
                   </tbody>

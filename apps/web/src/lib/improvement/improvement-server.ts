@@ -25,6 +25,7 @@ import {
   type AcceptanceCriteriaStore,
   type DateRange,
   type FeedbackContext,
+  type ImprovementFeedbackStore,
   type ImprovementSignalStore,
   type ManualReviewRequest,
   type OwnerNotifier,
@@ -82,8 +83,8 @@ function rowToSignal(row: ImprovementSignalRow): StoredImprovementSignal {
         ? row.user_rating
         : null,
     verifierAccepted: row.verifier_accepted,
-    latencyMs: row.latency_ms ?? 0,
-    costUsd: row.cost_usd ?? 0,
+    latencyMs: row.latency_ms,
+    costUsd: row.cost_usd,
     createdAt: new Date(row.created_at),
   };
 }
@@ -129,36 +130,56 @@ export function createSupabaseImprovementSignalStore(
       workspaceId: string,
       range: DateRange
     ): Promise<StoredImprovementSignal[]> {
-      const { data, error } = await client
-        .from("improvement_signals")
-        .select("*")
-        .eq("workspace_id", workspaceId)
-        .gte("created_at", range.start.toISOString())
-        .lt("created_at", range.end.toISOString());
-      if (error) {
-        throw new Error(`Failed to read the improvement signals: ${error.message}`);
+      const pageSize = 1000;
+      const signals: StoredImprovementSignal[] = [];
+      for (let offset = 0; ; offset += pageSize) {
+        const { data, error } = await client
+          .from("improvement_signals")
+          .select("*")
+          .eq("workspace_id", workspaceId)
+          .gte("created_at", range.start.toISOString())
+          .lt("created_at", range.end.toISOString())
+          .is("deleted_at", null)
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true })
+          .range(offset, offset + pageSize - 1);
+        if (error) {
+          throw new Error(`Failed to read the improvement signals: ${error.message}`);
+        }
+        const rows = (data ?? []) as unknown as ImprovementSignalRow[];
+        signals.push(...rows.map(rowToSignal));
+        if (rows.length < pageSize) break;
       }
-      return ((data ?? []) as unknown as ImprovementSignalRow[]).map(rowToSignal);
+      return signals;
     },
     async listByPack(
       packId: string,
       range: DateRange,
       workspaceId?: string
     ): Promise<StoredImprovementSignal[]> {
-      let query = client
-        .from("improvement_signals")
-        .select("*")
-        .eq("pack_id", packId)
-        .gte("created_at", range.start.toISOString())
-        .lt("created_at", range.end.toISOString());
-      if (workspaceId) {
-        query = query.eq("workspace_id", workspaceId);
+      const pageSize = 1000;
+      const signals: StoredImprovementSignal[] = [];
+      for (let offset = 0; ; offset += pageSize) {
+        let query = client
+          .from("improvement_signals")
+          .select("*")
+          .eq("pack_id", packId)
+          .gte("created_at", range.start.toISOString())
+          .lt("created_at", range.end.toISOString())
+          .is("deleted_at", null)
+          .is("user_rating", null)
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true });
+        if (workspaceId) query = query.eq("workspace_id", workspaceId);
+        const { data, error } = await query.range(offset, offset + pageSize - 1);
+        if (error) {
+          throw new Error(`Failed to read the improvement signals: ${error.message}`);
+        }
+        const rows = (data ?? []) as unknown as ImprovementSignalRow[];
+        signals.push(...rows.map(rowToSignal));
+        if (rows.length < pageSize) break;
       }
-      const { data, error } = await query;
-      if (error) {
-        throw new Error(`Failed to read the improvement signals: ${error.message}`);
-      }
-      return ((data ?? []) as unknown as ImprovementSignalRow[]).map(rowToSignal);
+      return signals;
     },
   };
 }
@@ -254,14 +275,19 @@ export function createOwnerAlertSink(client: SupabaseClient): {
   async function insertAlert(
     kind: "pack_regression" | "manual_review",
     refKey: string,
+    eventKey: string,
     payload: Record<string, unknown>
   ): Promise<void> {
-    const { error } = await client.from("owner_alerts").insert({
-      kind,
-      ref_key: refKey,
-      payload,
-      created_at: new Date().toISOString(),
-    });
+    const { error } = await client.from("owner_alerts").upsert(
+      {
+        kind,
+        ref_key: refKey,
+        event_key: eventKey,
+        payload,
+        created_at: new Date().toISOString(),
+      },
+      { onConflict: "event_key" }
+    );
     if (error) {
       throw new Error(`Failed to store the owner alert: ${error.message}`);
     }
@@ -270,7 +296,7 @@ export function createOwnerAlertSink(client: SupabaseClient): {
   return {
     reviews: {
       async request(request: ManualReviewRequest): Promise<void> {
-        await insertAlert("manual_review", request.packId, {
+        await insertAlert("manual_review", request.packId, `review:${request.packId}:${request.version}`, {
           version: request.version,
           conflicts: request.conflicts,
           rationale: request.rationale,
@@ -280,12 +306,19 @@ export function createOwnerAlertSink(client: SupabaseClient): {
     },
     notifier: {
       async notifyRegression(notice: OwnerRegressionNotice): Promise<void> {
-        await insertAlert("pack_regression", notice.packId, {
+        const workspaceKey = notice.workspaceId ?? "platform";
+        await insertAlert(
+          "pack_regression",
+          notice.packId,
+          `regression:${workspaceKey}:${notice.packId}:${notice.currentWeekStart.toISOString()}`,
+          {
+          workspaceId: notice.workspaceId,
           currentSuccessRate: notice.currentSuccessRate,
           previousSuccessRate: notice.previousSuccessRate,
           dropPoints: notice.dropPoints,
           createdAt: notice.createdAt.toISOString(),
-        });
+          }
+        );
       },
     },
   };
@@ -296,18 +329,66 @@ export function createSupabaseWeeklyReportStore(
 ): WeeklyReportStore {
   return {
     async save(report: WeeklyReport): Promise<void> {
-      const { error } = await client.from("improvement_weekly_reports").insert({
-        workspace_id: report.workspaceId,
-        range_start: report.range.start.toISOString(),
-        range_end: report.range.end.toISOString(),
-        total_signals: report.totalSignals,
-        success_rate: report.successRate,
-        report: JSON.parse(JSON.stringify(report)),
-        generated_at: report.generatedAt.toISOString(),
-      });
+      const rangeStart = report.range.start.toISOString();
+      const rangeEnd = report.range.end.toISOString();
+      const reportKey = `${report.workspaceId}:${rangeStart}:${rangeEnd}`;
+      const { error } = await client
+        .from("improvement_weekly_reports")
+        .upsert(
+          {
+            report_key: reportKey,
+            workspace_id: report.workspaceId,
+            range_start: rangeStart,
+            range_end: rangeEnd,
+            total_signals: report.totalSignals,
+            success_rate: report.successRate,
+            report: JSON.parse(JSON.stringify(report)),
+            generated_at: report.generatedAt.toISOString(),
+          },
+          { onConflict: "report_key" }
+        );
       if (error) {
         throw new Error(`Failed to store the weekly report: ${error.message}`);
       }
+    },
+  };
+}
+
+export function createSupabaseImprovementFeedbackStore(
+  client: SupabaseClient
+): ImprovementFeedbackStore {
+  return {
+    async listByWorkspace(
+      workspaceId: string,
+      range: DateRange
+    ): Promise<Array<{ messageId: string; rating: "positive" | "negative" }>> {
+      const pageSize = 1000;
+      const feedback: Array<{ messageId: string; rating: "positive" | "negative" }> = [];
+      for (let offset = 0; ; offset += pageSize) {
+        const { data, error } = await client
+          .from("assistant_feedback")
+          .select("message_id,rating")
+          .eq("workspace_id", workspaceId)
+          .gte("updated_at", range.start.toISOString())
+          .lt("updated_at", range.end.toISOString())
+          .is("deleted_at", null)
+          .order("message_id", { ascending: true })
+          .range(offset, offset + pageSize - 1);
+        if (error) {
+          throw new Error(`Failed to read the improvement feedback: ${error.message}`);
+        }
+        const rows = (data ?? []) as unknown as Array<{
+          message_id: string;
+          rating: string;
+        }>;
+        for (const row of rows) {
+          if (row.rating === "positive" || row.rating === "negative") {
+            feedback.push({ messageId: row.message_id, rating: row.rating });
+          }
+        }
+        if (rows.length < pageSize) break;
+      }
+      return feedback;
     },
   };
 }
@@ -325,6 +406,11 @@ export function createServerSelfImprovementPipeline(
     reviews: alerts.reviews,
     notifier: alerts.notifier,
     reports: createSupabaseWeeklyReportStore(client),
+    feedback: createSupabaseImprovementFeedbackStore(client),
+    // Database UUID columns reject the old `imp-<timestamp>` fallback. Use
+    // UUIDs for every server-backed record, including negative feedback and
+    // playbook versions.
+    idFactory: randomUUID,
     ...overrides,
   };
   return new SelfImprovementService(ports);
@@ -337,21 +423,61 @@ export type { PlaybookUpdate };
  * Used by the weekly cron to know which workspaces to analyse.
  */
 export async function listWorkspacesWithSignals(
-  client: SupabaseClient
+  client: SupabaseClient,
+  since?: Date,
+  until?: Date,
 ): Promise<string[]> {
-  const { data, error } = await client
-    .from("improvement_signals")
-    .select("workspace_id")
-    .limit(5000);
-  if (error) {
-    throw new Error(`Failed to list the workspaces with signals: ${error.message}`);
-  }
-  const rows = (data ?? []) as unknown as Array<{ workspace_id: string | null }>;
+  const pageSize = 1000;
   const ids = new Set<string>();
-  for (const row of rows) {
-    if (typeof row.workspace_id === "string" && row.workspace_id.length > 0) {
-      ids.add(row.workspace_id);
+  for (let offset = 0; ; offset += pageSize) {
+    let query = client
+      .from("improvement_signals")
+      .select("id,workspace_id")
+      .is("deleted_at", null)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true });
+    if (since) query = query.gte("created_at", since.toISOString());
+    if (until) query = query.lt("created_at", until.toISOString());
+    const { data, error } = await query.range(offset, offset + pageSize - 1);
+    if (error) {
+      throw new Error(`Failed to list the workspaces with signals: ${error.message}`);
     }
+    const rows = (data ?? []) as unknown as Array<{
+      id: string;
+      workspace_id: string | null;
+    }>;
+    for (const row of rows) {
+      if (typeof row.workspace_id === "string" && row.workspace_id.length > 0) {
+        ids.add(row.workspace_id);
+      }
+    }
+    if (rows.length < pageSize) break;
+  }
+  // A workspace can receive feedback without producing an outcome row (for
+  // example, older assistant paths), so include feedback-only workspaces too.
+  for (let offset = 0; ; offset += pageSize) {
+    let query = client
+      .from("assistant_feedback")
+      .select("message_id,workspace_id")
+      .is("deleted_at", null)
+      .order("updated_at", { ascending: true })
+      .order("message_id", { ascending: true });
+    if (since) query = query.gte("updated_at", since.toISOString());
+    if (until) query = query.lt("updated_at", until.toISOString());
+    const { data, error } = await query.range(offset, offset + pageSize - 1);
+    if (error) {
+      throw new Error(`Failed to list workspaces with feedback: ${error.message}`);
+    }
+    const rows = (data ?? []) as unknown as Array<{
+      message_id: string;
+      workspace_id: string | null;
+    }>;
+    for (const row of rows) {
+      if (typeof row.workspace_id === "string" && row.workspace_id.length > 0) {
+        ids.add(row.workspace_id);
+      }
+    }
+    if (rows.length < pageSize) break;
   }
   return [...ids];
 }
@@ -363,26 +489,36 @@ export async function listWorkspacesWithSignals(
 export async function listPackIdsWithSignals(
   client: SupabaseClient,
   since: Date,
-  workspaceId?: string
+  workspaceId?: string,
+  until?: Date,
 ): Promise<string[]> {
-  let query = client
-    .from("improvement_signals")
-    .select("pack_id")
-    .gte("created_at", since.toISOString())
-    .limit(5000);
-  if (workspaceId) {
-    query = query.eq("workspace_id", workspaceId);
-  }
-  const { data, error } = await query;
-  if (error) {
-    throw new Error(`Failed to list the packs with signals: ${error.message}`);
-  }
-  const rows = (data ?? []) as unknown as Array<{ pack_id: string | null }>;
+  const pageSize = 1000;
   const ids = new Set<string>();
-  for (const row of rows) {
-    if (typeof row.pack_id === "string" && row.pack_id.length > 0) {
-      ids.add(row.pack_id);
+  for (let offset = 0; ; offset += pageSize) {
+    let query = client
+      .from("improvement_signals")
+      .select("id,pack_id")
+      .gte("created_at", since.toISOString())
+      .is("deleted_at", null)
+      .is("user_rating", null)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true });
+    if (workspaceId) query = query.eq("workspace_id", workspaceId);
+    if (until) query = query.lt("created_at", until.toISOString());
+    const { data, error } = await query.range(offset, offset + pageSize - 1);
+    if (error) {
+      throw new Error(`Failed to list the packs with signals: ${error.message}`);
     }
+    const rows = (data ?? []) as unknown as Array<{
+      id: string;
+      pack_id: string | null;
+    }>;
+    for (const row of rows) {
+      if (typeof row.pack_id === "string" && row.pack_id.length > 0) {
+        ids.add(row.pack_id);
+      }
+    }
+    if (rows.length < pageSize) break;
   }
   return [...ids];
 }

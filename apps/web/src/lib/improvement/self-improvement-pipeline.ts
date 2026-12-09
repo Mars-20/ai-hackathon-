@@ -3,9 +3,9 @@
 //
 // The pipeline is the pure core of the self-improvement loop. It records
 // interaction signals without ever keeping conversation content, produces the
-// weekly performance report, compares two weeks of a pack, applies an
-// automatic playbook update only when it does not conflict with the approved
-// acceptance criteria, and rolls a pack back to a previous version.
+// weekly performance report, and compares two weeks of a pack. Playbook
+// changes are recorded as candidates for review; runtime activation is a
+// separate capability and must not be implied by storing a version.
 //
 // Every I/O path is a port so the module stays importable from unit tests; the
 // Supabase implementations live in improvement-server.ts.
@@ -54,8 +54,8 @@ export interface StoredImprovementSignal {
   outcome: SignalOutcome;
   userRating: UserRating | null;
   verifierAccepted: boolean;
-  latencyMs: number;
-  costUsd: number;
+  latencyMs: number | null;
+  costUsd: number | null;
   createdAt: Date;
 }
 
@@ -172,7 +172,9 @@ export interface ManualReviewRequest {
 }
 
 export interface OwnerRegressionNotice {
+  workspaceId: string | null;
   packId: string;
+  currentWeekStart: Date;
   currentSuccessRate: number;
   previousSuccessRate: number;
   dropPoints: number;
@@ -182,8 +184,40 @@ export interface OwnerRegressionNotice {
 /** The percentage points a success rate may drop before the owner is warned. */
 export const REGRESSION_DROP_THRESHOLD_POINTS = 10;
 
+function wilsonInterval(successes: number, samples: number): [number, number] {
+  if (samples <= 0) return [0, 100];
+  const z = 1.96;
+  const proportion = successes / samples;
+  const zSquared = z * z;
+  const denominator = 1 + zSquared / samples;
+  const center =
+    (proportion + zSquared / (2 * samples)) / denominator;
+  const margin =
+    (z * Math.sqrt(
+      (proportion * (1 - proportion)) / samples +
+      zSquared / (4 * samples * samples),
+    )) / denominator;
+  return [Math.max(0, center - margin) * 100, Math.min(1, center + margin) * 100];
+}
+
 /** The length of the window the weekly analysis looks at. */
 export const WEEK_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Return stable, completed UTC weeks so cron retries do not change report keys. */
+export function buildWeeklyRanges(now: Date): {
+  currentWeek: DateRange;
+  prevWeek: DateRange;
+} {
+  const weekEnd = new Date(now);
+  weekEnd.setUTCHours(0, 0, 0, 0);
+  weekEnd.setUTCDate(weekEnd.getUTCDate() - weekEnd.getUTCDay());
+  const currentStart = new Date(weekEnd.getTime() - WEEK_WINDOW_MS);
+  const previousStart = new Date(currentStart.getTime() - WEEK_WINDOW_MS);
+  return {
+    currentWeek: { start: currentStart, end: weekEnd },
+    prevWeek: { start: previousStart, end: currentStart },
+  };
+}
 
 export interface ImprovementSignalStore {
   insert(signal: StoredImprovementSignal): Promise<void>;
@@ -193,6 +227,13 @@ export interface ImprovementSignalStore {
     range: DateRange,
     workspaceId?: string
   ): Promise<StoredImprovementSignal[]>;
+}
+
+export interface ImprovementFeedbackStore {
+  listByWorkspace(
+    workspaceId: string,
+    range: DateRange,
+  ): Promise<Array<{ messageId: string; rating: UserRating }>>;
 }
 
 export interface PlaybookVersionStore {
@@ -225,6 +266,7 @@ export interface SelfImprovementPipelinePorts {
   reviews: ReviewRequestSink;
   notifier: OwnerNotifier;
   reports: WeeklyReportStore;
+  feedback?: ImprovementFeedbackStore;
   clock?: () => Date;
   idFactory?: () => string;
 }
@@ -274,9 +316,10 @@ export function toStoredSignal(
 
 /** The success rate of a set of signals in percent. */
 export function computeSuccessRate(signals: StoredImprovementSignal[]): number {
-  if (signals.length === 0) return 0;
-  const successes = signals.filter((signal) => signal.outcome === "success");
-  return (successes.length / signals.length) * 100;
+  const executions = signals.filter((signal) => signal.userRating === null);
+  if (executions.length === 0) return 0;
+  const successes = executions.filter((signal) => signal.outcome === "success");
+  return (successes.length / executions.length) * 100;
 }
 
 /** The most frequent failure points, ordered by count then name. */
@@ -285,7 +328,7 @@ export function computeFailurePoints(
 ): FailurePoint[] {
   const counters = new Map<string, FailurePoint>();
   for (const signal of signals) {
-    if (signal.outcome !== "failure") continue;
+    if (signal.userRating !== null || signal.outcome !== "failure") continue;
     const key = `${signal.packId}::${signal.toolName}`;
     const existing = counters.get(key);
     if (existing) {
@@ -307,6 +350,7 @@ export function computeFailurePoints(
 export function computeSlowestTools(signals: StoredImprovementSignal[]): SlowTool[] {
   const totals = new Map<string, { total: number; samples: number }>();
   for (const signal of signals) {
+    if (signal.userRating !== null) continue;
     const existing = totals.get(signal.toolName);
     if (existing) {
       existing.total += signal.latencyMs;
@@ -332,7 +376,7 @@ export function computeRejectedClaims(
 ): RejectedClaim[] {
   const counters = new Map<string, RejectedClaim>();
   for (const signal of signals) {
-    if (signal.verifierAccepted) continue;
+    if (signal.userRating !== null || signal.verifierAccepted) continue;
     const key = `${signal.packId}::${signal.toolName}`;
     const existing = counters.get(key);
     if (existing) {
@@ -430,27 +474,33 @@ export class SelfImprovementService implements SelfImprovementPipeline {
 
   async runWeeklyAnalysis(workspaceId: string): Promise<WeeklyReport> {
     const now = this._now();
-    const range: DateRange = {
-      start: new Date(now.getTime() - WEEK_WINDOW_MS),
-      end: now,
-    };
+    const { currentWeek: range } = buildWeeklyRanges(now);
     const signals = await this._ports.signals.listByWorkspace(workspaceId, range);
 
+    const executionSignals = signals.filter((signal) => signal.userRating === null);
+    const storedFeedback = this._ports.feedback
+      ? await this._ports.feedback.listByWorkspace(workspaceId, range)
+      : [];
+    const storedFeedbackMessages = new Set(storedFeedback.map((item) => item.messageId));
+    const legacyFeedback = signals.filter(
+      (signal) => signal.userRating !== null &&
+        (!signal.messageId || !storedFeedbackMessages.has(signal.messageId)),
+    );
     const report: WeeklyReport = {
       workspaceId,
       range,
       generatedAt: now,
-      totalSignals: signals.length,
-      successCount: signals.filter((signal) => signal.outcome === "success").length,
-      failureCount: signals.filter((signal) => signal.outcome === "failure").length,
-      partialCount: signals.filter((signal) => signal.outcome === "partial").length,
-      successRate: computeSuccessRate(signals),
-      mostFrequentFailurePoints: computeFailurePoints(signals),
-      slowestTools: computeSlowestTools(signals),
-      mostRejectedClaims: computeRejectedClaims(signals),
-      negativeFeedbackCount: signals.filter(
-        (signal) => signal.userRating === "negative"
-      ).length,
+      totalSignals: executionSignals.length,
+      successCount: executionSignals.filter((signal) => signal.outcome === "success").length,
+      failureCount: executionSignals.filter((signal) => signal.outcome === "failure").length,
+      partialCount: executionSignals.filter((signal) => signal.outcome === "partial").length,
+      successRate: computeSuccessRate(executionSignals),
+      mostFrequentFailurePoints: computeFailurePoints(executionSignals),
+      slowestTools: computeSlowestTools(executionSignals),
+      mostRejectedClaims: computeRejectedClaims(executionSignals),
+      negativeFeedbackCount:
+        storedFeedback.filter((item) => item.rating === "negative").length +
+        legacyFeedback.filter((signal) => signal.userRating === "negative").length,
     };
 
     await this._ports.reports.save(report);
@@ -470,7 +520,9 @@ export class SelfImprovementService implements SelfImprovementPipeline {
 
     const currentSuccessRate = computeSuccessRate(current);
     const previousSuccessRate = computeSuccessRate(previous);
-    const hasBaseline = previous.length > 0;
+    const currentExecutions = current.filter((signal) => signal.userRating === null);
+    const previousExecutions = previous.filter((signal) => signal.userRating === null);
+    const hasBaseline = previousExecutions.length > 0;
     const dropPoints = previousSuccessRate - currentSuccessRate;
     const dropRatio =
       previousSuccessRate > 0 ? dropPoints / previousSuccessRate : 0;
@@ -481,20 +533,32 @@ export class SelfImprovementService implements SelfImprovementPipeline {
       prevWeek,
       currentSuccessRate,
       previousSuccessRate,
-      currentSamples: current.length,
-      previousSamples: previous.length,
+      currentSamples: currentExecutions.length,
+      previousSamples: previousExecutions.length,
       dropPoints,
       dropRatio,
       hasBaseline,
-      regressed:
-        hasBaseline && dropPoints > REGRESSION_DROP_THRESHOLD_POINTS,
+      regressed: (() => {
+        if (!hasBaseline || dropPoints <= REGRESSION_DROP_THRESHOLD_POINTS) return false;
+        const currentSuccesses = currentExecutions.filter(
+          (signal) => signal.outcome === "success",
+        ).length;
+        const previousSuccesses = previousExecutions.filter(
+          (signal) => signal.outcome === "success",
+        ).length;
+        const currentInterval = wilsonInterval(currentSuccesses, currentExecutions.length);
+        const previousInterval = wilsonInterval(previousSuccesses, previousExecutions.length);
+        return currentInterval[1] < previousInterval[0];
+      })(),
     };
 
     // Req 6.4: the owner is notified as soon as the success rate of a pack
     // drops by more than ten points against the previous week.
     if (diff.regressed) {
       await this._ports.notifier.notifyRegression({
+        workspaceId,
         packId: diff.packId,
+        currentWeekStart: diff.currentWeek.start,
         currentSuccessRate: diff.currentSuccessRate,
         previousSuccessRate: diff.previousSuccessRate,
         dropPoints: diff.dropPoints,
@@ -524,6 +588,12 @@ export class SelfImprovementService implements SelfImprovementPipeline {
     }
 
     const recordId = this._idFactory();
+    // A caller-provided list of validated criterion IDs is metadata, not proof
+    // that behavioral evaluations ran. Keep every generated change inactive
+    // until an evaluation and an explicit approval/activation path exist.
+    const reviewReason =
+      "Automated behavioral evaluation and runtime activation are unavailable; owner review is required.";
+    const reviewConflicts = [...conflicts, reviewReason];
     const version: PlaybookVersion = {
       id: recordId,
       packId,
@@ -531,39 +601,27 @@ export class SelfImprovementService implements SelfImprovementPipeline {
       content: update.content,
       changeSource: "auto_improvement",
       changedBy: update.changedBy ?? null,
-      acceptanceCriteriaValidated: conflicts.length === 0,
+      acceptanceCriteriaValidated: false,
       rollbackOf: null,
       createdAt: now,
     };
 
     await this._ports.playbooks.insert(version);
 
-    if (conflicts.length > 0) {
-      await this._ports.reviews.request({
-        packId,
-        version: update.version,
-        conflicts,
-        rationale: update.rationale ?? "",
-        createdAt: now,
-      });
-      return {
-        applied: false,
-        packId,
-        version: null,
-        rejected: true,
-        conflicts,
-        reviewRequested: true,
-        recordId,
-      };
-    }
-
-    return {
-      applied: true,
+    await this._ports.reviews.request({
       packId,
       version: update.version,
+      conflicts: reviewConflicts,
+      rationale: update.rationale ?? "",
+      createdAt: now,
+    });
+    return {
+      applied: false,
+      packId,
+      version: null,
       rejected: false,
-      conflicts: [],
-      reviewRequested: false,
+      conflicts: reviewConflicts,
+      reviewRequested: true,
       recordId,
     };
   }

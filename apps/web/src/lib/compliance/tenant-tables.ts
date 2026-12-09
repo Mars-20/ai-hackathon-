@@ -118,6 +118,16 @@ export const TENANT_DATA_TABLES: readonly TenantTable[] = [
     erasureManaged: true,
   },
   {
+    tableName: "assistant_feedback",
+    scopeKind: "direct",
+    hopChain: [],
+    primaryKey: ["message_id"],
+    createdAtColumn: "created_at",
+    softDeleteColumn: "deleted_at",
+    retentionManaged: true,
+    erasureManaged: true,
+  },
+  {
     tableName: "improvement_weekly_reports",
     scopeKind: "direct",
     hopChain: [],

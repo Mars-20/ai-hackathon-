@@ -1248,7 +1248,11 @@
       "latencyColumn": "متوسط الاستجابة",
       "failuresColumn": "الإخفاقات",
       "negativeColumn": "سلبية",
-      "empty": "لا توجد إشارات مسجلة لهذه الفترة بعد."
+      "empty": "لا توجد إشارات مسجلة لهذه الفترة بعد.",
+      "weeklyReportsTitle": "سجل التحليل الأسبوعي",
+      "weeklyReportsEmpty": "لم تُنشأ تقارير أسبوعية بعد.",
+      "reportPeriodColumn": "الأسبوع",
+      "reportWorkspaceColumn": "مساحة العمل"
     },
     "mentors": {
       "title": "إدارة المرشدين",
