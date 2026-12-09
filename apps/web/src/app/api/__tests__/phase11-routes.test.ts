@@ -97,6 +97,7 @@ function cronRequest(path: string, secret: string | null = CRON_SECRET): NextReq
 function feedbackRequest(body: unknown): NextRequest {
   return new NextRequest("http://localhost/api/assistant/feedback", {
     method: "POST",
+    headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
 }

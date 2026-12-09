@@ -29,8 +29,10 @@ function applyFilters(rows: Row[], filters: Filter[]): Row[] {
           return Array.isArray(filter.val) && filter.val.includes(value);
         case "is":
           return filter.val === null
-            ? value !== null && value !== undefined
+            ? value === null || value === undefined
             : value === filter.val;
+        case "not_is":
+          return value !== null && value !== undefined;
         default:
           return true;
       }
@@ -51,9 +53,17 @@ function makeClient(rows: Row[]) {
         filters.push({ col, op: "gte", val });
         return builder;
       },
+      is: (col: string, val: unknown) => {
+        filters.push({ col, op: "is", val });
+        return builder;
+      },
+      is: (col: string, val: unknown) => {
+        filters.push({ col, op: "is", val });
+        return builder;
+      },
       lte: () => builder,
       not: (col: string, op: string, val: unknown) => {
-        filters.push({ col, op, val });
+        filters.push({ col, op: `not_${op}`, val });
         return builder;
       },
       order: () => builder,
