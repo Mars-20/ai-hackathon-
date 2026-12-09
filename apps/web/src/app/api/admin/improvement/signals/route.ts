@@ -28,9 +28,9 @@ export async function GET(request: NextRequest) {
     const rawDays = Number.parseInt(params.get("days") ?? "30", 10);
     const rawLimit = Number.parseInt(params.get("limit") ?? "1000", 10);
     const deps = await createQueryDeps(admin);
-    const signals = await queryImprovementSignals(deps, rawDays, rawLimit);
+    const data = await queryImprovementSignals(deps, rawDays, rawLimit);
     return new NextResponse(
-      JSON.stringify({ generatedAt: new Date().toISOString(), signals }, null, 2),
+      JSON.stringify({ generatedAt: new Date().toISOString(), ...data }, null, 2),
       {
         status: 200,
         headers: {

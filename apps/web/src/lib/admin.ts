@@ -110,6 +110,7 @@ export interface AdminQueryBuilder {
   gte(column: string, value: string): AdminQueryBuilder;
   lte(column: string, value: string): AdminQueryBuilder;
   not(column: string, operator: string, value: string | null): AdminQueryBuilder;
+  is(column: string, value: null): AdminQueryBuilder;
   order(column: string, options?: Record<string, boolean>): AdminQueryBuilder;
   limit(count: number): AdminQueryBuilder;
   range(from: number, to: number): AdminQueryBuilder;

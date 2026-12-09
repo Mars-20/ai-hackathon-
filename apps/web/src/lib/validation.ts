@@ -103,14 +103,10 @@ export const historyQuerySchema = z.object({
   to: isoDateStringSchema,
 });
 
-// The rating of one answer (Req 6.1, 6.3). `messageId` names the rated
-// answer — without it the signal can only be attributed to the whole
-// conversation. It stays optional so a rating of an answer that was never
-// stored (a stream that ended early) still works.
+// Feedback is attached to a persisted assistant answer so it can be deduped
+// and cannot be confused with an execution outcome.
 export const assistantFeedbackSchema = z.object({
-  sessionId: z.string().min(1).max(200),
-  messageId: z.string().min(1).max(200).optional(),
+  sessionId: z.string().uuid(),
+  messageId: z.string().uuid(),
   rating: z.enum(["positive", "negative"]),
-  toolName: z.string().min(1).max(120).optional(),
-  packId: z.string().min(1).max(120).optional(),
 });

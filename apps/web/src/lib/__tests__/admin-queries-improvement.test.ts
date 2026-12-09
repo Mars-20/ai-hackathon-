@@ -163,7 +163,7 @@ describe("admin improvement queries", () => {
     expect(overview.packs[0].total).toBe(2);
     expect(overview.packs[0].successRate).toBe(0.5);
     expect(overview.packs[0].failures).toBe(1);
-    expect(overview.packs[0].negativeFeedback).toBe(1);
+    expect(overview.kpis.negativeFeedback).toBe(1);
     expect(overview.packs[1].packId).toBe("brand-identity");
     expect(overview.packs[1].averageLatencyMs).toBe(300);
   });
@@ -217,10 +217,11 @@ describe("admin improvement queries", () => {
     ];
     const { deps: d } = deps(rows, "platform");
 
-    const signals = await queryImprovementSignals(d, 30, 10);
+    const result = await queryImprovementSignals(d, 30, 10);
 
-    expect(signals).toHaveLength(1);
-    expect(signals[0]).toMatchObject({
+    expect(result.signals).toHaveLength(1);
+    expect(result.truncated).toBe(false);
+    expect(result.signals[0]).toMatchObject({
       id: "s1",
       workspaceId: "w1",
       packId: "validation-copilot",
@@ -230,6 +231,6 @@ describe("admin improvement queries", () => {
       latencyMs: 40,
       costUsd: 1.25,
     });
-    expect(typeof signals[0].createdAt).toBe("string");
+    expect(typeof result.signals[0].createdAt).toBe("string");
   });
 });

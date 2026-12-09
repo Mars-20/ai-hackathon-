@@ -1248,7 +1248,11 @@
       "latencyColumn": "Avg latency",
       "failuresColumn": "Failures",
       "negativeColumn": "Negative",
-      "empty": "No signals recorded for this window yet."
+      "empty": "No signals recorded for this window yet.",
+      "weeklyReportsTitle": "Weekly analysis history",
+      "weeklyReportsEmpty": "No weekly reports have been generated yet.",
+      "reportPeriodColumn": "Week",
+      "reportWorkspaceColumn": "Workspace"
     },
     "mentors": {
       "title": "Mentor operations",
