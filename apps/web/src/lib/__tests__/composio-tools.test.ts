@@ -78,7 +78,7 @@ describe("Composio Integration Suite", () => {
 
   it("searchComposioTools queries tool router and structures results", async () => {
     global.fetch = vi.fn().mockImplementation(async (url: string) => {
-      if (url.includes("/tool_router/session") && !url.includes("/execute")) {
+      if (url.endsWith("/tool_router/session")) {
         return new Response(JSON.stringify({ session_id: "trs_mock_123" }), {
           status: 201,
           headers: { "Content-Type": "application/json" },
@@ -117,7 +117,7 @@ describe("Composio Integration Suite", () => {
 
   it("manageComposioConnections returns OAuth redirect url when auth needed", async () => {
     global.fetch = vi.fn().mockImplementation(async (url: string) => {
-      if (url.includes("/tool_router/session") && !url.includes("/execute")) {
+      if (url.endsWith("/tool_router/session")) {
         return new Response(JSON.stringify({ session_id: "trs_mock_123" }), {
           status: 201,
           headers: { "Content-Type": "application/json" },

@@ -137,9 +137,15 @@ describe("admin improvement queries", () => {
       row({
         id: "b",
         outcome: "failure",
-        user_rating: "negative",
+        user_rating: null,
         verifier_accepted: false,
         created_at: "2026-10-01T11:00:00.000Z",
+      }),
+      row({
+        id: "feedback",
+        user_rating: "negative",
+        message_id: "message-1",
+        created_at: "2026-10-01T12:00:00.000Z",
       }),
       row({
         id: "c",
