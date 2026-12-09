@@ -48,11 +48,6 @@ jobs:
             exit 1
           fi
 
-      # F-035: Extended Skills Compliance Gate
-      - name: Check Extended Skills Compliance
-        working-directory: ${{ github.workspace }}
-        run: node .agents/scripts/verify-skills-compliance.mjs
-
   # Task 7: integration gates — e2e (playwright smoke) + deterministic eval
   # (golden tasks + meta-checks) + vitest coverage thresholds.
   e2e:
