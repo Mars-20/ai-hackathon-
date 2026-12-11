@@ -1647,6 +1647,42 @@
       "assumptions": "Confirm critical assumptions before solving."
     }
   },
+  "landingExperience": {
+    "backToTop": "Back to top",
+    "getStarted": "Get started",
+    "eyebrow": "Built around your real need",
+    "disclaimer": "One clear next step. No inflated promises.",
+    "artCaption": "Clarity · Trust · Progress",
+    "questionBeingTested": "The question being tested",
+    "sections": {
+      "hero": "A clearer way forward",
+      "problem": "The friction",
+      "solution": "A focused answer",
+      "social_proof": "What we know so far",
+      "cta": "Take the next step",
+      "faq": "What you should know"
+    },
+    "consentEn": {
+      "demo": "I agree to be contacted by email to arrange a demo.",
+      "presale": "I agree to receive presale updates by email.",
+      "product": "I agree to receive product updates by email."
+    },
+    "consentAr": {
+      "demo": "أوافق على التواصل معي عبر البريد الإلكتروني لترتيب عرض تجريبي.",
+      "presale": "أوافق على استقبال تحديثات الطلب المسبق عبر البريد الإلكتروني.",
+      "product": "أوافق على استقبال تحديثات المنتج عبر البريد الإلكتروني."
+    },
+    "bilingualConsent": "{english} / {arabic}",
+    "emailAddress": "Your email address",
+    "sending": "Sending…",
+    "signupSuccess": "You’re on the list. Thank you.",
+    "signupError": "We couldn’t complete that. Please try again.",
+    "faqPrompt": "How do I know this is right for me?",
+    "evidenceLabel": "Copy reflects the evidence currently available",
+    "footerGrounding": "A validation page grounded in evidence",
+    "available": "Available now",
+    "preview": "Preview"
+  },
   "agents": {
     "hr": {
       "title": "HR Agent",
@@ -1731,6 +1767,13 @@
     },
     "landing": {
       "title": "Landing Page Agent",
+      "preview": {
+        "title": "Rendered page preview",
+        "description": "The published page uses this same live layout.",
+        "open": "Open published page ↗",
+        "publish": "Publish page",
+        "publishing": "Publishing…"
+      },
       "subtitle": "Generate conversion-optimised landing page sections from your validated value proposition.",
       "fields": {
         "valueProp": "Validated Value Proposition",

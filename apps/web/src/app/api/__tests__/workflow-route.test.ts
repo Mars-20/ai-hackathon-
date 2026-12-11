@@ -1,6 +1,22 @@
 import { describe, it, expect, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/supabase/server", () => ({
+  createServerSupabaseClient: vi.fn(async () => ({
+    auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: "test-user" } } }) },
+    from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) }) }),
+  })),
+  createServiceRoleClient: vi.fn(() => ({
+    from: () => {
+      const query: any = {
+        select: () => query,
+        eq: () => query,
+        maybeSingle: async () => ({ data: { id: "22222222-2222-4222-8222-222222222222", workspace_id: "11111111-1111-4111-8111-111111111111", owner_id: "test-user" }, error: null }),
+      };
+      return query;
+    },
+  })),
+}));
 
 import { NextRequest } from "next/server";
 import { GET, POST } from "../agent/workflow/route";

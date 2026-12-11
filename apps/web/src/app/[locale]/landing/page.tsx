@@ -216,16 +216,16 @@ export default function LandingDashboardPage() {
               <div className="glass overflow-hidden rounded-2xl border border-white/10">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-4 py-3">
                   <div>
-                    <p className="text-sm font-semibold text-slate-100">{isAr ? "معاينة الصفحة الفعلية" : "Rendered page preview"}</p>
-                    <p className="mt-1 text-xs text-slate-400">{isAr ? "ستظهر الصفحة المنشورة بهذا التصميم." : "The published page uses this same live layout."}</p>
+                    <p className="text-sm font-semibold text-slate-100">{t("preview.title")}</p>
+                    <p className="mt-1 text-xs text-slate-400">{t("preview.description")}</p>
                   </div>
                   {result.publishedUrl ? (
                     <a href={result.publishedUrl} target="_blank" rel="noreferrer" className="rounded-lg border border-emerald-400/30 px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-400/10">
-                      {isAr ? "فتح الصفحة المنشورة ↗" : "Open published page ↗"}
+                      {t("preview.open")}
                     </a>
                   ) : (
                     <button onClick={handlePublish} disabled={isPublishing} className="rounded-lg bg-brand-500 px-4 py-2 text-xs font-bold text-white transition hover:bg-brand-400 disabled:opacity-50">
-                      {isPublishing ? (isAr ? "جارٍ النشر…" : "Publishing…") : (isAr ? "نشر الصفحة" : "Publish page")}
+                      {isPublishing ? t("preview.publishing") : t("preview.publish")}
                     </button>
                   )}
                 </div>

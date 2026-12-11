@@ -78,12 +78,12 @@ const [socialResult, hrResult] = await parallel([
 
 phase("Summary");
 log("Brand voice extracted: " + (brandVoiceResult?.status === "unsupported" ? "no (adapter unavailable)" : brandVoiceResult ? "yes" : "no"));
-log("Landing page draft created: " + (landingPageResult?.status === "draft" ? landingPageResult.pageId : "none"));
+log("Landing page result: " + (landingPageResult?.status === "draft" ? "draft " + landingPageResult.pageId : landingPageResult?.status === "simulated" ? "simulated locally" : "none"));
 log("Social posts drafted: " + (socialResult?.status === "unsupported" ? "not run (adapter unavailable)" : socialResult?.postsGenerated ?? 0));
 log("HR question banks built: " + (hrResult?.status === "unsupported" ? "not run (adapter unavailable)" : hrResult?.skipped ? 0 : hrResult?.banksBuilt ?? 0));
 
 return {
-  status: socialResult?.status === "unsupported" || hrResult?.status === "unsupported" || brandVoiceResult?.status === "unsupported" ? "partial" : "completed",
+  status: socialResult?.status === "unsupported" || hrResult?.status === "unsupported" || brandVoiceResult?.status === "unsupported" || landingPageResult?.status === "simulated" ? "partial" : "completed",
   brandVoice: brandVoiceResult,
   landingPage: landingPageResult,
   socialPosts: socialResult,

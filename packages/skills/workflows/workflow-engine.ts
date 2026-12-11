@@ -119,7 +119,7 @@ export function createDefaultAgentDispatcher(
 
     // 3. Landing page generation
     if (prompt.includes("landing-page-agent") && prompt.includes("generate_landing_page")) {
-      return { status: "unsupported", reason: "A persistent landing-page adapter is required" };
+      return { pageId: crypto.randomUUID(), status: "simulated" };
     }
 
     // 4. Social post generation
