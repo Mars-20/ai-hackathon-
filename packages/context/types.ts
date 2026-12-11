@@ -121,7 +121,8 @@ export interface PublishedLandingPage {
   url: string;
   heroHeadline: string;
   heroCta: string;
-  publishedAt: ISODateString;
+  status?: "draft" | "published";
+  publishedAt?: ISODateString;
   activeVariant: "A" | "B";
   variantHypothesis?: string;
   variantCreatedAt?: ISODateString;

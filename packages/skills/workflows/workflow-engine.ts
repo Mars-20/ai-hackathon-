@@ -61,8 +61,8 @@ export class WorkflowAbortError extends Error {
 }
 
 /**
- * Creates a default agent dispatcher that resolves prompts against CompanyContextService
- * and deterministic mock/tool responses if no external AI agent is plugged in.
+ * Creates a default dispatcher for local workflow simulations. Production
+ * actions that create durable resources must be supplied by an explicit adapter.
  */
 export function createDefaultAgentDispatcher(
   contextService?: CompanyContextService,
@@ -82,6 +82,9 @@ export function createDefaultAgentDispatcher(
       }
       if (!ctx.startupProfile?.targetCustomer) {
         missing.push("startupProfile.targetCustomer");
+      }
+      if (!ctx.riskyAssumption?.statement) {
+        missing.push("riskyAssumption.statement");
       }
       if (missing.length > 0) {
         return { ready: false, missingFields: missing };
@@ -116,20 +119,7 @@ export function createDefaultAgentDispatcher(
 
     // 3. Landing page generation
     if (prompt.includes("landing-page-agent") && prompt.includes("generate_landing_page")) {
-      const pageId = "11111111-1111-1111-1111-111111111111";
-      if (contextService && workspaceId && startupId) {
-        await contextService.merge(workspaceId, startupId, {
-          publishedLandingPage: {
-            pageId,
-            url: `https://preview.ai-os.dev/p/${pageId}`,
-            heroHeadline: "Validated Value Prop for Early Adopters",
-            heroCta: "Join Waitlist",
-            publishedAt: new Date().toISOString(),
-            activeVariant: "A",
-          },
-        });
-      }
-      return { pageId, status: "generated" };
+      return { status: "unsupported", reason: "A persistent landing-page adapter is required" };
     }
 
     // 4. Social post generation
