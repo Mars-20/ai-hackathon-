@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { resolveAgentRequestIdentity } from "@/lib/agent/delegated-request";
 import { checkRateLimit, resolveRateLimitKey, getClientIp } from "@/lib/rate-limit";
 import { checkSkillEnabled } from "@/lib/skill-registry";
 import { resolveEffectiveWorkspaceId } from "@/lib/agent-workspace";
@@ -40,14 +40,14 @@ const requestSchema = z.discriminatedUnion("action", [
 
 export async function POST(req: NextRequest) {
   // Auth gate
-  const supabase = await createServerSupabaseClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) {
+  const identity = await resolveAgentRequestIdentity(req);
+  if (!identity) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const { supabase, user } = identity;
 
   // Resolve workspace
-  const workspaceId = await resolveEffectiveWorkspaceId(supabase, user.id, "");
+  const workspaceId = identity.workspaceId ?? await resolveEffectiveWorkspaceId(supabase, user.id, "");
   if (!workspaceId) {
     return NextResponse.json({ error: "No workspace found" }, { status: 400 });
   }
@@ -67,7 +67,11 @@ export async function POST(req: NextRequest) {
   }
 
   // Rate limit by user ID
-  const rateLimitKey = resolveRateLimitKey({ userId: user.id, ip: getClientIp(req.headers), route: "agent" });
+  const rateLimitKey = resolveRateLimitKey({
+    userId: user.id,
+    ip: getClientIp(req.headers),
+    route: "/api/agent/decision-compass",
+  });
   const rl = await checkRateLimit({ key: rateLimitKey });
   if (rl.limited) {
     return NextResponse.json(
@@ -130,15 +134,19 @@ export async function POST(req: NextRequest) {
     }
 
     // Write trace event
-    await supabase.from("trace_events").insert({
-      workspace_id: null, // anonymous trace; workspace resolved in full pipeline
-      tool_name: `decision_compass_${action}`,
-      input_summary: action,
-      result_summary: "ok",
-      cost_usd: 0,
-      latency_ms: Date.now() - startMs,
-      user_id: user.id,
-    }).throwOnError().then(() => undefined, () => undefined);
+    try {
+      await supabase.from("trace_events").insert({
+        workspace_id: workspaceId,
+        tool_name: `decision_compass_${action}`,
+        input_summary: action,
+        result_summary: "ok",
+        cost_usd: 0,
+        latency_ms: Date.now() - startMs,
+        user_id: user.id,
+      }).throwOnError();
+    } catch {
+      // Trace persistence is best-effort and must not fail the tool response.
+    }
 
     return NextResponse.json({ result });
   } catch (err: unknown) {

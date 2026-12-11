@@ -1,6 +1,23 @@
 import { describe, it, expect, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/agent/delegated-request", () => ({
+  resolveAgentRequestIdentity: vi.fn(async () => ({
+    supabase: {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            eq: () => ({ maybeSingle: async () => ({ data: { id: "22222222-2222-4222-8222-222222222222" }, error: null }) }),
+            maybeSingle: async () => ({ data: { id: "22222222-2222-4222-8222-222222222222" }, error: null }),
+          }),
+        }),
+      }),
+    },
+    user: { id: "11111111-1111-4111-8111-111111111111" },
+    workspaceId: "11111111-1111-4111-8111-111111111111",
+    delegated: true,
+  })),
+}));
 
 import { NextRequest } from "next/server";
 import { GET, POST } from "../agent/workflow/route";

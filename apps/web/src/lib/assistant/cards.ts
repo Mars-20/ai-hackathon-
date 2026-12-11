@@ -4,6 +4,8 @@
 
 /** Prefix marking a tool row as an unconfirmed destructive proposal. */
 export const PROPOSED_ACTION_PREFIX = "PROPOSED_ACTION: ";
+/** Prefix for a confirmation claimed by one server request. */
+export const EXECUTING_ACTION_PREFIX = "EXECUTING_ACTION: ";
 
 /** Suffix marking a tool row as reverted via undo. */
 export const UNDONE_SUFFIX = " (undone)";
@@ -74,15 +76,18 @@ export function shapeToolCard(
   opts?: { url?: string; error?: boolean; messageId?: string; deterministic?: DeterministicPayload }
 ): ShapedToolCard {
   const needsConfirm = isProposalContent(content);
+  const executing = content.startsWith(EXECUTING_ACTION_PREFIX);
   const undone = !needsConfirm && isUndoneContent(content);
-  const result_summary = needsConfirm
+  const result_summary = executing
+    ? "Action is still processing or its final result could not be saved. Check the destination before submitting it again."
+    : needsConfirm
     ? content.slice(PROPOSED_ACTION_PREFIX.length)
     : content;
   return {
     tool,
     result_summary,
     ...(opts?.url ? { url: opts.url } : {}),
-    ...(opts?.error ? { error: true } : {}),
+    ...(opts?.error || executing ? { error: true } : {}),
     ...(opts?.messageId ? { messageId: opts.messageId } : {}),
     ...(needsConfirm ? { needsConfirm: true as const } : {}),
     ...(undone ? { undone: true as const } : {}),

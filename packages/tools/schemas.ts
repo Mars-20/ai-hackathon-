@@ -159,6 +159,14 @@ const composioRemoteBashArgs = z.object({
   command: z.string().min(1).max(2000),
 });
 
+// Internal assistant-to-agent handoff. The receiving route applies its own
+// strict action schema and signed workspace identity before executing.
+const delegatePlatformAgentArgs = z.object({
+  agent_id: z.enum(["decision_compass", "landing_page", "media_360", "real_estate", "social_media", "tax_relief", "hr", "workflow"]),
+  action: z.string().min(1).max(80),
+  payload: z.record(z.string(), z.unknown()).default({}),
+});
+
 export const TOOL_SCHEMAS = {
   run_validation: runValidationArgs,
   save_memory: saveMemoryArgs,
@@ -183,6 +191,7 @@ export const TOOL_SCHEMAS = {
   composio_execute_action: composioExecuteActionArgs,
   composio_list_toolkits: composioListToolkitsArgs,
   composio_remote_bash: composioRemoteBashArgs,
+  delegate_platform_agent: delegatePlatformAgentArgs,
 } as const;
 
 export type ToolName = keyof typeof TOOL_SCHEMAS;
@@ -209,6 +218,7 @@ export const TOOL_NAMES: ToolName[] = [
   "composio_execute_action",
   "composio_list_toolkits",
   "composio_remote_bash",
+  "delegate_platform_agent",
 ];
 
 // Const object, NOT enum: enums break isolatedModules (tsconfig:20).
@@ -247,6 +257,7 @@ export const FAMILY_OF: Record<ToolName, ToolFamily> = {
   composio_execute_action: "general",
   composio_list_toolkits: "general",
   composio_remote_bash: "general",
+  delegate_platform_agent: "general",
 };
 
 // ── Extended family map for agent sub-routes ──────────────────────────────────

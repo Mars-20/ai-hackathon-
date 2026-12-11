@@ -47,14 +47,16 @@ export const TOOL_SCHEMAS = {
 
 export type AssistantToolName = keyof typeof TOOL_SCHEMAS;
 
-/** Tools that mutate user data or act on external systems. These calls are
- * never executed from chat directly — the server emits them as proposals
- * and the user confirms in the UI (Project C).
+/** Tools that mutate or delete EXISTING user rows (vs additive tools that
+ * only create). Destructive calls are never executed from chat directly —
+ * the server emits them as proposals and the user confirms in the UI
+ * (Project C). Additive tools execute immediately and offer undo instead.
  * Future delete_* tools (Project A) join this set and inherit the loop. */
 export const DESTRUCTIVE_ASSISTANT_TOOLS: AssistantToolName[] = [
   "update_experiment",
   "composio_execute_action",
   "composio_remote_bash",
+  "delegate_platform_agent",
 ];
 
 export function isDestructiveAssistantTool(name: string): boolean {
@@ -183,7 +185,7 @@ export function buildAssistantSystemInstruction(systemPrompt: string, context: s
 
 You are a grounded product assistant. Reply ONLY with valid JSON:
 {"reply": string, "citations": [{"kind": string, "id": string, "label": string}], "tool_calls": [{"name": string, "args": object}]}
-Rules: every factual claim about the user's data MUST cite a row id from the context below; with no supporting rows, say so explicitly and propose no tool. When the user provides new inputs, metrics, updates, corrections, or instructions, actively listen, acknowledge, incorporate their updates, and reason with their stated numbers. ${SAVE_MEMORY_TRIGGER} Tools marked destructive or external-action tools must be proposed normally — the server holds them for user confirmation instead of executing them directly.
+Rules: every factual claim about the user's data MUST cite a row id from the context below; with no supporting rows, say so explicitly and propose no tool. When the user provides new inputs, metrics, updates, corrections, or instructions, actively listen, acknowledge, incorporate their updates, and reason with their stated numbers. ${SAVE_MEMORY_TRIGGER} Tools marked destructive or capable of external actions must be proposed normally — the server holds them for user confirmation instead of executing them directly.
 Citation markers: inside "reply", mark each cited claim INLINE with a marker whose letter matches the citation kind — [S#] startup, [A#] assumption, [E#] evidence, [D#] decision, [M#] memory (numbered in order of first use: [S1], [E1]…). The "citations" array MUST contain one entry per marker with the identical label (e.g. label "S1" for marker [S1]) and the cited row's id. Available tools:
 ${toolCatalog()}
 Workspace and conversation context:
@@ -293,6 +295,21 @@ function toolCatalog(): string {
       },
       composio_remote_bash: {
         command: "string — shell command to execute in secure Composio remote sandbox",
+      },
+      delegate_platform_agent: {
+        agent_id: "decision_compass|landing_page|media_360|real_estate|social_media|tax_relief|hr|workflow",
+        actions: {
+          decision_compass: "analyze_strategic_options|run_swot_analysis|build_okr_alignment|compute_cost_benefit|run_sensitivity_analysis|collect_stakeholder_votes|track_decision_outcome|simulate_monte_carlo",
+          landing_page: "generate_landing_page|audit_conversion|record_lead_capture|generate_ab_variant|compute_conversion_metrics",
+          media_360: "analyze_sentiment|detect_crisis_signal|compute_share_of_voice|ingest_ads_campaign|compute_ads_roi|monitor_brand_mentions|schedule_monitoring_job",
+          real_estate: "find_comparables|compute_cma_value|compute_cap_rate_value|compute_dcf_value|compute_replacement_cost|aggregate_valuation|assess_investment_risk",
+          social_media: "extract_brand_voice|generate_platform_post|build_content_calendar|analyze_engagement|draft_auto_reply",
+          tax_relief: "lookup_tax_rules|identify_applicable_reliefs|compute_tax_liability|parse_financial_document|generate_compliance_calendar",
+          hr: "write_job_description|build_question_bank|validate_question|score_response|synthesize_feedback|draft_offer_letter",
+          workflow: "run_full_launch_workflow (payload: {timeout_ms?: number}; requires a selected company)",
+        },
+        payload: "The exact arguments required by the chosen action; use only user-provided or workspace-grounded data.",
+        note: "Specialist work is routed through its platform API and requires your confirmation before execution.",
       },
     },
     null,

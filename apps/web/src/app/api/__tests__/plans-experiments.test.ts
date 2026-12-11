@@ -95,6 +95,11 @@ class FQ {
     return this.src().filter((r) => this.filters.every((f) => r[f.col] === f.val));
   }
   async maybeSingle(): Promise<{ data: Row | null; error: null }> {
+    if (this.updatePatch) {
+      const rows = this.rows();
+      for (const r of rows) Object.assign(r, this.updatePatch);
+      return { data: rows[0] ?? null, error: null };
+    }
     const rows = this.rows();
     return { data: rows[0] ?? null, error: null };
   }
@@ -264,7 +269,7 @@ describe("update_experiment scoping (Task 6b)", () => {
     ctx.tools = defaultTools(ctx.db, ctx.admin);
     const res = await handleToolAction(ctx, { action: "confirm", message_id: M_PROP_3 });
     const { status, json } = await body(res);
-    expect(status).toBe(200);
+    expect(status, JSON.stringify(json)).toBe(200);
     expect((json.card as Row).result_summary).toBe(`Experiment updated (${EXP_ID})`);
     expect(full.experiments).toHaveLength(1);
     expect(full.experiments[0].status).toBe("running");

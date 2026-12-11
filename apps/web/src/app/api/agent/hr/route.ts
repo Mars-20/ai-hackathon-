@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { resolveAgentRequestIdentity } from "@/lib/agent/delegated-request";
 import { z } from "zod";
 import { apiSuccess, apiError, apiRateLimited } from "@/lib/api-response";
 import { checkRateLimit, resolveRateLimitKey, getClientIp } from "@/lib/rate-limit";
@@ -63,18 +64,18 @@ function computeStarScore(response: string, rubricPassCriteria: string): number 
 
   // STAR element signals — each worth up to 25 points
   const situationSignals = [
-    "when i", "at my previous", "in my previous", "in my last", "i was working", "the situation was",
+    "when i", "at my previous", "in my last", "i was working", "the situation was",
     "while at", "during my time", "i was responsible", "the project involved",
     "عندما كنت", "في وظيفتي السابقة", "كنت أعمل", "في مشروع",
   ];
   const taskSignals = [
     "my role was", "i needed to", "my task was", "i was asked to", "i had to",
-    "it was my responsibility", "the goal was", "i was assigned", "had a bottleneck", "we had a postgres bottleneck",
+    "it was my responsibility", "the goal was", "i was assigned",
     "دوري كان", "كان علي", "مهمتي كانت", "كنت مسؤولاً عن",
   ];
   const actionSignals = [
     "i decided", "i took", "i implemented", "i built", "i led", "i created",
-    "i designed", "i reached out", "i analysed", "i analyzed", "i added", "i resolved", "i introduced",
+    "i designed", "i reached out", "i analysed", "i resolved", "i introduced",
     "قررت", "نفذت", "بنيت", "قدت", "أنشأت", "صممت", "حللت",
   ];
   const resultSignals = [
@@ -277,12 +278,11 @@ function adaptHrUiPayload(rawBody: unknown): unknown {
 
 export async function POST(req: NextRequest) {
   // ── 1. Authentication — must be first; unauthenticated callers get 401 ──────
-  const { createServerSupabaseClient } = await import("@/lib/supabase/server");
-  const supabase = await createServerSupabaseClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) {
+  const identity = await resolveAgentRequestIdentity(req);
+  if (!identity) {
     return apiError("UNAUTHORIZED", "Authentication required", { status: 401 });
   }
+  const { supabase, user } = identity;
 
   // ── 2. Rate limiting — keyed by authenticated user id ──────────────────────
   const ip = getClientIp(req.headers);

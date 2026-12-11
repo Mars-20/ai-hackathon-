@@ -132,7 +132,7 @@ describe("HR Agent API Route (/api/agent/hr)", () => {
           interview_stage: "technical",
           question: "Tell me about how you handled high throughput database queries.",
           candidate_response:
-            "In my previous company, we had a Postgres bottleneck under 50k rpm. I analyzed slow queries with pg_stat_statements, added composite B-tree indexes, and introduced a Redis caching tier that reduced query p95 latency by 85%.",
+            "At my previous company, my role was to fix a Postgres bottleneck under 50k rpm. I implemented a process to analyze slow queries with pg_stat_statements, added composite B-tree indexes, and introduced a Redis caching tier. As a result, query p95 latency dropped by 85%.",
           evaluation_dimension: "Database Optimization",
           rubric_pass_criteria: "Understands profiling, indexing, and caching tradeoffs",
         },

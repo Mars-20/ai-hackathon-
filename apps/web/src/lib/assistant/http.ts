@@ -40,6 +40,7 @@ import {
 } from "@/lib/experiments";
 import {
   PROPOSED_ACTION_PREFIX,
+  EXECUTING_ACTION_PREFIX,
   UNDONE_SUFFIX,
   packToolArgsForPersist,
   shapeToolCard,
@@ -57,6 +58,7 @@ import {
   autoSaveDecisionMemory,
 } from "./task-planner";
 import { buildAssistantSessionSummary } from "./session-context";
+import type { PlatformAgentCall, PlatformAgentDelegate } from "./agent-delegation";
 import type {
   ImprovementRecorder,
   SessionContextLoader,
@@ -115,6 +117,7 @@ const postSchema = z.object({
   conversation_id: UUID.optional(),
   client_message_id: UUID,
   message: z.string().min(1).max(MESSAGE_MAX),
+  workspace_id: UUID.optional(),
   locale: z.enum(["ar", "en"]).optional(),
 });
 
@@ -245,6 +248,10 @@ export interface AssistantTools {
     userId: string,
     args: { command: string }
   ): Promise<{ summary: string; deterministic?: DeterministicPayload }>;
+  delegatePlatformAgent?(
+    userId: string,
+    call: PlatformAgentCall
+  ): Promise<{ summary: string; result: unknown }>;
 }
 
 export interface AssistantGrounding {
@@ -299,6 +306,7 @@ const TOOL_OWNERS: Record<ToolName, { owner: ToolOwner; advertised: boolean }> =
   composio_execute_action: { owner: "tools-gateway", advertised: true },
   composio_list_toolkits: { owner: "tools-gateway", advertised: true },
   composio_remote_bash: { owner: "tools-gateway", advertised: true },
+  delegate_platform_agent: { owner: "tools-gateway", advertised: true },
 };
 
 function familyOfTool(name: string): ToolFamily {
@@ -422,6 +430,12 @@ function argsTextForSweep(args: unknown): string {
 
 export interface AssistantHttpContext {
   userId: string;
+  /** Trusted workspace selected by the authenticated caller (never from chat input). */
+  workspaceId?: string | null;
+  /** Optional company selection, validated against that workspace in the route. */
+  startupId?: string | null;
+  /** Secure server-side adapter for existing specialist agent routes. */
+  delegateAgent?: PlatformAgentDelegate;
   /** User-scoped client (RLS). */
   db: SupabaseClient;
   /** Service-role client (quota RPCs, entitlement reads). */
@@ -492,6 +506,8 @@ interface ConvRow {
   id: string;
   user_id: string;
   title: string;
+  workspace_id?: string | null;
+  startup_id?: string | null;
 }
 
 /** Owned evidence rows for the critic (claim + source_url + grounding_status,
@@ -589,14 +605,14 @@ async function getOwnedConversation(
 ): Promise<ConvRow | null> {
   const { data } = await db
     .from("assistant_conversations")
-    .select("id,user_id,title")
+    .select("id,user_id,title,workspace_id,startup_id")
     .eq("id", id)
     .eq("user_id", userId)
     .maybeSingle();
   return (data as unknown as ConvRow | null) ?? null;
 }
 
-async function defaultGrounding(userId: string, db: SupabaseClient): Promise<AssistantGrounding> {
+async function defaultGrounding(userId: string, db: SupabaseClient, workspaceId?: string | null, startupId?: string | null): Promise<AssistantGrounding> {
   void userId;
   void db;
   return {
@@ -604,17 +620,23 @@ async function defaultGrounding(userId: string, db: SupabaseClient): Promise<Ass
     startups: async (uid) => {
       // Extended select first; pre-migration-0016 fallback to legacy
       // columns so grounding never degrades on old schemas.
-      const extended = (await db
+      let extendedQuery = db
         .from("startups")
         .select("id,name,one_liner,domain,stage,stage_track,stage_order")
         .eq("owner_id", uid)
-        .limit(50)) as unknown as { data: StartupBrief[] | null };
+        .limit(50);
+      if (workspaceId) extendedQuery = extendedQuery.eq("workspace_id", workspaceId);
+      if (startupId) extendedQuery = extendedQuery.eq("id", startupId);
+      const extended = (await extendedQuery) as unknown as { data: StartupBrief[] | null };
       if (extended.data) return extended.data;
-      const { data } = await db
+      let legacyQuery = db
         .from("startups")
         .select("id,name,one_liner,domain,stage")
         .eq("owner_id", uid)
         .limit(50);
+      if (workspaceId) legacyQuery = legacyQuery.eq("workspace_id", workspaceId);
+      if (startupId) legacyQuery = legacyQuery.eq("id", startupId);
+      const { data } = await legacyQuery;
       return ((data ?? []) as unknown as StartupBrief[]);
     },
   };
@@ -627,6 +649,15 @@ function proposalSummary(tc: AssistantToolCall): string {
     const patch = (tc.args.patch ?? {}) as Record<string, unknown>;
     const bits = Object.keys(patch).join(", ");
     return `Update experiment ${String(tc.args.experiment_id ?? "?")} (${bits || "patch"})`;
+  }
+  if (tc.name === "delegate_platform_agent") {
+    const agent = String(tc.args.agent_id ?? "specialist");
+    const action = String(tc.args.action ?? "task");
+    const payload = tc.args.payload && typeof tc.args.payload === "object"
+      ? JSON.stringify(tc.args.payload)
+      : "{}";
+    const preview = payload.length > 1200 ? `${payload.slice(0, 1200)}…` : payload;
+    return `Send ${agent}.${action} for confirmation with payload: ${preview}`;
   }
   return `Apply ${tc.name}`;
 }
@@ -820,6 +851,19 @@ export async function executeAssistantToolCall(
       summary: r.summary,
       ...(r.deterministic ? { deterministic: r.deterministic } : {}),
     };
+  } else if (tc.name === "delegate_platform_agent") {
+    const call = TOOL_SCHEMAS.delegate_platform_agent.parse(tc.args) as PlatformAgentCall;
+    if (!tools.delegatePlatformAgent) {
+      throw new Error("Specialist agent delegation is unavailable in this context");
+    }
+    const delegated = await tools.delegatePlatformAgent(userId, call);
+    return {
+      summary: delegated.summary,
+      deterministic: {
+        kind: "code",
+        code: JSON.stringify(delegated.result, null, 2).slice(0, 6000),
+      },
+    };
   } else {
     // Trailing-else guard (Task 6a): unknown / still-unwired tools NEVER
     // fall through to a wrong card. Callers check advertised-ness BEFORE
@@ -895,7 +939,14 @@ function toGuardDb(admin: SupabaseClient): GuardDb {
 /** Exported for the delegate-parity tests (gateway branches must stay thin
  * over the packages/tools fns); production callers reach it via
  * `ctx.tools ?? defaultTools(ctx.db, ctx.admin)`. */
-export function defaultTools(db: SupabaseClient, admin: SupabaseClient, locale: AiLocale = "en"): AssistantTools {
+export function defaultTools(
+  db: SupabaseClient,
+  admin: SupabaseClient,
+  locale: AiLocale = "en",
+  workspaceId?: string | null,
+  startupId?: string | null,
+  delegateAgent?: PlatformAgentDelegate
+): AssistantTools {
   // Bilingual column labels for Composio tool-result tables
   const isAr = locale === "ar";
   const lbl = {
@@ -949,13 +1000,13 @@ export function defaultTools(db: SupabaseClient, admin: SupabaseClient, locale: 
           "runValidation does not persist uploaded_data in v1 (no carrier column); resubmit with idea only"
         );
       }
-      const workspaceId = await resolveEffectiveWorkspaceId(db, userId, "");
-      if (!workspaceId) throw new Error("No workspace available for validation");
+      const effectiveWorkspaceId = await resolveEffectiveWorkspaceId(db, userId, workspaceId ?? "");
+      if (!effectiveWorkspaceId) throw new Error("No workspace available for validation");
       const id = crypto.randomUUID();
       const idea = args.idea.trim();
       const { error } = await db.from("startups").insert({
         id,
-        workspace_id: workspaceId,
+        workspace_id: effectiveWorkspaceId,
         owner_id: userId,
         name: idea.slice(0, 120),
         one_liner: idea.slice(0, 280),
@@ -1137,6 +1188,10 @@ export function defaultTools(db: SupabaseClient, admin: SupabaseClient, locale: 
           },
         },
       };
+    },
+    delegatePlatformAgent: async (userId, call) => {
+      if (!delegateAgent || !workspaceId) throw new Error("Specialist delegation is unavailable without a verified workspace");
+      return delegateAgent(userId, workspaceId, startupId ?? null, call);
     },
   };
 }
@@ -1372,6 +1427,10 @@ export async function handleAssistantPost(
   if (conversation_id) {
     conversation = await getOwnedConversation(ctx.db, ctx.userId, conversation_id);
     if (!conversation) return json({ error: "Forbidden", code: "FORBIDDEN" }, 403);
+    if (ctx.workspaceId && (
+      conversation.workspace_id !== ctx.workspaceId ||
+      (conversation.startup_id ?? null) !== (ctx.startupId ?? null)
+    )) return json({ error: "Conversation context changed", code: "CONTEXT_CHANGED" }, 409);
   } else {
     // Double-submit of a new-chat request: same client id already persisted?
     const ownConvos = (await ctx.db
@@ -1440,9 +1499,17 @@ export async function handleAssistantPost(
         id,
         user_id: ctx.userId,
         title: message.slice(0, 60),
+        workspace_id: ctx.workspaceId ?? null,
+        startup_id: ctx.startupId ?? null,
       });
       if (error) return json({ error: "Could not start conversation", code: "INVALID" }, 400);
-      conversation = { id, user_id: ctx.userId, title: message.slice(0, 60) };
+      conversation = {
+        id,
+        user_id: ctx.userId,
+        title: message.slice(0, 60),
+        workspace_id: ctx.workspaceId ?? null,
+        startup_id: ctx.startupId ?? null,
+      };
       isNew = true;
     }
   }
@@ -1542,7 +1609,7 @@ export async function handleAssistantPost(
   const workspaceId = await resolveEffectiveWorkspaceId(
     ctx.db,
     ctx.userId,
-    ""
+    ctx.workspaceId ?? ""
   ).catch(() => null);
   const contextPoints = isNew
     ? await loadSessionContextPoints(ctx, workspaceId, message)
@@ -1552,8 +1619,8 @@ export async function handleAssistantPost(
   // Task 6c Step-3: every user-content→prompt insertion below goes through
   // toUntrustedField (sanitize → 500-char per-field cap → <untrusted>
   // boundary). Persistence keeps the un-tagged safeMessage (wire-only tags).
-  const grounding = ctx.grounding ?? (await defaultGrounding(ctx.userId, ctx.db));
-  const tools = ctx.tools ?? defaultTools(ctx.db, ctx.admin, effectiveLocale);
+  const grounding = ctx.grounding ?? (await defaultGrounding(ctx.userId, ctx.db, workspaceId, ctx.startupId));
+  const tools = ctx.tools ?? defaultTools(ctx.db, ctx.admin, effectiveLocale, workspaceId, ctx.startupId, ctx.delegateAgent);
   const compiledRaw = await grounding.compiled(ctx.userId, message).catch(() => "");
   const startups = await grounding.startups(ctx.userId).catch(() => []);
   const { data: historyRows } = (await ctx.db
@@ -1723,6 +1790,47 @@ export async function handleAssistantPost(
       );
       toolEvents.push(denied.event);
       continue;
+    }
+    // Telegram supplies a trusted, membership-checked workspace in ctx.
+    // Recheck every model-provided company reference at the execution edge;
+    // prompt grounding alone is not an authorization boundary.
+    if (ctx.workspaceId) {
+      const requestedStartupIds = [
+        tc.args.startup_id,
+        ...(Array.isArray(tc.args.startup_ids) ? tc.args.startup_ids : []),
+      ].filter((id): id is string => typeof id === "string");
+      let inWorkspace = true;
+      if (requestedStartupIds.length) {
+        if (ctx.startupId && requestedStartupIds.some((id) => id !== ctx.startupId)) {
+          inWorkspace = false;
+        } else {
+          const { data: matches, error: scopeError } = await ctx.admin
+            .from("startups")
+            .select("id")
+            .eq("workspace_id", ctx.workspaceId)
+            .in("id", [...new Set(requestedStartupIds)]);
+          inWorkspace = !scopeError && (matches?.length ?? 0) === new Set(requestedStartupIds).size;
+        }
+      }
+      if (inWorkspace && typeof tc.args.experiment_id === "string") {
+        const { data: experiment, error: scopeError } = await ctx.admin
+          .from("experiments")
+          .select("id,workspace_id")
+          .eq("id", tc.args.experiment_id)
+          .maybeSingle();
+        inWorkspace = !scopeError && experiment?.workspace_id === ctx.workspaceId;
+      }
+      if (!inWorkspace) {
+        const denied = await persistDeniedToolCall(
+          ctx.db,
+          conversation.id,
+          tc.name,
+          "Action denied: this company or experiment is outside the selected workspace.",
+          tc.args
+        );
+        toolEvents.push(denied.event);
+        continue;
+      }
     }
     // Redacted once, reused for the trace payload, the persisted row, and
     // the SSE event (spec §5 requires `args` on tool events).
@@ -2175,6 +2283,20 @@ const FAILED_PREFIX = "Action failed:";
 const SAVE_RE = /^Saved to memory \(([0-9a-fA-F-]{36})\)$/;
 const CREATED_RE = /^Experiment created \(([0-9a-fA-F-]{36})\)$/;
 
+async function releaseProposalClaim(
+  db: SupabaseClient,
+  row: ToolMessageRow,
+  executingContent: string
+): Promise<boolean> {
+  const { data, error } = await db.from("assistant_messages")
+    .update({ content: row.content })
+    .eq("id", row.id)
+    .eq("content", executingContent)
+    .select("id")
+    .maybeSingle();
+  return !error && !!data;
+}
+
 /** Interactive action cards (Project C): retry failed tools, confirm
  * destructive proposals, undo additive tools. Operates on persisted tool
  * rows only; every branch re-validates ownership + args server-side (the
@@ -2198,10 +2320,23 @@ export async function handleToolAction(
   if (!row) return json({ error: "Not found", code: "NOT_FOUND" }, 404);
   const conversation = await getOwnedConversation(ctx.db, ctx.userId, row.conversation_id);
   if (!conversation) return json({ error: "Forbidden", code: "FORBIDDEN" }, 403);
+  if (ctx.workspaceId && (
+    conversation.workspace_id !== ctx.workspaceId ||
+    (conversation.startup_id ?? null) !== (ctx.startupId ?? null)
+  )) {
+    return json({ error: "Assistant workspace changed", code: "CONTEXT_CHANGED" }, 409);
+  }
   if (row.role !== "tool" || typeof row.tool_name !== "string") {
     return json({ error: "Not a tool row", code: "NOT_TOOL_ROW" }, 422);
   }
-  const tools = ctx.tools ?? defaultTools(ctx.db, ctx.admin, resolveLocale(undefined, ctx.cookieLocale));
+  const tools = ctx.tools ?? defaultTools(
+    ctx.db,
+    ctx.admin,
+    resolveLocale(undefined, ctx.cookieLocale),
+    ctx.workspaceId ?? conversation.workspace_id,
+    ctx.startupId ?? conversation.startup_id ?? null,
+    ctx.delegateAgent
+  );
   if (action === "retry") {
     // Split-brain serialization (Task 6b): a concurrent retry of the same
     // row awaits the leader's execution and returns a clone of its card.
@@ -2504,11 +2639,27 @@ async function confirmToolRow(
   } catch {
     return json({ error: "Stored args no longer valid", code: "INVALID_ARGS" }, 422);
   }
+  // Claim the pending proposal atomically before consuming quota or executing
+  // any external side effect. Concurrent browser clicks and Telegram retries
+  // can only let one request transition the row from its exact pending value.
+  const executingContent = `${EXECUTING_ACTION_PREFIX}${row.content.slice(PROPOSED_ACTION_PREFIX.length)}`;
+  const { data: claimed, error: claimError } = await ctx.db.from("assistant_messages")
+    .update({ content: executingContent })
+    .eq("id", row.id)
+    .eq("content", row.content)
+    .select("id")
+    .maybeSingle();
+  if (claimError) return json({ error: "Could not claim this action", code: "CLAIM_FAILED" }, 500);
+  if (!claimed) return json({ error: "Action is already being processed", code: "ALREADY_RESOLVED" }, 409);
+
   // First-execution consume (quota semantics: the direct run and the confirm
   // each consume exactly 1). Fail-closed on RPC error (deny, never bypass).
   try {
     const decision = await consumeFamily(ctx.admin, ctx.userId, familyOfTool(tc.name), 1);
     if (!decision.allowed) {
+      if (!(await releaseProposalClaim(ctx.db, row, executingContent))) {
+        return json({ error: "Could not restore the unconfirmed action", code: "CLAIM_RELEASE_FAILED" }, 500);
+      }
       return denialJson(
         "FAMILY_QUOTA",
         Math.max(1, Math.ceil(decision.retryAfterMs / 1000)),
@@ -2516,6 +2667,9 @@ async function confirmToolRow(
       );
     }
   } catch {
+    if (!(await releaseProposalClaim(ctx.db, row, executingContent))) {
+      return json({ error: "Could not restore the unconfirmed action", code: "CLAIM_RELEASE_FAILED" }, 500);
+    }
     return json(
       { error: "Quota check unavailable. Try again shortly.", code: "QUOTA_UNAVAILABLE", retryAfter: 60 },
       429,
@@ -2540,10 +2694,18 @@ async function confirmToolRow(
     const safeSummary = redactPii(summary).slice(0, 2000);
     // Resolve in place: the proposal row becomes the result row, so a
     // double-click confirm finds no proposal marker (409, no re-execution).
-    await ctx.db.from("assistant_messages").update({
+    const { data: resolved, error: resolveError } = await ctx.db.from("assistant_messages").update({
       content: safeSummary,
       tool_args: packToolArgsForPersist(tc.args, deterministic, url),
-    }).eq("id", row.id);
+    }).eq("id", row.id).eq("content", executingContent).select("id").maybeSingle();
+    if (resolveError || !resolved) {
+      // Leave the execution claim in place. The external side effect already
+      // succeeded, so a retry must not replay it if result persistence failed.
+      return json({
+        error: "Action completed but its result could not be saved. Check the target before retrying.",
+        code: "ACTION_RESULT_UNSAVED",
+      }, 500);
+    }
     return cardBody(tc.name, safeSummary, row.id, {
       ...(deterministic ? { deterministic } : {}),
     });
@@ -2564,8 +2726,13 @@ async function confirmToolRow(
       { tool: tc.name, ok: false, confirmed: true, error: msg },
       { family: familyOfTool(tc.name), consumed: 1, guard_decision: true }
     );
-    const summary = `Action failed: ${msg.slice(0, 500)} — you can retry this action.`;
-    await ctx.db.from("assistant_messages").update({ content: summary }).eq("id", row.id);
+    const summary = tc.name === "delegate_platform_agent"
+      ? `Action outcome could not be confirmed: ${msg.slice(0, 350)}. Verify the specialist's result before sending it again.`
+      : `Action failed: ${msg.slice(0, 500)} — submit a new request if needed.`;
+    if (tc.name !== "delegate_platform_agent") {
+      await ctx.db.from("assistant_messages").update({ content: summary })
+        .eq("id", row.id).eq("content", executingContent);
+    }
     const errDet = thrownDeterministic(err);
     return cardBody(tc.name, summary, row.id, { error: true, ...(errDet ? { deterministic: errDet } : {}) });
   }

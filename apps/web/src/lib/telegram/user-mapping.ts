@@ -5,6 +5,69 @@
 
 import { createServiceRoleClient } from "@/lib/supabase/server";
 
+export interface TelegramLinkState {
+  user_id: string;
+  telegram_user_id: string;
+  telegram_username: string | null;
+  workspace_id: string | null;
+  startup_id: string | null;
+  assistant_conversation_id: string | null;
+}
+
+export async function getTelegramLinkState(telegramUserId: string): Promise<TelegramLinkState | null> {
+  if (!/^\d{1,20}$/.test(telegramUserId)) return null;
+  const supabase = createServiceRoleClient();
+  const { data, error } = await supabase
+    .from("telegram_user_links")
+    .select("user_id,telegram_user_id,telegram_username,workspace_id,startup_id,assistant_conversation_id")
+    .eq("telegram_user_id", telegramUserId)
+    .maybeSingle();
+  if (error) {
+    console.error("[Telegram] Unable to read account link state", { code: error.code });
+    return null;
+  }
+  return (data as TelegramLinkState | null) ?? null;
+}
+
+export async function consumeTelegramLinkToken(
+  tokenHash: string,
+  telegramUserId: string,
+  telegramUsername?: string
+): Promise<string | null> {
+  if (!/^[a-f0-9]{64}$/.test(tokenHash) || !/^\d{1,20}$/.test(telegramUserId)) return null;
+  const supabase = createServiceRoleClient();
+  const { data, error } = await supabase.rpc("consume_telegram_link_token", {
+    p_token_hash: tokenHash,
+    p_telegram_user_id: telegramUserId,
+    p_telegram_username: telegramUsername?.slice(0, 64) ?? null,
+  });
+  if (error) {
+    console.error("[Telegram] Link token redemption failed", { code: error.code });
+    return null;
+  }
+  return typeof data === "string" ? data : null;
+}
+
+export async function updateTelegramSelection(
+  telegramUserId: string,
+  userId: string,
+  patch: { workspace_id?: string | null; startup_id?: string | null; assistant_conversation_id?: string | null }
+): Promise<boolean> {
+  const supabase = createServiceRoleClient();
+  const { data, error } = await supabase
+    .from("telegram_user_links")
+    .update(patch)
+    .eq("telegram_user_id", telegramUserId)
+    .eq("user_id", userId)
+    .select("telegram_user_id")
+    .maybeSingle();
+  if (error || !data) {
+    console.error("[Telegram] Unable to update bot selection", { code: error?.code ?? "LINK_NOT_FOUND" });
+    return false;
+  }
+  return true;
+}
+
 /**
  * Get AI-OS user ID from Telegram user ID
  * Returns null if no mapping exists
@@ -26,58 +89,25 @@ export async function getUserIdFromTelegram(telegramUserId: string): Promise<str
     
     // Update last activity timestamp
     if (data?.user_id) {
-      await supabase
-        .from("telegram_user_links")
-        .update({ last_activity_at: new Date().toISOString() })
-        .eq("telegram_user_id", telegramUserId)
-        .then(() => undefined, () => undefined); // Best-effort only
+      void (async () => {
+        try {
+          const { error: activityError } = await supabase
+            .from("telegram_user_links")
+            .update({ last_activity_at: new Date().toISOString() })
+            .eq("telegram_user_id", telegramUserId);
+          if (activityError) {
+            console.warn("[Telegram] Failed to update user activity:", activityError);
+          }
+        } catch (activityError) {
+          console.warn("[Telegram] Failed to update user activity:", activityError);
+        }
+      })();
     }
     
     return data?.user_id || null;
   } catch (error) {
     console.error("[Telegram] Exception in getUserIdFromTelegram:", error);
     return null;
-  }
-}
-
-/**
- * Link a Telegram user to an AI-OS user
- * Called from /settings/telegram page after user confirms
- */
-export async function linkTelegramUser(
-  userId: string,
-  telegramUserId: string,
-  telegramUsername?: string
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    const supabase = createServiceRoleClient();
-    
-    // Upsert: if user already has a link, update it
-    const { error } = await supabase
-      .from("telegram_user_links")
-      .upsert(
-        {
-          user_id: userId,
-          telegram_user_id: telegramUserId,
-          telegram_username: telegramUsername || null,
-          linked_at: new Date().toISOString(),
-          last_activity_at: new Date().toISOString(),
-        },
-        { onConflict: "user_id" }
-      );
-    
-    if (error) {
-      console.error("[Telegram] Error linking user:", error);
-      return { success: false, error: error.message };
-    }
-    
-    return { success: true };
-  } catch (error) {
-    console.error("[Telegram] Exception in linkTelegramUser:", error);
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Unknown error",
-    };
   }
 }
 
