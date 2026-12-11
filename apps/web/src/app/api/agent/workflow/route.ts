@@ -17,6 +17,8 @@
  */
 
 import { NextRequest } from "next/server";
+import { resolveAgentRequestIdentity } from "@/lib/agent/delegated-request";
+import { resolveEffectiveWorkspaceId } from "@/lib/agent-workspace";
 import { z } from "zod";
 import { apiSuccess, apiError, apiRateLimited } from "@/lib/api-response";
 import { checkRateLimit, resolveRateLimitKey, getClientIp } from "@/lib/rate-limit";
@@ -30,6 +32,9 @@ import {
   FULL_LAUNCH_WORKFLOW_META,
 } from "../../../../../../../packages/skills/workflows/full-launch-workflow";
 
+export const runtime = "nodejs";
+export const maxDuration = 150;
+
 const workflowRequestSchema = z.object({
   workspace_id: z.string().uuid(),
   startup_id: z.string().uuid(),
@@ -38,9 +43,12 @@ const workflowRequestSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
+  const identity = await resolveAgentRequestIdentity(req);
+  if (!identity) return apiError("UNAUTHORIZED", "Authentication required", { status: 401 });
+
   // 1. Rate limiting
   const ip = getClientIp(req.headers);
-  const rateKey = resolveRateLimitKey({ ip, route: "/api/agent/workflow" });
+  const rateKey = resolveRateLimitKey({ userId: identity.user.id, ip, route: "/api/agent/workflow" });
   const rateLimit = await checkRateLimit({ key: rateKey });
   if (rateLimit.limited) {
     return apiRateLimited(rateLimit.retryAfter);
@@ -62,7 +70,18 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  const { workspace_id, startup_id, workflow_name, timeout_ms } = parseResult.data;
+  const { startup_id, workflow_name, timeout_ms } = parseResult.data;
+  const workspace_id = identity.workspaceId ?? await resolveEffectiveWorkspaceId(
+    identity.supabase,
+    identity.user.id,
+    parseResult.data.workspace_id
+  );
+  if (!workspace_id || (identity.workspaceId && parseResult.data.workspace_id !== identity.workspaceId)) {
+    return apiError("FORBIDDEN", "Workspace access denied", { status: 403 });
+  }
+  const { data: startup } = await identity.supabase.from("startups")
+    .select("id").eq("id", startup_id).eq("workspace_id", workspace_id).maybeSingle();
+  if (!startup) return apiError("FORBIDDEN", "Company access denied", { status: 403 });
 
   // 3. Resolve workflow script
   let script: string;

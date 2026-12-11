@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { resolveAgentRequestIdentity } from "@/lib/agent/delegated-request";
 import { z } from "zod";
 import { apiSuccess, apiError, apiRateLimited } from "@/lib/api-response";
 import { checkRateLimit, resolveRateLimitKey, getClientIp } from "@/lib/rate-limit";
@@ -323,12 +324,11 @@ function adaptLandingUiPayload(rawBody: unknown): unknown {
 
 export async function POST(req: NextRequest) {
   // ── 1. Authentication — must be first; unauthenticated callers get 401 ──────
-  const { createServerSupabaseClient } = await import("@/lib/supabase/server");
-  const supabase = await createServerSupabaseClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) {
+  const identity = await resolveAgentRequestIdentity(req);
+  if (!identity) {
     return apiError("UNAUTHORIZED", "Authentication required", { status: 401 });
   }
+  const { supabase, user } = identity;
 
   // ── 2. Rate limiting — keyed by authenticated user id ──────────────────────
   const ip = getClientIp(req.headers);
@@ -616,18 +616,17 @@ export async function POST(req: NextRequest) {
 
       // L3: Persist variant to CompanyContext publishedLandingPage.activeVariant
       const currentContext = await contextService.get(p.workspace_id, p.startup_id);
-      const publishedPage = currentContext.publishedLandingPage;
-      if (!publishedPage || publishedPage.pageId !== p.page_id) {
-        return apiError("PUBLISHED_PAGE_NOT_FOUND", "The requested landing page is not the published page for this workspace.", { status: 409 });
+      const currentPublishedPage = currentContext.publishedLandingPage;
+      if (currentPublishedPage?.pageId === p.page_id) {
+        await persistContextIfScoped(contextService, p.workspace_id, p.startup_id, {
+          publishedLandingPage: {
+            ...currentPublishedPage,
+            activeVariant: "B",
+            variantHypothesis: sanitizeForPrompt(p.variant_hypothesis),
+            variantCreatedAt: new Date().toISOString(),
+          },
+        });
       }
-      await persistContextIfScoped(contextService, p.workspace_id, p.startup_id, {
-        publishedLandingPage: {
-          ...publishedPage,
-          activeVariant: "B",
-          variantHypothesis: sanitizeForPrompt(p.variant_hypothesis),
-          variantCreatedAt: new Date().toISOString(),
-        },
-      });
 
       return apiSuccess({
         pageId: p.page_id,

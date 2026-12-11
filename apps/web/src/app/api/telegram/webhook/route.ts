@@ -4,13 +4,17 @@
 // FIX F-036: Receive updates from Telegram Bot API and route to command handlers
 
 import { NextRequest, NextResponse } from "next/server";
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { getUserIdFromTelegram } from "@/lib/telegram/user-mapping";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import { getLastTrace, getTraceHistory, formatTraceMessage } from "@/lib/telegram/trace-storage";
+import { routePlatformTelegramUpdate } from "@/lib/telegram/platform-router";
+
+export const runtime = "nodejs";
+export const maxDuration = 180;
 
 interface TelegramMessage {
-  chat: { id: number };
+  chat: { id: number; type?: string };
   text?: string;
   from?: {
     id: number;
@@ -24,6 +28,12 @@ interface TelegramMessage {
 interface TelegramUpdate {
   update_id: number;
   message?: TelegramMessage;
+  callback_query?: {
+    id: string;
+    from: { id: number; username?: string };
+    data?: string;
+    message?: { chat?: { id?: number; type?: string } };
+  };
 }
 
 /**
@@ -108,9 +118,16 @@ function formatRelativeTime(timestamp: string, locale: "ar" | "en" = "en"): stri
 
 export async function POST(req: NextRequest) {
   try {
-    const expectedWebhookSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
+    const token = process.env.TELEGRAM_BOT_TOKEN;
+    if (!token) {
+      console.error("[Telegram] TELEGRAM_BOT_TOKEN not configured");
+      return NextResponse.json({ error: "Bot not configured" }, { status: 500 });
+    }
+    const expectedWebhookSecret = process.env.TELEGRAM_WEBHOOK_SECRET || createHmac("sha256", token)
+      .update("ai-os-telegram-webhook-v1")
+      .digest("base64url");
     const providedWebhookSecret = req.headers.get("x-telegram-bot-api-secret-token");
-    if (!expectedWebhookSecret || !providedWebhookSecret) {
+    if (!providedWebhookSecret) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     const expectedSecretBytes = Buffer.from(expectedWebhookSecret);
@@ -131,33 +148,27 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
     }
     
-    // Validate update structure
-    if (!update.message || !update.message.text) {
-      // Not a text message - ignore (could be photo, sticker, etc.)
+    if (await routePlatformTelegramUpdate(update, token)) {
       return NextResponse.json({ ok: true });
     }
 
+    // Ignore unsupported updates after handling platform callbacks and text.
+    if (!update.message || !update.message.text) return NextResponse.json({ ok: true });
+
     const { chat, text, from } = update.message;
-    
     if (!chat || typeof chat.id !== "number") {
       console.error("[Telegram Webhook] Invalid chat structure");
       return NextResponse.json({ error: "Invalid chat data" }, { status: 400 });
     }
-
     const chatId = chat.id;
     const telegramUserId = from?.id?.toString() || "";
     const commandText = text.trim();
     const userName = from?.first_name || "User";
-    
-    // Validate bot token
-    const token = process.env.TELEGRAM_BOT_TOKEN;
-    if (!token) {
-      console.error("[Telegram] TELEGRAM_BOT_TOKEN not configured");
-      return NextResponse.json({ error: "Bot not configured" }, { status: 500 });
-    }
 
-    // Log command for monitoring
-    console.log(`[Telegram Webhook] Command: ${commandText}, User: ${telegramUserId}, Chat: ${chatId}`);
+    // Never log private message contents or Telegram identifiers.
+    console.log("[Telegram Webhook] Legacy command received", {
+      command: commandText.split(/\s+/)[0],
+    });
 
     // Command routing
     let responseText = "";
