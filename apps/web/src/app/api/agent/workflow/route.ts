@@ -99,6 +99,14 @@ export async function POST(req: NextRequest) {
   const contextService = getCompanyContextService();
   try {
     const workflowDispatcher = async (prompt: string, options?: unknown) => {
+      if (prompt.includes("Check CompanyContext")) {
+        const context = await contextService.get(workspace_id, startup_id);
+        const missingFields: string[] = [];
+        if (!context.decisionMemo?.validatedValueProp) missingFields.push("decisionMemo.validatedValueProp");
+        if (!context.startupProfile?.targetCustomer) missingFields.push("startupProfile.targetCustomer");
+        if (!context.riskyAssumption?.statement) missingFields.push("riskyAssumption.statement");
+        return missingFields.length > 0 ? { ready: false, missingFields } : { ready: true };
+      }
       if (prompt.includes("landing-page-agent") && prompt.includes("generate_landing_page")) {
         const context = await contextService.get(workspace_id, startup_id);
         const validatedValueProp = context.decisionMemo?.validatedValueProp?.trim();

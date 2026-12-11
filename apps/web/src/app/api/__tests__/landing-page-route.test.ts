@@ -7,6 +7,7 @@ vi.mock("@/lib/supabase/server", () => ({
     from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) }),
   })),
   createServiceRoleClient: vi.fn(() => ({
+    rpc: async () => ({ error: null }),
     from: (table: string) => {
       const filters: Record<string, unknown> = {};
       const query: any = {

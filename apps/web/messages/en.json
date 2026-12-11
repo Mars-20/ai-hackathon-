@@ -1667,11 +1667,6 @@
       "presale": "I agree to receive presale updates by email.",
       "product": "I agree to receive product updates by email."
     },
-    "consentAr": {
-      "demo": "أوافق على التواصل معي عبر البريد الإلكتروني لترتيب عرض تجريبي.",
-      "presale": "أوافق على استقبال تحديثات الطلب المسبق عبر البريد الإلكتروني.",
-      "product": "أوافق على استقبال تحديثات المنتج عبر البريد الإلكتروني."
-    },
     "bilingualConsent": "{english} / {arabic}",
     "emailAddress": "Your email address",
     "sending": "Sending…",
