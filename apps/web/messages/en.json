@@ -1667,6 +1667,11 @@
       "presale": "I agree to receive presale updates by email.",
       "product": "I agree to receive product updates by email."
     },
+    "consentAr": {
+      "demo": "",
+      "presale": "",
+      "product": ""
+    },
     "bilingualConsent": "{english} / {arabic}",
     "emailAddress": "Your email address",
     "sending": "Sending…",
