@@ -617,16 +617,21 @@ export async function POST(req: NextRequest) {
       // L3: Persist variant to CompanyContext publishedLandingPage.activeVariant
       const currentContext = await contextService.get(p.workspace_id, p.startup_id);
       const currentPublishedPage = currentContext.publishedLandingPage;
-      if (currentPublishedPage?.pageId === p.page_id) {
-        await persistContextIfScoped(contextService, p.workspace_id, p.startup_id, {
-          publishedLandingPage: {
-            ...currentPublishedPage,
-            activeVariant: "B",
-            variantHypothesis: sanitizeForPrompt(p.variant_hypothesis),
-            variantCreatedAt: new Date().toISOString(),
-          },
-        });
+      if (!currentPublishedPage || currentPublishedPage.pageId !== p.page_id) {
+        return apiError(
+          "PUBLISHED_PAGE_NOT_FOUND",
+          "The requested landing page is not the published page for this workspace.",
+          { status: 409 }
+        );
       }
+      await persistContextIfScoped(contextService, p.workspace_id, p.startup_id, {
+        publishedLandingPage: {
+          ...currentPublishedPage,
+          activeVariant: "B",
+          variantHypothesis: sanitizeForPrompt(p.variant_hypothesis),
+          variantCreatedAt: new Date().toISOString(),
+        },
+      });
 
       return apiSuccess({
         pageId: p.page_id,

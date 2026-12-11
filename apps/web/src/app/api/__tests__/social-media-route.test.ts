@@ -56,6 +56,11 @@ describe("Social Media Agent API Route (/api/agent/social-media)", () => {
     expect(json.data.toneKeywords).toBeDefined();
     expect(json.data.inferredLanguage).toBe("english");
     expect(json.data.avoidKeywords).toContain("revolutionary");
+    expect(json.data.sample_posts).toEqual([
+      "https://example.com/post/1",
+      "https://example.com/post/2",
+      "https://example.com/post/3",
+    ]);
   });
 
   it("generates platform-specific post respecting character limits", async () => {

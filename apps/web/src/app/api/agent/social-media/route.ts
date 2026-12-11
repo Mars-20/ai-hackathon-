@@ -267,7 +267,7 @@ export async function POST(req: NextRequest) {
         writingSample: sanitizedSamples[0],
         languagePreference: isArabic ? "arabic" : "english",
         dialectPreference: isArabic ? "formal" : undefined,
-        sample_posts: sanitizedSamples,
+        sample_posts: p.source_post_urls,
         extracted_at: new Date().toISOString(),
       };
 

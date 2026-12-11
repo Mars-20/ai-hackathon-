@@ -18,7 +18,11 @@ vi.mock("@/lib/rate-limit", () => ({
 
 vi.mock("@/lib/company-context-helper", () => {
   const mockMerge = vi.fn().mockResolvedValue(undefined);
-  const mockGet = vi.fn().mockResolvedValue({ workspaceId: "1", startupId: "2" });
+  const mockGet = vi.fn().mockResolvedValue({
+    workspaceId: "1",
+    startupId: "2",
+    publishedLandingPage: null,
+  });
   return {
     getCompanyContextService: () => ({
       merge: mockMerge,
@@ -134,6 +138,29 @@ describe("Landing Page Agent API Route (/api/agent/landing-page)", () => {
     expect(json.data.conversionRate).toBe(0.12);
     expect(json.data.uniqueVisitors).toBe(1000);
     expect(json.data.leadsCaptured).toBe(120);
+  });
+
+  it("rejects an A/B variant when the requested page is not the published page", async () => {
+    const req = new NextRequest("http://localhost/api/agent/landing-page", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "generate_ab_variant",
+        payload: {
+          workspace_id: workspaceId,
+          startup_id: startupId,
+          page_id: "33333333-3333-4333-8333-333333333333",
+          variant_hypothesis: "A shorter headline increases signups",
+          element_to_change: "hero_headline",
+        },
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      ok: false,
+      error: { code: "PUBLISHED_PAGE_NOT_FOUND" },
+    });
   });
 
   it("accepts simplified UI payload with sign_up cta_goal and short inputs", async () => {
