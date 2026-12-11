@@ -96,6 +96,12 @@ export const computeConversionMetricsArgs = z.object({
   language: z.enum(["arabic", "english"]).optional(),
 });
 
+export const publishLandingPageArgs = z.object({
+  workspace_id: z.string().uuid(),
+  startup_id: z.string().uuid(),
+  page_id: z.string().uuid(),
+});
+
 // ── Result shapes ─────────────────────────────────────────────────────────────
 
 export interface LandingPageSection {
@@ -117,6 +123,7 @@ export interface GeneratedLandingPage {
   pageId: string;
   heroHeadline: string;
   heroCta: string;
+  ctaGoal: "email_capture" | "waitlist_signup" | "demo_booking" | "presale";
   sections: LandingPageSection[];
   /** Ready-to-use Tailwind + React component code */
   componentCode: string;
