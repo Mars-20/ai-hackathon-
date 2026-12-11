@@ -139,7 +139,7 @@ describe("Social Media Agent API Route (/api/agent/social-media)", () => {
       body: JSON.stringify({ task_type: "brand_voice", brand_name: "Acme Corp", source_post_urls: ["https://example.com/post/1", "https://example.com/post/2", "https://example.com/post/3"] }),
     });
     const bvRes = await POST(bvReq);
-    expect(bvRes.status).toBe(200);
+    expect(bvRes.status, JSON.stringify(await bvRes.clone().json())).toBe(200);
     const bvJson = await bvRes.json();
     expect(bvJson.ok).toBe(true);
     expect(bvJson.data.toneKeywords).toBeDefined();

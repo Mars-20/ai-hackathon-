@@ -35,6 +35,7 @@ const EXPECTED_TOOL_NAMES = [
   "composio_remote_bash",
   "composio_search_tools",
   "create_experiment",
+  "delegate_platform_agent",
   "export_portfolio_csv",
   "export_startup_csv",
   "get_portfolio_status",
@@ -105,6 +106,7 @@ describe("tool-guard FAMILY_OF", () => {
       composio_execute_action: "general",
       composio_list_toolkits: "general",
       composio_remote_bash: "general",
+      delegate_platform_agent: "general",
     });
   });
 

@@ -94,6 +94,11 @@ class FQ {
     return this.src().filter((r) => this.filters.every((f) => r[f.col] === f.val));
   }
   async maybeSingle(): Promise<{ data: Row | null; error: null }> {
+    if (this.updatePatch) {
+      const rows = this.rows();
+      for (const r of rows) Object.assign(r, this.updatePatch);
+      return { data: rows[0] ?? null, error: null };
+    }
     const rows = this.rows();
     return { data: rows[0] ?? null, error: null };
   }

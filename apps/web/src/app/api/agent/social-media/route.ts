@@ -145,7 +145,12 @@ function adaptUiPayload(rawBody: unknown): unknown {
     const sample = candidate.length < 10 ? candidate.padEnd(10, ".") : candidate;
     return {
       action: "extract_brand_voice",
-      payload: { workspace_id, startup_id, writing_samples: [sample] },
+      payload: {
+        workspace_id,
+        startup_id,
+        writing_samples: [sample],
+        source_post_urls: raw.source_post_urls,
+      },
     };
   }
   if (task === "post") {
