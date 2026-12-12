@@ -1,9 +1,41 @@
 import { describe, it, expect, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/agent/delegated-request", () => ({
+  resolveAgentRequestIdentity: vi.fn(async () => ({
+    supabase: { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) }) },
+    user: { id: "test-user" },
+    workspaceId: null,
+    delegated: false,
+  })),
+}));
 vi.mock("@/lib/supabase/server", () => ({
   createServerSupabaseClient: vi.fn(async () => ({
     auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: "test-user" } } }) },
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) }),
+  })),
+  createServiceRoleClient: vi.fn(() => ({
+    rpc: async () => ({ error: null }),
+    from: (table: string) => {
+      const filters: Record<string, unknown> = {};
+      const query: any = {
+        select: () => query,
+        order: () => query,
+        limit: () => query,
+        eq: (key: string, value: unknown) => { filters[key] = value; return query; },
+        insert: async () => ({ error: null }),
+        update: () => query,
+        rpc: async () => ({ error: null }),
+        maybeSingle: async () => ({
+          data: table === "startups"
+            ? { id: filters.id ?? "22222222-2222-4222-8222-222222222222", workspace_id: filters.workspace_id ?? "11111111-1111-4111-8111-111111111111", owner_id: "test-user" }
+            : { id: filters.id ?? "test-page", workspace_id: "11111111-1111-4111-8111-111111111111", startup_id: "22222222-2222-4222-8222-222222222222", published_at: new Date().toISOString() },
+          error: null,
+        }),
+        then: (resolve: (value: unknown) => unknown) => resolve({ data: null, error: null }),
+      };
+      return query;
+    },
   })),
 }));
 
@@ -19,8 +51,17 @@ vi.mock("@/lib/rate-limit", () => ({
 vi.mock("@/lib/company-context-helper", () => {
   const mockMerge = vi.fn().mockResolvedValue(undefined);
   const mockGet = vi.fn().mockResolvedValue({
-    workspaceId: "1",
-    startupId: "2",
+    workspaceId: "11111111-1111-4111-8111-111111111111",
+    startupId: "22222222-2222-4222-8222-222222222222",
+    riskyAssumption: {
+      id: "assumption-test",
+      statement: "Users will join the waitlist",
+      category: "desirability",
+      riskLevel: "high",
+      status: "untested",
+    },
+    startupProfile: { targetCustomer: { persona: "Founder", context: "Early stage", hairOnFirePain: "Slow validation" } },
+    decisionMemo: { validatedValueProp: "Help founders validate ideas faster" },
     publishedLandingPage: null,
   });
   return {
@@ -43,7 +84,7 @@ describe("Landing Page Agent API Route (/api/agent/landing-page)", () => {
         payload: {
           workspace_id: workspaceId,
           startup_id: startupId,
-          validated_value_prop: "Close freelance design deals 3x faster with instant contracts",
+          validated_value_prop: "Help founders validate ideas faster",
           riskiest_assumption_statement: "Freelancers lose clients due to contract friction",
           target_icp_description: "Egyptian freelance UI/UX designers working remotely",
           cta_goal: "waitlist_signup",
@@ -163,11 +204,11 @@ describe("Landing Page Agent API Route (/api/agent/landing-page)", () => {
     });
   });
 
-  it("accepts simplified UI payload with sign_up cta_goal and short inputs", async () => {
+  it("accepts simplified UI payload with sign_up and short assumption inputs", async () => {
     const req = new NextRequest("http://localhost/api/agent/landing-page", {
       method: "POST",
       body: JSON.stringify({
-        validated_value_prop: "Fast tool",
+        validated_value_prop: "Help founders validate ideas faster",
         riskiest_assumption: "",
         icp_description: "",
         cta_goal: "sign_up",

@@ -1,6 +1,12 @@
 import { describe, it, expect, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/company-context-helper", () => ({
+  getCompanyContextService: () => ({
+    get: async () => ({}),
+    merge: async () => undefined,
+  }),
+}));
 vi.mock("@/lib/agent/delegated-request", () => ({
   resolveAgentRequestIdentity: vi.fn(async () => ({
     supabase: {
@@ -17,6 +23,9 @@ vi.mock("@/lib/agent/delegated-request", () => ({
     workspaceId: "11111111-1111-4111-8111-111111111111",
     delegated: true,
   })),
+}));
+vi.mock("@/lib/supabase/server", () => ({
+  createServiceRoleClient: vi.fn(() => ({ from: vi.fn() })),
 }));
 
 import { NextRequest } from "next/server";

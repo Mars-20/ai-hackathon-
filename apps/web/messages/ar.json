@@ -1647,6 +1647,42 @@
       "assumptions": "أكد الافتراضات الحرجة قبل الحساب."
     }
   },
+  "landingExperience": {
+    "backToTop": "العودة للأعلى",
+    "getStarted": "ابدأ الآن",
+    "eyebrow": "مصمم حول احتياجك الحقيقي",
+    "disclaimer": "خطوة واحدة واضحة. بلا وعود مبالغ فيها.",
+    "artCaption": "وضوح · ثقة · تقدم",
+    "questionBeingTested": "الفرضية التي نختبرها",
+    "sections": {
+      "hero": "طريق أوضح للخطوة القادمة",
+      "problem": "التحدي",
+      "solution": "حل واضح ومحدد",
+      "social_proof": "ما نعرفه حتى الآن",
+      "cta": "ابدأ الخطوة التالية",
+      "faq": "ما تحتاج إلى معرفته"
+    },
+    "consentEn": {
+      "demo": "I agree to be contacted by email to arrange a demo.",
+      "presale": "I agree to receive presale updates by email.",
+      "product": "I agree to receive product updates by email."
+    },
+    "consentAr": {
+      "demo": "أوافق على التواصل معي عبر البريد الإلكتروني لترتيب عرض تجريبي.",
+      "presale": "أوافق على استقبال تحديثات الطلب المسبق عبر البريد الإلكتروني.",
+      "product": "أوافق على استقبال تحديثات المنتج عبر البريد الإلكتروني."
+    },
+    "bilingualConsent": "{english} / {arabic}",
+    "emailAddress": "بريدك الإلكتروني",
+    "sending": "جارٍ الإرسال…",
+    "signupSuccess": "تم التسجيل، شكراً لك.",
+    "signupError": "تعذر إكمال التسجيل. حاول مرة أخرى.",
+    "faqPrompt": "كيف نعرف أن الحل مناسب؟",
+    "evidenceLabel": "المحتوى يعكس أدلة الاكتشاف المتاحة",
+    "footerGrounding": "صفحة تحقق مبنية على أدلة",
+    "available": "متاح الآن",
+    "preview": "معاينة"
+  },
   "agents": {
     "hr": {
       "title": "وكيل الموارد البشرية",
@@ -1731,6 +1767,13 @@
     },
     "landing": {
       "title": "وكيل صفحة الهبوط",
+      "preview": {
+        "title": "معاينة الصفحة الفعلية",
+        "description": "ستظهر الصفحة المنشورة بهذا التصميم.",
+        "open": "فتح الصفحة المنشورة ↗",
+        "publish": "نشر الصفحة",
+        "publishing": "جارٍ النشر…"
+      },
       "subtitle": "اعمل أقسام صفحة هبوط محسّنة للتحويل من القيمة المثبتة بتاعتك.",
       "fields": {
         "valueProp": "القيمة المثبتة",

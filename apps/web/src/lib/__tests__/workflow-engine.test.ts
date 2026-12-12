@@ -155,6 +155,13 @@ describe("WorkflowEngine Runner", () => {
           validatedValueProp: "Validated B2B founder copilot reducing waste by 80%",
           createdAt: new Date().toISOString(),
         },
+        riskyAssumption: {
+          id: "assumption-100",
+          statement: "Founders will pay for a validation workflow",
+          category: "viability",
+          riskLevel: "high",
+          status: "untested",
+        },
       });
 
       const result = await executeWorkflowScript(FULL_LAUNCH_WORKFLOW_SCRIPT, {
@@ -165,13 +172,14 @@ describe("WorkflowEngine Runner", () => {
 
       expect(result.success).toBe(true);
       expect(result.data.brandVoice).toBeDefined();
+      expect(result.data.landingPage?.status).toBe("simulated");
       expect(result.data.landingPage?.pageId).toBeDefined();
       expect(result.data.socialPosts?.postsGenerated).toBe(3);
 
-      // Verify CompanyContext was updated with brandVoice and landing page
+      // Verify only persistent workflow data was merged into CompanyContext.
       const updatedCtx = await service.get("ws-100", "st-100");
       expect(updatedCtx.brandVoice?.toneKeywords).toContain("evidence-based");
-      expect(updatedCtx.publishedLandingPage?.url).toContain("preview.ai-os.dev");
+      expect(updatedCtx.publishedLandingPage).toBeUndefined();
     });
   });
 });

@@ -5,17 +5,8 @@ import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { ArrowLeft, Layout, Loader2, AlertCircle, CheckCircle2 } from "lucide-react";
 import { withLocale, type AppLocale } from "@/lib/i18n-path";
-
-interface GeneratedSection {
-  sectionType?: string;
-  section_type?: string;
-  headline?: string;
-  bodyText?: string;
-  body?: string;
-  ctaLabel?: string;
-  cta_text?: string;
-  layoutNotes?: string;
-}
+import { LandingPageExperience } from "@/components/LandingPageExperience";
+import type { LandingPageSection } from "../../../../../../packages/tools/landing-page";
 
 export default function LandingDashboardPage() {
   const locale = useLocale() as AppLocale;
@@ -28,12 +19,18 @@ export default function LandingDashboardPage() {
   const [ctaGoal, setCtaGoal] = useState("sign_up");
   const [pdplConsent, setPdplConsent] = useState(false);
   const [result, setResult] = useState<{
+    pageId?: string;
+    workspaceId?: string;
+    startupId?: string;
     heroHeadline?: string;
     heroCta?: string;
-    sections?: GeneratedSection[];
+    ctaGoal?: "email_capture" | "waitlist_signup" | "demo_booking" | "presale";
+    sections?: LandingPageSection[];
+    publishedUrl?: string;
     audit?: unknown;
   } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [isPublishing, setIsPublishing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openSection, setOpenSection] = useState<string | null>(null);
 
@@ -74,6 +71,39 @@ export default function LandingDashboardPage() {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handlePublish = async () => {
+    if (!result?.pageId || !result.workspaceId || !result.startupId || isPublishing) return;
+    setIsPublishing(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/agent/landing-page", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "publish_landing_page",
+          payload: {
+            page_id: result.pageId,
+            workspace_id: result.workspaceId,
+            startup_id: result.startupId,
+          },
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        const message = typeof json.error === "object" && json.error?.message
+          ? json.error.message
+          : typeof json.error === "string" ? json.error : `Error ${res.status}`;
+        throw new Error(message);
+      }
+      const data = json.data ?? json;
+      setResult((current) => current ? { ...current, publishedUrl: data.url } : current);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsPublishing(false);
     }
   };
 
@@ -182,7 +212,34 @@ export default function LandingDashboardPage() {
           )}
 
           {result?.sections && !isLoading && (
-            <div className="space-y-3">
+            <div className="space-y-5">
+              <div className="glass overflow-hidden rounded-2xl border border-white/10">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-4 py-3">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-100">{t("preview.title")}</p>
+                    <p className="mt-1 text-xs text-slate-400">{t("preview.description")}</p>
+                  </div>
+                  {result.publishedUrl ? (
+                    <a href={result.publishedUrl} target="_blank" rel="noreferrer" className="rounded-lg border border-emerald-400/30 px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-400/10">
+                      {t("preview.open")}
+                    </a>
+                  ) : (
+                    <button onClick={handlePublish} disabled={isPublishing} className="rounded-lg bg-brand-500 px-4 py-2 text-xs font-bold text-white transition hover:bg-brand-400 disabled:opacity-50">
+                      {isPublishing ? t("preview.publishing") : t("preview.publish")}
+                    </button>
+                  )}
+                </div>
+                <div className="max-h-[76dvh] overflow-auto bg-[#f3f0e8]">
+                  <LandingPageExperience
+                    sections={result.sections}
+                    direction={isAr ? "rtl" : "ltr"}
+                    language={isAr ? "arabic" : "english"}
+                    ctaGoal={result.ctaGoal}
+                    published={Boolean(result.publishedUrl)}
+                    pageId={result.pageId}
+                  />
+                </div>
+              </div>
               <div className="flex items-center gap-2 mb-4">
                 <CheckCircle2 className="w-5 h-5 text-green-400" />
                 <span className="text-sm font-semibold text-slate-200">
@@ -190,10 +247,10 @@ export default function LandingDashboardPage() {
                 </span>
               </div>
               {result.sections.map((section, idx) => {
-                const sectionTypeKey = (section.sectionType ?? section.section_type ?? "hero") as string;
+                const sectionTypeKey = section.sectionType;
                 const sectionTitle = t(`sectionTypes.${sectionTypeKey}`);
-                const sectionBody = section.bodyText ?? section.body;
-                const sectionCta = section.ctaLabel ?? section.cta_text;
+                const sectionBody = section.bodyText;
+                const sectionCta = section.ctaLabel;
                 return (
                   <div key={idx} className="glass rounded-xl overflow-hidden border border-white/5">
                     <button
