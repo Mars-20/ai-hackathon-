@@ -1668,9 +1668,9 @@
       "product": "I agree to receive product updates by email."
     },
     "consentAr": {
-      "demo": "",
-      "presale": "",
-      "product": ""
+      "demo": "I agree to be contacted by email to arrange a demo.",
+      "presale": "I agree to receive presale updates by email.",
+      "product": "I agree to receive product updates by email."
     },
     "bilingualConsent": "{english} / {arabic}",
     "emailAddress": "Your email address",
