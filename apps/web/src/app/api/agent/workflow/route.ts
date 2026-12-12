@@ -17,11 +17,13 @@
  */
 
 import { NextRequest } from "next/server";
+import { resolveAgentRequestIdentity } from "@/lib/agent/delegated-request";
+import { resolveEffectiveWorkspaceId } from "@/lib/agent-workspace";
 import { z } from "zod";
 import { apiSuccess, apiError, apiRateLimited } from "@/lib/api-response";
 import { checkRateLimit, resolveRateLimitKey, getClientIp } from "@/lib/rate-limit";
 import { getCompanyContextService } from "@/lib/company-context-helper";
-import { createServerSupabaseClient, createServiceRoleClient } from "@/lib/supabase/server";
+import { createServiceRoleClient } from "@/lib/supabase/server";
 import { detectLanguageFromText } from "@/lib/agent/ui-adapter";
 import type { LandingPageSection } from "../../../../../../../packages/tools/landing-page";
 import {
@@ -33,6 +35,9 @@ import {
   FULL_LAUNCH_WORKFLOW_META,
 } from "../../../../../../../packages/skills/workflows/full-launch-workflow";
 
+export const runtime = "nodejs";
+export const maxDuration = 150;
+
 const workflowRequestSchema = z.object({
   workspace_id: z.string().uuid(),
   startup_id: z.string().uuid(),
@@ -41,14 +46,12 @@ const workflowRequestSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  // Authenticate before rate limiting or resolving tenant supplied identifiers.
-  const userClient = await createServerSupabaseClient();
-  const { data: { user } } = await userClient.auth.getUser();
-  if (!user) return apiError("UNAUTHORIZED", "Authentication required", { status: 401 });
+  const identity = await resolveAgentRequestIdentity(req);
+  if (!identity) return apiError("UNAUTHORIZED", "Authentication required", { status: 401 });
 
   // 1. Rate limiting
   const ip = getClientIp(req.headers);
-  const rateKey = resolveRateLimitKey({ userId: user.id, ip, route: "/api/agent/workflow" });
+  const rateKey = resolveRateLimitKey({ userId: identity.user.id, ip, route: "/api/agent/workflow" });
   const rateLimit = await checkRateLimit({ key: rateKey });
   if (rateLimit.limited) {
     return apiRateLimited(rateLimit.retryAfter);
@@ -70,20 +73,18 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  const { workspace_id, startup_id, workflow_name, timeout_ms } = parseResult.data;
-
-  const admin = createServiceRoleClient();
-  const { data: startup } = await admin.from("startups")
-    .select("id, workspace_id, owner_id")
-    .eq("id", startup_id).eq("workspace_id", workspace_id).maybeSingle();
-  if (!startup) return apiError("STARTUP_NOT_FOUND", "Startup not found in this workspace", { status: 404 });
-  if (startup.owner_id !== user.id) {
-    const { data: membership } = await userClient.from("workspace_members")
-      .select("role").eq("workspace_id", workspace_id).eq("user_id", user.id).maybeSingle();
-    if (!membership || !["owner", "admin", "manager", "member"].includes(membership.role)) {
-      return apiError("FORBIDDEN", "You cannot run workflows for this workspace", { status: 403 });
-    }
+  const { startup_id, workflow_name, timeout_ms } = parseResult.data;
+  const workspace_id = identity.workspaceId ?? await resolveEffectiveWorkspaceId(
+    identity.supabase,
+    identity.user.id,
+    parseResult.data.workspace_id
+  );
+  if (!workspace_id || (identity.workspaceId && parseResult.data.workspace_id !== identity.workspaceId)) {
+    return apiError("FORBIDDEN", "Workspace access denied", { status: 403 });
   }
+  const { data: startup } = await identity.supabase.from("startups")
+    .select("id").eq("id", startup_id).eq("workspace_id", workspace_id).maybeSingle();
+  if (!startup) return apiError("FORBIDDEN", "Company access denied", { status: 403 });
 
   // 3. Resolve workflow script
   let script: string;
@@ -97,6 +98,7 @@ export async function POST(req: NextRequest) {
 
   // 4. Execute workflow with abortSignal from request
   const contextService = getCompanyContextService();
+  const admin = createServiceRoleClient();
   try {
     const workflowDispatcher = async (prompt: string, options?: unknown) => {
       if (prompt.includes("Check CompanyContext")) {

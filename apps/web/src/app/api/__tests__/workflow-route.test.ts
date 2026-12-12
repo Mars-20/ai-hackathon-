@@ -7,21 +7,25 @@ vi.mock("@/lib/company-context-helper", () => ({
     merge: async () => undefined,
   }),
 }));
-vi.mock("@/lib/supabase/server", () => ({
-  createServerSupabaseClient: vi.fn(async () => ({
-    auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: "test-user" } } }) },
-    from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) }) }),
-  })),
-  createServiceRoleClient: vi.fn(() => ({
-    from: () => {
-      const query: any = {
-        select: () => query,
-        eq: () => query,
-        maybeSingle: async () => ({ data: { id: "22222222-2222-4222-8222-222222222222", workspace_id: "11111111-1111-4111-8111-111111111111", owner_id: "test-user" }, error: null }),
-      };
-      return query;
+vi.mock("@/lib/agent/delegated-request", () => ({
+  resolveAgentRequestIdentity: vi.fn(async () => ({
+    supabase: {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            eq: () => ({ maybeSingle: async () => ({ data: { id: "22222222-2222-4222-8222-222222222222" }, error: null }) }),
+            maybeSingle: async () => ({ data: { id: "22222222-2222-4222-8222-222222222222" }, error: null }),
+          }),
+        }),
+      }),
     },
+    user: { id: "11111111-1111-4111-8111-111111111111" },
+    workspaceId: "11111111-1111-4111-8111-111111111111",
+    delegated: true,
   })),
+}));
+vi.mock("@/lib/supabase/server", () => ({
+  createServiceRoleClient: vi.fn(() => ({ from: vi.fn() })),
 }));
 
 import { NextRequest } from "next/server";

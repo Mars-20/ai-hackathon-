@@ -56,6 +56,11 @@ describe("Social Media Agent API Route (/api/agent/social-media)", () => {
     expect(json.data.toneKeywords).toBeDefined();
     expect(json.data.inferredLanguage).toBe("english");
     expect(json.data.avoidKeywords).toContain("revolutionary");
+    expect(json.data.sample_posts).toEqual([
+      "https://example.com/post/1",
+      "https://example.com/post/2",
+      "https://example.com/post/3",
+    ]);
   });
 
   it("generates platform-specific post respecting character limits", async () => {
@@ -139,7 +144,7 @@ describe("Social Media Agent API Route (/api/agent/social-media)", () => {
       body: JSON.stringify({ task_type: "brand_voice", brand_name: "Acme Corp", source_post_urls: ["https://example.com/post/1", "https://example.com/post/2", "https://example.com/post/3"] }),
     });
     const bvRes = await POST(bvReq);
-    expect(bvRes.status).toBe(200);
+    expect(bvRes.status, JSON.stringify(await bvRes.clone().json())).toBe(200);
     const bvJson = await bvRes.json();
     expect(bvJson.ok).toBe(true);
     expect(bvJson.data.toneKeywords).toBeDefined();

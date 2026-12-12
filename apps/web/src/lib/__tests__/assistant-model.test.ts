@@ -52,6 +52,7 @@ describe("assistant-model", () => {
       "composio_execute_action",
       "composio_list_toolkits",
       "composio_remote_bash",
+      "delegate_platform_agent",
     ]);
   });
 
@@ -80,6 +81,7 @@ describe("assistant-model", () => {
         "composio_manage_connection",
         "composio_remote_bash",
         "composio_search_tools",
+        "delegate_platform_agent",
         "create_experiment",
         "export_portfolio_csv",
         "export_startup_csv",
@@ -243,6 +245,7 @@ describe("assistant-model", () => {
       "update_experiment",
       "navigate",
       "get_report_link",
+      "delegate_platform_agent",
       "export_startup_csv",
       "get_portfolio_summary",
       "export_portfolio_csv",
@@ -268,6 +271,7 @@ describe("assistant-model", () => {
       "composio_remote_bash",
       "composio_search_tools",
       "create_experiment",
+      "delegate_platform_agent",
       "export_portfolio_csv",
       "export_startup_csv",
       "get_portfolio_status",

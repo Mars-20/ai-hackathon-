@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { resolveAgentRequestIdentity } from "@/lib/agent/delegated-request";
 import { z } from "zod";
 import { apiSuccess, apiError, apiRateLimited } from "@/lib/api-response";
 import { checkRateLimit, resolveRateLimitKey, getClientIp } from "@/lib/rate-limit";
@@ -148,7 +149,7 @@ function adaptUiPayload(rawBody: unknown): unknown {
         workspace_id,
         startup_id,
         writing_samples: [sample],
-        source_post_urls: Array.isArray(raw.source_post_urls) ? raw.source_post_urls : [],
+        source_post_urls: raw.source_post_urls,
       },
     };
   }
@@ -186,12 +187,11 @@ function adaptUiPayload(rawBody: unknown): unknown {
 
 export async function POST(req: NextRequest) {
   // ── 1. Authentication — must be first; unauthenticated callers get 401 ──────
-  const { createServerSupabaseClient } = await import("@/lib/supabase/server");
-  const supabase = await createServerSupabaseClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) {
+  const identity = await resolveAgentRequestIdentity(req);
+  if (!identity) {
     return apiError("UNAUTHORIZED", "Authentication required", { status: 401 });
   }
+  const { supabase, user } = identity;
 
   // ── 2. Rate limiting — keyed by authenticated user id ──────────────────────
   const ip = getClientIp(req.headers);

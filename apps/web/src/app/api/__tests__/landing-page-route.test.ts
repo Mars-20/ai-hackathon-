@@ -1,6 +1,14 @@
 import { describe, it, expect, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/agent/delegated-request", () => ({
+  resolveAgentRequestIdentity: vi.fn(async () => ({
+    supabase: { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) }) },
+    user: { id: "test-user" },
+    workspaceId: null,
+    delegated: false,
+  })),
+}));
 vi.mock("@/lib/supabase/server", () => ({
   createServerSupabaseClient: vi.fn(async () => ({
     auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: "test-user" } } }) },
@@ -54,6 +62,7 @@ vi.mock("@/lib/company-context-helper", () => {
     },
     startupProfile: { targetCustomer: { persona: "Founder", context: "Early stage", hairOnFirePain: "Slow validation" } },
     decisionMemo: { validatedValueProp: "Help founders validate ideas faster" },
+    publishedLandingPage: null,
   });
   return {
     getCompanyContextService: () => ({
@@ -170,6 +179,29 @@ describe("Landing Page Agent API Route (/api/agent/landing-page)", () => {
     expect(json.data.conversionRate).toBe(0.12);
     expect(json.data.uniqueVisitors).toBe(1000);
     expect(json.data.leadsCaptured).toBe(120);
+  });
+
+  it("rejects an A/B variant when the requested page is not the published page", async () => {
+    const req = new NextRequest("http://localhost/api/agent/landing-page", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "generate_ab_variant",
+        payload: {
+          workspace_id: workspaceId,
+          startup_id: startupId,
+          page_id: "33333333-3333-4333-8333-333333333333",
+          variant_hypothesis: "A shorter headline increases signups",
+          element_to_change: "hero_headline",
+        },
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      ok: false,
+      error: { code: "PUBLISHED_PAGE_NOT_FOUND" },
+    });
   });
 
   it("accepts simplified UI payload with sign_up and short assumption inputs", async () => {
