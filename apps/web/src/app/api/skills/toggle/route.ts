@@ -7,19 +7,19 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { enableSkill, disableSkill } from "@/lib/skill-registry";
+import { SKILL_PACKS } from "../../../../../../../packages/tools/src/skill-activation";
 
 const requestSchema = z.object({
   workspaceId: z.string().uuid(),
-  skillName: z.string(),
+  skillName: z.string().min(1).max(100),
   enabled: z.boolean(),
-  userId: z.string().uuid().optional(),
 });
 
 export async function POST(req: NextRequest) {
   // Auth gate
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data: { user } } = await supabase.auth.getUser();
 
   if (!user) {
@@ -42,7 +42,10 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { workspaceId, skillName, enabled, userId } = parsed.data;
+  const { workspaceId, skillName, enabled } = parsed.data;
+  if (!SKILL_PACKS.some((skill) => skill.skillName === skillName)) {
+    return NextResponse.json({ error: "Unknown skill" }, { status: 400 });
+  }
 
   // Check if user is admin/owner of this workspace
   const { data: membership } = await supabase
@@ -61,7 +64,7 @@ export async function POST(req: NextRequest) {
 
   // Enable or disable
   const result = enabled
-    ? await enableSkill(workspaceId, skillName, userId || user.id)
+    ? await enableSkill(workspaceId, skillName, user.id)
     : await disableSkill(workspaceId, skillName);
 
   if (!result.success) {

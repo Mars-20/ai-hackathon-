@@ -409,7 +409,7 @@ export default function AssistantPanel({
       setSending(false);
       setThinking(false);
     }
-  }, [input, sending, activeId, refreshThreads, tAsst]);
+  }, [input, sending, activeId, refreshThreads, tAsst, panelLocale]);
 
   const stop = () => {
     abortRef.current?.abort();

@@ -1,6 +1,6 @@
 # OR Engine service
 
-Stateless FastAPI service for the versioned OR solve contract. This task implements only the continuous `allocation_lp` model adapter. Portfolio MIP and WSM contracts are validated but rejected by the solver profile until their model builders and independent verifiers ship.
+Stateless FastAPI service for the versioned OR solve contract. The `HighsSolver` dispatches the continuous `allocation_lp`, `portfolio_mip`, and `mcda_wsm` model families to their family-specific solver modules. Portfolio MIP and WSM are covered by service-level authenticated golden tests as well as contract tests. The web/API feature flags remain opt-in per family; the solver service itself is private and requires a short-lived platform-signed token.
 
 ## Local run
 

@@ -100,8 +100,8 @@ describe("OR privacy migration static invariants", () => {
   test("serializes membership revocation and excludes control fences from erasure", () => {
     const admission = sql.slice(sql.indexOf("create or replace function public.or_admit_request("), sql.indexOf("create or replace function public.or_begin_erasure("));
     const erasureBegin = sql.slice(sql.indexOf("create or replace function public.or_begin_erasure("), sql.indexOf("create or replace function public.or_mark_erasure_soft_deleted("));
-    expect(admission).toContain("wm.role in ('owner', 'admin')\n     for key share");
-    expect(erasureBegin).toContain("wm.role = 'owner'\n     for key share");
+    expect(admission).toMatch(/wm\.role in \('owner', 'admin'\)\s+for key share/);
+    expect(erasureBegin).toMatch(/wm\.role = 'owner'\s+for key share/);
     expect(TENANT_DATA_TABLES.find((table) => table.tableName === "or_workspace_fences")?.softDeleteColumn)
       .toBeNull();
     const fence = sql.match(/create table if not exists public\.or_workspace_fences\s*\(([\s\S]*?)\n\);/)?.[1] ?? "";

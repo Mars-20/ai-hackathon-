@@ -47,6 +47,10 @@ import {
   type DeterministicPayload,
 } from "@/lib/assistant/cards";
 import {
+  createSignedProposalContent,
+  verifySignedProposalContent,
+} from "@/lib/assistant/proposal-integrity";
+import {
   resolveLocale,
   systemPromptFor,
   type AiLocale,
@@ -264,10 +268,12 @@ export interface AssistantGrounding {
 // in model.ts), chat proposals hit the ownership denial below, and retry
 // still denies via hasToolExecutor (consumes nothing). Only direct
 // executeAssistantToolCall callers reach the delegate branch.
-// update_experiment HAS an executor (proposal → confirm flow) and stays
-// ADVERTISED with a destructive PROPOSAL-ONLY catalog note: hiding it while
-// the endpoint still confirms it would be the wrong-card window the brief
-// forbids (advertised === wired, reviewer asserts advertised ⊆ executed).
+// update_experiment and dynamic Composio actions have executors and stay
+// ADVERTISED with destructive PROPOSAL-ONLY catalog notes: the server stores
+// each as a proposal and requires user confirmation before any side effect.
+// Hiding a tool while the endpoint still confirms it would be the wrong-card
+// window the brief forbids (advertised === wired, reviewer asserts advertised
+// ⊆ executed).
 // Cross-user safety does NOT depend on hiding: the executor
 // (@/lib/experiments updateExperiment) calls assertOwnsStartup(userId, …)
 // and throws on foreign experiment_ids. Task 6b owns scoping polish
@@ -622,11 +628,21 @@ async function defaultGrounding(userId: string, db: SupabaseClient): Promise<Ass
 
 /** Human-readable one-liner for a destructive proposal card (the
  * PROPOSED_ACTION_PREFIX marker is added by the caller). */
-function proposalSummary(tc: AssistantToolCall): string {
+const MAX_REVIEWABLE_EXTERNAL_ACTION_CHARS = 4_000;
+
+function proposalSummary(tc: AssistantToolCall, executedArgs: unknown): string | null {
   if (tc.name === "update_experiment") {
     const patch = (tc.args.patch ?? {}) as Record<string, unknown>;
     const bits = Object.keys(patch).join(", ");
     return `Update experiment ${String(tc.args.experiment_id ?? "?")} (${bits || "patch"})`;
+  }
+  if (tc.name === "composio_execute_action") {
+    const summary = `Execute this exact external-action payload:\n${JSON.stringify(executedArgs, null, 2)}`;
+    return summary.length <= MAX_REVIEWABLE_EXTERNAL_ACTION_CHARS ? summary : null;
+  }
+  if (tc.name === "composio_remote_bash") {
+    const summary = `Run this exact remote-shell payload:\n${JSON.stringify(executedArgs, null, 2)}`;
+    return summary.length <= MAX_REVIEWABLE_EXTERNAL_ACTION_CHARS ? summary : null;
   }
   return `Apply ${tc.name}`;
 }
@@ -925,7 +941,7 @@ export function defaultTools(db: SupabaseClient, admin: SupabaseClient, locale: 
         startup_id: args.startup_id ?? null,
       }),
     createExperiment: (userId, args) =>
-      createExperiment(db, userId, {
+      createExperiment(admin, userId, {
         startup_id: args.startup_id as string,
         assumption_id: (args.assumption_id as string | null | undefined) ?? null,
         type: args.type as string,
@@ -1218,12 +1234,12 @@ async function recordTurnOutcome(
 }
 
 async function persistAssistantTurn(
-  db: SupabaseClient,
+  admin: SupabaseClient,
   conversationId: string,
   reply: string,
   citations: Persisted["citations"]
 ): Promise<void> {
-  await db.from("assistant_messages").insert({
+  await admin.from("assistant_messages").insert({
     id: crypto.randomUUID(),
     conversation_id: conversationId,
     client_message_id: crypto.randomUUID(),
@@ -1657,7 +1673,7 @@ export async function handleAssistantPost(
         { guard_decision: false, guard_blocked: true }
       );
       const denied = await persistDeniedToolCall(
-        ctx.db,
+        ctx.admin,
         conversation.id,
         rawName,
         summary,
@@ -1677,7 +1693,7 @@ export async function handleAssistantPost(
         { guard_decision: false, guard_blocked: true }
       );
       // Tainted args are DROPPED from the persisted row (never store secrets).
-      const denied = await persistDeniedToolCall(ctx.db, conversation.id, rawName, summary, {});
+      const denied = await persistDeniedToolCall(ctx.admin, conversation.id, rawName, summary, {});
       toolEvents.push(denied.event);
       continue;
     }
@@ -1692,7 +1708,7 @@ export async function handleAssistantPost(
         { guard_decision: false, guard_blocked: true }
       );
       const denied = await persistDeniedToolCall(
-        ctx.db,
+        ctx.admin,
         conversation.id,
         rawName,
         summary,
@@ -1715,7 +1731,7 @@ export async function handleAssistantPost(
         { guard_decision: false, guard_blocked: true }
       );
       const denied = await persistDeniedToolCall(
-        ctx.db,
+        ctx.admin,
         conversation.id,
         rawName,
         summary,
@@ -1738,9 +1754,34 @@ export async function handleAssistantPost(
     // proposal row and emit a needs-confirm card. The user confirms via the
     // tools endpoint, which consumes the first family unit at confirm time.
     if (isDestructiveAssistantTool(tc.name)) {
+      const proposalText = proposalSummary(tc, safeArgs);
+      if (proposalText === null) {
+        const summary = "Action failed: the exact approval details exceed the safe display limit — no action was run.";
+        await traceTool(
+          ctx.admin,
+          "tool_result",
+          { tool: tc.name, ok: false, error: "approval_payload_not_displayable" },
+          { family, guard_decision: false, guard_blocked: true }
+        );
+        const denied = await persistDeniedToolCall(
+          ctx.admin,
+          conversation.id,
+          tc.name,
+          summary,
+          {}
+        );
+        toolEvents.push(denied.event);
+        continue;
+      }
       const proposalId = crypto.randomUUID();
-      const proposal = `${PROPOSED_ACTION_PREFIX}${proposalSummary(tc)}`;
-      await ctx.db.from("assistant_messages").insert({
+      const proposal = createSignedProposalContent({
+        id: proposalId,
+        conversationId: conversation.id,
+        toolName: tc.name,
+        toolArgs: safeArgs,
+        summary: proposalText,
+      });
+      await ctx.admin.from("assistant_messages").insert({
         id: proposalId,
         conversation_id: conversation.id,
         client_message_id: crypto.randomUUID(),
@@ -1757,7 +1798,7 @@ export async function handleAssistantPost(
         // ({card.result_summary} JSX text; no dangerouslySetInnerHTML
         // consumer exists), so pre-escaping would render literally as
         // &lt;. The persisted row keeps the raw proposal, as before.
-        result_summary: proposal.slice(PROPOSED_ACTION_PREFIX.length),
+        result_summary: proposalText,
         needs_confirm: true,
         message_id: proposalId,
       });
@@ -1780,7 +1821,7 @@ export async function handleAssistantPost(
         { family, consumed: 0, guard_decision: false, guard_blocked: true }
       );
       const denied = await persistDeniedToolCall(
-        ctx.db,
+        ctx.admin,
         conversation.id,
         tc.name,
         summary,
@@ -1808,7 +1849,7 @@ export async function handleAssistantPost(
         { family, consumed: 0, guard_decision: false, guard_blocked: true }
       );
       const denied = await persistDeniedToolCall(
-        ctx.db,
+        ctx.admin,
         conversation.id,
         tc.name,
         summary,
@@ -1838,7 +1879,7 @@ export async function handleAssistantPost(
         success: true,
       });
       const rowId = crypto.randomUUID();
-      await ctx.db.from("assistant_messages").insert({
+      await ctx.admin.from("assistant_messages").insert({
         id: rowId,
         conversation_id: conversation.id,
         client_message_id: crypto.randomUUID(),
@@ -1880,7 +1921,7 @@ export async function handleAssistantPost(
         errorCode: msg.slice(0, 50),
       });
       const rowId = crypto.randomUUID();
-      await ctx.db.from("assistant_messages").insert({
+      await ctx.admin.from("assistant_messages").insert({
         id: rowId,
         conversation_id: conversation.id,
         client_message_id: crypto.randomUUID(),
@@ -2013,7 +2054,7 @@ export async function handleAssistantPost(
         typeof c.label === "string"
     )
     .map((c) => ({ kind: c.kind, id: c.id, label: c.label.slice(0, 200) }));
-  await persistAssistantTurn(ctx.db, conversation.id, reply, citations);
+  await persistAssistantTurn(ctx.admin, conversation.id, reply, citations);
 
   // Spend ledger (success AND partial — best-effort, never breaks the stream).
   const totalTokens = (turn.usage ?? []).reduce(
@@ -2172,6 +2213,7 @@ interface ToolMessageRow {
 }
 
 const FAILED_PREFIX = "Action failed:";
+const CONFIRMING_ACTION_PREFIX = "ACTION_CONFIRMING:";
 const SAVE_RE = /^Saved to memory \(([0-9a-fA-F-]{36})\)$/;
 const CREATED_RE = /^Experiment created \(([0-9a-fA-F-]{36})\)$/;
 
@@ -2232,7 +2274,7 @@ async function persistToolResult(
   args: unknown
 ): Promise<string> {
   const rowId = crypto.randomUUID();
-  await ctx.db.from("assistant_messages").insert({
+  await ctx.admin.from("assistant_messages").insert({
     id: rowId,
     conversation_id: conversationId,
     client_message_id: crypto.randomUUID(),
@@ -2248,14 +2290,14 @@ async function persistToolResult(
  * its SSE event. Denials consume NOTHING — the row exists so the user sees
  * (and can retry) the card, not so the turn can charge for it. */
 async function persistDeniedToolCall(
-  db: SupabaseClient,
+  admin: SupabaseClient,
   conversationId: string,
   tool: string,
   summary: string,
   toolArgs: unknown
 ): Promise<{ rowId: string; event: unknown }> {
   const rowId = crypto.randomUUID();
-  await db.from("assistant_messages").insert({
+  await admin.from("assistant_messages").insert({
     id: rowId,
     conversation_id: conversationId,
     client_message_id: crypto.randomUUID(),
@@ -2459,11 +2501,30 @@ async function confirmToolRow(
   tools: AssistantTools,
   row: ToolMessageRow
 ): Promise<Response> {
+  if (row.content.startsWith(CONFIRMING_ACTION_PREFIX)) {
+    return json(
+      { error: "This action is already being confirmed; verify its destination before retrying", code: "ALREADY_IN_PROGRESS" },
+      409
+    );
+  }
   if (!row.content.startsWith(PROPOSED_ACTION_PREFIX)) {
     return json({ error: "Proposal already resolved", code: "ALREADY_RESOLVED" }, 409);
   }
   if (!isDestructiveAssistantTool(row.tool_name as string)) {
     return json({ error: "Only destructive tools need confirmation", code: "NOT_DESTRUCTIVE" }, 422);
+  }
+  const signedSummary = verifySignedProposalContent({
+    id: row.id,
+    conversationId: row.conversation_id,
+    toolName: row.tool_name as string,
+    toolArgs: row.tool_args,
+    content: row.content,
+  });
+  if (signedSummary === null) {
+    return json(
+      { error: "This proposal changed after it was created. Request a new proposal.", code: "PROPOSAL_INTEGRITY_INVALID" },
+      409
+    );
   }
   // [t0] ownership/executability (defense in depth: a stored row naming a
   // gated-denied tool never runs). Every advertised tool has an executor
@@ -2504,11 +2565,43 @@ async function confirmToolRow(
   } catch {
     return json({ error: "Stored args no longer valid", code: "INVALID_ARGS" }, 422);
   }
+  // Claim the signed proposal with a service-only database compare-and-set
+  // over both content and JSONB args before any side effect. A process-local
+  // lock or a content-only CAS cannot protect a second worker or prevent a
+  // client payload replacement racing this request.
+  // A crash after this point intentionally leaves a non-replayable claim: an
+  // unknown external outcome must be checked by the user, never auto-retried.
+  const claimToken = crypto.randomUUID();
+  const claimedContent = `${CONFIRMING_ACTION_PREFIX}${claimToken}`;
+  const { data: claim, error: claimError } = await ctx.admin.rpc(
+    "claim_assistant_action",
+    {
+      p_message_id: row.id,
+      p_expected_content: row.content,
+      p_expected_tool_args: row.tool_args,
+      p_claim_content: claimedContent,
+    },
+  ) as unknown as { data: boolean | null; error: { message: string } | null };
+  if (claimError) {
+    return json({ error: "Could not safely claim this action. Try again shortly.", code: "CLAIM_UNAVAILABLE" }, 503);
+  }
+  if (claim !== true) {
+    return json({ error: "This action was already claimed or resolved", code: "ALREADY_IN_PROGRESS" }, 409);
+  }
+
+  const releaseClaim = async () => {
+    await ctx.admin
+      .from("assistant_messages")
+      .update({ content: row.content })
+      .eq("id", row.id)
+      .eq("content", claimedContent);
+  };
   // First-execution consume (quota semantics: the direct run and the confirm
   // each consume exactly 1). Fail-closed on RPC error (deny, never bypass).
   try {
     const decision = await consumeFamily(ctx.admin, ctx.userId, familyOfTool(tc.name), 1);
     if (!decision.allowed) {
+      await releaseClaim();
       return denialJson(
         "FAMILY_QUOTA",
         Math.max(1, Math.ceil(decision.retryAfterMs / 1000)),
@@ -2516,6 +2609,7 @@ async function confirmToolRow(
       );
     }
   } catch {
+    await releaseClaim();
     return json(
       { error: "Quota check unavailable. Try again shortly.", code: "QUOTA_UNAVAILABLE", retryAfter: 60 },
       429,
@@ -2531,19 +2625,55 @@ async function confirmToolRow(
   );
   try {
     const { summary, url, deterministic } = await executeAssistantToolCall(tools, ctx.userId, tc);
-    await traceTool(
-      ctx.admin,
-      "tool_result",
-      { tool: tc.name, ok: true, confirmed: true },
-      { family: familyOfTool(tc.name), consumed: 1, guard_decision: true }
-    );
     const safeSummary = redactPii(summary).slice(0, 2000);
     // Resolve in place: the proposal row becomes the result row, so a
     // double-click confirm finds no proposal marker (409, no re-execution).
-    await ctx.db.from("assistant_messages").update({
+    const { data: persistedResult, error: persistError } = await ctx.admin
+      .from("assistant_messages")
+      .update({
       content: safeSummary,
       tool_args: packToolArgsForPersist(tc.args, deterministic, url),
-    }).eq("id", row.id);
+      })
+      .eq("id", row.id)
+      .eq("content", claimedContent)
+      .select("id");
+    if (persistError || !persistedResult?.length) {
+      try {
+        await traceTool(
+          ctx.admin,
+          "tool_result",
+          {
+            tool: tc.name,
+            ok: false,
+            confirmed: true,
+            error: "action_outcome_persistence_failed",
+          },
+          { family: familyOfTool(tc.name), consumed: 1, guard_decision: true }
+        );
+      } catch {
+        // The persisted action remains claimed and non-repeatable even if the
+        // secondary trace sink is unavailable.
+      }
+      return json(
+        {
+          error: "The action may have completed, but its result could not be saved. Check the external system before retrying.",
+          code: "ACTION_OUTCOME_UNKNOWN",
+          message_id: row.id,
+        },
+        502
+      );
+    }
+    try {
+      await traceTool(
+        ctx.admin,
+        "tool_result",
+        { tool: tc.name, ok: true, confirmed: true },
+        { family: familyOfTool(tc.name), consumed: 1, guard_decision: true }
+      );
+    } catch {
+      // The action result row is authoritative for the UI. Trace collection
+      // is secondary and must not turn a completed side effect into an error.
+    }
     return cardBody(tc.name, safeSummary, row.id, {
       ...(deterministic ? { deterministic } : {}),
     });
@@ -2555,6 +2685,9 @@ async function confirmToolRow(
     // is already consumed (consume-on-attempt, 6a semantics — exactly 1, no
     // double-charge); the row is untouched so no failed card is persisted.
     if (isExperimentOwnershipError(err)) {
+      await ctx.admin.from("assistant_messages").update({
+        content: `${FAILED_PREFIX} experiment ownership denied — this action was not executed.`,
+      }).eq("id", row.id).eq("content", claimedContent);
       return json({ error: "Forbidden", code: "FORBIDDEN" }, 403);
     }
     const msg = err instanceof Error ? err.message : String(err);
@@ -2565,7 +2698,7 @@ async function confirmToolRow(
       { family: familyOfTool(tc.name), consumed: 1, guard_decision: true }
     );
     const summary = `Action failed: ${msg.slice(0, 500)} — you can retry this action.`;
-    await ctx.db.from("assistant_messages").update({ content: summary }).eq("id", row.id);
+    await ctx.admin.from("assistant_messages").update({ content: summary }).eq("id", row.id).eq("content", claimedContent);
     const errDet = thrownDeterministic(err);
     return cardBody(tc.name, summary, row.id, { error: true, ...(errDet ? { deterministic: errDet } : {}) });
   }
@@ -2612,7 +2745,7 @@ async function undoToolRow(
       return json({ error: "Undo failed", code: "UNDO_FAILED" }, 500);
     }
   }
-  await ctx.db
+  await ctx.admin
     .from("assistant_messages")
     .update({ content: `${row.content}${UNDONE_SUFFIX}` })
     .eq("id", row.id);

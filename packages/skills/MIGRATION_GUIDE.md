@@ -1,5 +1,9 @@
 # Migration Guide: Old → New Skill System
 
+> Historical migration document. Its performance percentages below are not
+> current measurements. The web application does not currently call the local
+> skill router; see `README.md` for verified package facts.
+
 **هذا الدليل يوضح كيفية تحويل الكود الحالي للنظام الجديد خطوة بخطوة**
 
 ---
@@ -398,8 +402,8 @@ const archetype = companyContext.archetype || detectArchetype({
 
 | Metric | Before | After | Improvement |
 |--------|--------|-------|-------------|
-| **Routing Accuracy** | 50% | 95% | +90% |
-| **Token Usage** | 20,400 | 12,000 | -41% |
+| **Routing Accuracy** | Historical claim | Not measured currently | — |
+| **Token Usage** | Historical estimate | No current baseline/result | — |
 | **Context Relevance** | Medium | High | ++ |
 | **Skills Available** | 10 | 25 | +150% |
 | **Dead Code** | 15 skills | 0 | -100% |

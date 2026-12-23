@@ -112,25 +112,21 @@ import {
 // ── Provider setup ────────────────────────────────────────────────────────────
 // Best practice: single source of truth for model IDs (spec §6.3 + §21-B).
 // Verify against provider docs on the day you deploy — names change fast.
-// gemini-2.0-flash-lite = cheapest Gemini with JSON mode + grounding support
-// (verified against Google AI catalog 2026-12-01; replaces the retired
-// gemini-3.5-flash-lite which 404s on new projects).
+// Gemini 3.5 Flash-Lite is the supported default for new projects. Gemini
+// 2.0 Flash-Lite shut down on June 1, 2026 and cannot serve requests.
 // openai/gpt-oss-120b = cheapest working Groq classifier on this account
 // (proven 200 in our own Groq logs; all llama-* IDs 404 — retired/removed).
 // Env overrides (GEMINI_PLANNER_MODEL / GEMINI_VERIFIER_MODEL /
-// GROQ_ROUTER_MODEL) win without a code change.
+// GEMINI_GROUNDING_MODEL / GROQ_ROUTER_MODEL) win without a code change.
 // Quota resilience: GEMINI_API_KEYS (comma-separated) registers a key pool;
 // the executor below rotates to the next key on 429/quota errors. A single
 // GEMINI_API_KEY keeps working exactly as before (pool of one).
-const PLANNER_MODEL = process.env.GEMINI_PLANNER_MODEL ?? "gemini-2.0-flash-lite";
-const VERIFIER_MODEL = process.env.GEMINI_VERIFIER_MODEL ?? "gemini-2.0-flash-lite";
-// Grounded search rides gemini-2.0-flash-lite: Google's current recommended
-// model for new projects, with Search grounding support (verified in Gemini
-// docs capability table 2026-12-01). Note: Search grounding needs the paid
-// tier (5,000 free searches/mo shared across Gemini 2.x); on a free-tier key
-// the grounded attempt fails and the helper falls back to ungrounded synthesis.
-// Planner/verifier share the same cheap 2.0-flash-lite default.
-const GROUNDING_MODEL = process.env.GEMINI_GROUNDING_MODEL ?? "gemini-2.0-flash-lite";
+const PLANNER_MODEL = process.env.GEMINI_PLANNER_MODEL ?? "gemini-3.5-flash-lite";
+const VERIFIER_MODEL = process.env.GEMINI_VERIFIER_MODEL ?? "gemini-3.5-flash-lite";
+// Gemini 3.5 Flash-Lite supports function calling, structured output, and
+// Google Search grounding. Quota or project access failure remains explicit;
+// grounded requests must not silently become ungrounded synthesis.
+const GROUNDING_MODEL = process.env.GEMINI_GROUNDING_MODEL ?? "gemini-3.5-flash-lite";
 // Per-request upstream timeouts (RC1 fix): one hung provider call must fail
 // fast into the Gemini→Groq→error failover chain instead of eating the 90s
 // run budget. Gemini grounded search is agentic (can legitimately run ~30s),
@@ -521,13 +517,13 @@ function validateStatisticalClaims(output: string, trace: TraceEvent[]): void {
 // to force LLM to admit uncertainty instead of synthesizing from memory.
 function injectInsufficientEvidenceToken(
   prompt: string,
-  searchResults: Array<{ claim: string; url: string }> | null | undefined,
+  searchResults: ReadonlyArray<unknown> | null | undefined,
   trace: TraceEvent[]
 ): string {
   const hasResults = searchResults && searchResults.length > 0;
   
   if (!hasResults) {
-    trace.push(makeTrace("market-research", "verification", {
+    trace.push(makeTrace("skill:market-research", "verification", {
       notice: "insufficient-evidence-token-injected",
       reason: "grounded_search returned no sources",
     }));
@@ -546,14 +542,14 @@ function injectInsufficientEvidenceToken(
 // When fetchMarketData returns empty results, inject warning token.
 function injectInsufficientMarketDataToken(
   prompt: string,
-  marketDataResult: { values?: unknown[]; _insufficientData?: boolean } | null | undefined,
+  marketDataResult: { values?: unknown[]; insufficient?: boolean } | null | undefined,
   trace: TraceEvent[]
 ): string {
   const hasData = marketDataResult?.values && marketDataResult.values.length > 0;
-  const flaggedAsInsufficient = marketDataResult?._insufficientData === true;
+  const flaggedAsInsufficient = marketDataResult?.insufficient === true;
   
   if (!hasData || flaggedAsInsufficient) {
-    trace.push(makeTrace("market-research", "verification", {
+    trace.push(makeTrace("skill:market-research", "verification", {
       notice: "insufficient-market-data-token-injected",
       reason: "fetchMarketData returned no indicators",
     }));
@@ -1532,7 +1528,7 @@ async function runMarketResearchSkill(
   // Full Evidence rows PREPENDED so they occupy the first slots of the
   // synthesis slice(0,12) and the UI slice(0,8) caps.
   let marketDataValues: MarketDataValue[] = [];
-  let marketDataResult: { values?: MarketDataValue[]; _insufficientData?: boolean } | undefined;
+  let marketDataResult: { values?: MarketDataValue[]; insufficient?: boolean } | undefined;
   try {
     const marketData = await fetchMarketData({
       indicators: ["SP.POP.TOTL", "NY.GDP.MKTP.CD"],
@@ -2609,7 +2605,7 @@ async function runDecisionMemoSkill(
 
   // ✅ FIX F-022: Extract high-strength evidence for memo (reduce noise, increase signal)
   const highStrengthEvidence = groundedEvidence.filter(e => 
-    e.strength === "strong" || e.strength === "moderate"
+    e.strength === "commitment" || e.strength === "contact_shared"
   );
   
   const evidenceSummary = (highStrengthEvidence.length > 0 ? highStrengthEvidence : groundedEvidence)
@@ -2975,13 +2971,14 @@ export async function POST(req: NextRequest) {
   // Absent or invalid → no pack playbook, i.e. exactly the previous behaviour.
   const packPlaybookScope = await resolvePackPlaybookScope(rawBody.packPlaybookPath);
   return runWithPackPlaybookScope(packPlaybookScope, () =>
-    handleAgentRequest(req, rawBody)
+    handleAgentRequest(req, rawBody, runLanguage)
   );
 }
 
 async function handleAgentRequest(
   req: NextRequest,
-  rawBody: Record<string, unknown>
+  rawBody: Record<string, unknown>,
+  runLanguage: "ar" | "en"
 ) {
   // ── Pre-flight: workspace peek (from the single parsed body) ────────
   // Peeked first so the rate-limit key can prefer user_id, else workspace_id,
@@ -3075,6 +3072,7 @@ async function handleAgentRequest(
   // authenticated user (anon keeps the workspace/ip bucket — trial/IP caps
   // own that path). Lookup failure also falls back to the user id: spend
   // stays capped, pooling merely degrades.
+  let verifiedWorkspaceId: string | null = null;
   let budgetKey = peekWorkspaceId || rateUserId || rateKey;
   if (rateUserId && peekWorkspaceId) {
     try {
@@ -3085,6 +3083,7 @@ async function handleAgentRequest(
       const budgetClient = await createBudgetClient();
       const member = await verifyWorkspaceMembership(budgetClient, rateUserId, peekWorkspaceId);
       if (member) {
+        verifiedWorkspaceId = peekWorkspaceId;
         budgetKey = peekWorkspaceId;
       } else {
         budgetKey = rateUserId;
@@ -3304,22 +3303,33 @@ async function handleAgentRequest(
   }
 
   // ── HERMAS supervisor dispatch seam (Req 2.1) ───────────────────────────
-  if (rawBody.dispatch_mode === "hermas" || typeof rawBody.pack_id === "string") {
+  // HERMAS is an opt-in supervisory mode. Pack selection belongs to its
+  // classifier and workspace registry; callers do not address a Pack by id.
+  if (rawBody.dispatch_mode === "hermas") {
     try {
-      const { getHermasSupervisor } = await import("@/lib/hermas/supervisor");
+      const [{ getHermasSupervisor }, { createServerSupabaseClient: createHermasUserClient }, { resolveEffectiveWorkspaceId }] = await Promise.all([
+        import("@/lib/hermas/supervisor"),
+        import("@/lib/supabase/server"),
+        import("@/lib/agent-workspace"),
+      ]);
       const supervisor = getHermasSupervisor();
-      if (supervisor.available) {
+      const userClient = await createHermasUserClient();
+      const workspaceId = peekWorkspaceId
+        ? verifiedWorkspaceId === peekWorkspaceId ? verifiedWorkspaceId : null
+        : await resolveEffectiveWorkspaceId(userClient, rateUserId, "");
+      if (supervisor.available && workspaceId) {
         const fullBody = rawBody as Record<string, unknown>;
         const ideaText = typeof fullBody.idea === "string" ? fullBody.idea : "";
         const locale = (fullBody.locale === "ar" ? "ar" : "en") as "ar" | "en";
         const outcome = await supervisor.dispatch({
-          workspaceId: peekWorkspaceId || "default",
+          workspaceId,
           userId: rateUserId,
           content: ideaText,
           locale,
           sessionId: typeof fullBody.session_id === "string" ? fullBody.session_id : crypto.randomUUID(),
         });
         if (outcome.answered) {
+          if (sessionOutcome) sessionOutcome.done = true;
           return new Response(JSON.stringify(outcome.response), {
             status: 200,
             headers: { "Content-Type": "application/json" },
@@ -3927,7 +3937,8 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
             const msg = expErr instanceof Error ? expErr.message : String(expErr);
             trace.push(makeTrace("executor", "error", { persist_warning: `experiments insert failed: ${msg}` }));
           }
-          await supabase.from("trace_events").insert(
+          const { createServiceRoleClient: createTraceAdmin } = await import("@/lib/supabase/server");
+          await createTraceAdmin().from("trace_events").insert(
             sliceTraceForPersist(trace).map((t) => ({
               startup_id: startup.id, workspace_id: workspaceId || null,
               actor: t.actor, event_type: t.event_type, payload: redactTracePayload(t.payload),
@@ -3959,7 +3970,7 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
         marketSizingPayload?.tam?.value || "",
         marketSizingPayload?.sam?.value || "",
         marketSizingPayload?.som?.value || "",
-        icpProfile?.icp_title || "",
+        icpProfile?.role_title || "",
       ].join("\n");
       
       try {

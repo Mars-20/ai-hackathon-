@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
 import requestFixture from "@ai-os/or-contracts/fixtures/solve-request.valid.json";
 import responseFixture from "@ai-os/or-contracts/fixtures/solver-response.valid.json";
@@ -7,6 +7,15 @@ import { createHandler, allowed } from "@/lib/or/application/http";
 import { execute, type Store, type Scope } from "@/lib/or/application/service";
 import { PythonAdapter } from "@/lib/or/adapter/python";
 vi.mock("server-only", () => ({}));
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+beforeEach(() => {
+  vi.stubEnv("OR_LP_ENABLED", "true");
+  vi.stubEnv("OR_MIP_ENABLED", "true");
+  vi.stubEnv("OR_WSM_ENABLED", "true");
+});
 
 const profile = {
   family: "allocation_lp",
@@ -163,6 +172,14 @@ describe("OR authorization", () => {
   });
 });
 describe("sync application", () => {
+  it("does not admit solver work for a disabled model family", async () => {
+    vi.stubEnv("OR_LP_ENABLED", "false");
+    const h = harness();
+    await expect(h.run()).rejects.toMatchObject({ status: 403, code: "FEATURE_DISABLED" });
+    expect(h.call.mock.calls.map((call) => call[1])).toEqual(["load", "model"]);
+    expect(h.solver.solve).not.toHaveBeenCalled();
+  });
+
   it("requires the exact selected digest and confirming actor", async () => {
     const h = harness({ load: selected });
     await expect(

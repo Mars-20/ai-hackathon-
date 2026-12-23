@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { POST } from "../workspace/[id]/or/route";
+import requestFixture from "@ai-os/or-contracts/fixtures/solve-request.valid.json";
 
 const auth = vi.hoisted(() => vi.fn());
 const member = vi.hoisted(() => vi.fn());
@@ -25,7 +26,14 @@ function request(body: unknown) {
   );
 }
 beforeEach(() => {
+  vi.unstubAllEnvs();
+  vi.stubEnv("OR_LP_ENABLED", "true");
+  vi.stubEnv("OR_MIP_ENABLED", "true");
+  vi.stubEnv("OR_WSM_ENABLED", "true");
   vi.resetAllMocks();
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 it("does not access privileged storage for an anonymous request", async () => {
   auth.mockResolvedValue({ data: { user: null }, error: null });
@@ -60,4 +68,26 @@ it("scopes membership to the session actor and URL, then calls the service-only 
     p_data: { action: "draft" },
   });
   expect(response.headers.get("cache-control")).toContain("no-store");
+});
+it("blocks completing a disabled solver family before privileged storage", async () => {
+  vi.stubEnv("OR_LP_ENABLED", "false");
+  vi.stubEnv("OR_MIP_ENABLED", "true");
+  vi.stubEnv("OR_WSM_ENABLED", "false");
+  auth.mockResolvedValue({ data: { user: { id: actor } }, error: null });
+  member.mockReturnValue({
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    maybeSingle: vi.fn().mockResolvedValue({ data: { role: "member" } }),
+  });
+
+  const response = await request({
+    action: "complete",
+    draft_id: randomUUID(),
+    version: 1,
+    spec: requestFixture.problem_spec,
+  });
+
+  expect(response.status).toBe(403);
+  expect(await response.json()).toEqual({ error: "FEATURE_DISABLED" });
+  expect(rpc).not.toHaveBeenCalled();
 });

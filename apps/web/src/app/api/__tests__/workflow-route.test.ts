@@ -1,15 +1,62 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
+vi.mock("@/lib/supabase/server", () => ({
+  createServerSupabaseClient: vi.fn(),
+  createServiceRoleClient: vi.fn(),
+}));
+
 import { NextRequest } from "next/server";
 import { GET, POST } from "../agent/workflow/route";
+import {
+  createServerSupabaseClient,
+  createServiceRoleClient,
+} from "@/lib/supabase/server";
 
 vi.mock("@/lib/rate-limit", () => ({
   checkRateLimit: vi.fn().mockResolvedValue({ allowed: true }),
   resolveRateLimitKey: vi.fn().mockReturnValue("test-rate-key"),
   getClientIp: vi.fn().mockReturnValue("127.0.0.1"),
 }));
+
+const WORKSPACE_ID = "11111111-1111-4111-8111-111111111111";
+const STARTUP_ID = "22222222-2222-4222-8222-222222222222";
+const USER_ID = "user-1";
+
+function chainable(data: unknown) {
+  const chain: Record<string, unknown> = {};
+  chain.select = () => chain;
+  chain.eq = () => chain;
+  chain.maybeSingle = () => Promise.resolve({ data, error: null });
+  chain.single = () => Promise.resolve({ data, error: null });
+  return chain;
+}
+
+const userClient = {
+  auth: {
+    getUser: vi.fn().mockResolvedValue({ data: { user: { id: USER_ID } } }),
+  },
+  from: () => chainable({ role: "member" }),
+};
+
+const serviceClient = {
+  from: (table: string) =>
+    chainable(
+      table === "startups"
+        ? { id: STARTUP_ID, workspace_id: WORKSPACE_ID, owner_id: USER_ID }
+        : null,
+    ),
+};
+
+const mockedClient = vi.mocked(createServerSupabaseClient);
+const mockedService = vi.mocked(createServiceRoleClient);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockedClient.mockResolvedValue(userClient as never);
+  mockedService.mockReturnValue(serviceClient as never);
+});
 
 describe("Workflow API Route (/api/agent/workflow)", () => {
   it("GET returns available workflows", async () => {

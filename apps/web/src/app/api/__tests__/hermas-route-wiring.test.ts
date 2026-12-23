@@ -27,6 +27,18 @@ vi.mock("@/lib/supabase/server", () => ({
         data: { user: { id: "user-123", email: "test@example.com" } },
       }),
     },
+    from: vi.fn(() => ({
+      select: vi.fn(() => ({
+        eq: vi.fn(() => ({
+          eq: vi.fn(() => ({
+            maybeSingle: vi.fn().mockResolvedValue({
+              data: { workspace_id: "11111111-1111-1111-1111-111111111111" },
+              error: null,
+            }),
+          })),
+        })),
+      })),
+    })),
   }),
   createServiceRoleClient: vi.fn().mockReturnValue({
     from: vi.fn().mockReturnValue({
@@ -46,7 +58,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 vi.mock("@/lib/companion/hook", () => ({
-  schedulePostSessionHook: vi.fn().mockResolvedValue(undefined),
+  schedulePostSessionHook: vi.fn(() => ({ outcome: { done: false } })),
 }));
 
 vi.mock("@/lib/companion/dal", () => ({
@@ -94,5 +106,9 @@ describe("HERMAS Supervisor route seam (/api/agent)", () => {
         workspaceId: "11111111-1111-1111-1111-111111111111",
       })
     );
+    const { schedulePostSessionHook } = await import("@/lib/companion/hook");
+    expect(vi.mocked(schedulePostSessionHook)).toHaveBeenCalled();
+    const scheduled = vi.mocked(schedulePostSessionHook).mock.results[0]?.value;
+    expect(scheduled?.outcome.done).toBe(true);
   });
 });

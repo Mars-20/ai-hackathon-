@@ -84,4 +84,35 @@ describe("prospect_search persistence (spec-aligned)", () => {
     expect(res.inserted).toBe(0);
     expect(res.error).toMatch(/prospects does not exist/);
   });
+
+  test("omits malformed or duplicate Apollo IDs instead of inventing provider identities", async () => {
+    vi.stubEnv("APOLLO_API_KEY", "test-key");
+    const { db, calls } = makeCaptureDb();
+    const res = await prospectSearch(
+      { startup_id: "s-1", target_customer: "CTO", domain: "saas" },
+      db,
+      (async () => ({
+        ok: true,
+        status: 200,
+        text: async () => "",
+        json: async () => ({
+          pagination: { total_entries: 3 },
+          people: [
+            { name: "No ID", organization: { name: "Unknown Inc" } },
+            { id: "ap-1", name: "Jane Doe", organization: { name: "Acme" } },
+            { id: "ap-1", name: "Duplicate ID", organization: { name: "Other Inc" } },
+          ],
+        }),
+      })) as unknown as typeof fetch,
+    );
+
+    expect(res.total_matched).toBe(3);
+    expect(res.sample.map((person) => person.apollo_id)).toEqual(["ap-1"]);
+    expect(res.inserted).toBe(1);
+    expect(res.warnings).toEqual([
+      "2 Apollo result(s) were omitted because they lacked a unique provider ID.",
+    ]);
+    const rows = calls[0].rows as Array<Record<string, unknown>>;
+    expect(rows.map((row) => row.apollo_id)).toEqual(["ap-1"]);
+  });
 });

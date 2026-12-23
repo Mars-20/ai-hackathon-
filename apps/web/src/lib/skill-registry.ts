@@ -2,7 +2,9 @@
  * Skill Registry — Workspace-level skill pack enablement checks
  * 
  * Guards skill routes to ensure they're enabled for the requesting workspace.
- * Called by skill-specific API routes (decision-compass, media-360, real-estate, tax-relief).
+ * Called by skill-specific API routes using the same identifiers exposed by
+ * the workspace settings catalog (decision-compass, media-360,
+ * real-estate-valuation, tax-relief, and the combined hr-social pack).
  */
 
 import { createClient } from "@supabase/supabase-js";
@@ -12,6 +14,8 @@ const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 
 export interface SkillCheckResult {
   enabled: boolean;
+  /** False when the authoritative entitlement store could not be checked. */
+  available: boolean;
   reason?: string; // if disabled, why?
 }
 
@@ -27,8 +31,12 @@ export async function checkSkillEnabled(
   skillName: string
 ): Promise<SkillCheckResult> {
   if (!supabaseUrl || !supabaseKey) {
-    console.warn("[skill-registry] Supabase not configured — allowing skill");
-    return { enabled: true }; // fail-open during dev setup
+    if (process.env.NODE_ENV !== "production") {
+      console.warn("[skill-registry] Supabase not configured — allowing skill in non-production");
+      return { enabled: true, available: true, reason: "Entitlement checks are bypassed outside production" };
+    }
+    console.error("[skill-registry] Supabase is not configured in production; denying skill access");
+    return { enabled: false, available: false, reason: "Skill entitlement checks are temporarily unavailable" };
   }
 
   const supabase = createClient(supabaseUrl, supabaseKey);
@@ -43,20 +51,21 @@ export async function checkSkillEnabled(
 
     if (error) {
       console.error(`[skill-registry] DB error checking ${skillName} for ${workspaceId}:`, error);
-      return { enabled: true }; // fail-open on DB error — don't block legitimate requests
+      return { enabled: false, available: false, reason: "Skill entitlement checks are temporarily unavailable" };
     }
 
     if (!data) {
       return {
         enabled: false,
+        available: true,
         reason: `The ${skillName} skill pack is not enabled for your workspace. Visit Settings → Skills to enable it.`,
       };
     }
 
-    return { enabled: true };
+    return { enabled: true, available: true };
   } catch (err) {
     console.error(`[skill-registry] Exception checking ${skillName}:`, err);
-    return { enabled: true }; // fail-open
+    return { enabled: false, available: false, reason: "Skill entitlement checks are temporarily unavailable" };
   }
 }
 

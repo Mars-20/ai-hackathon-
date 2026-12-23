@@ -49,6 +49,14 @@ export interface ComposioExecutionResult {
   data: Record<string, unknown> | unknown;
   error?: string | null;
   log_id?: string;
+  _metadata?: {
+    source: string;
+    app: string;
+    action: string;
+    timestamp: string;
+    trust_level: string;
+    user_id: string;
+  };
 }
 
 export interface ComposioSessionInfo {
@@ -278,49 +286,68 @@ export async function executeComposioAction(
   args: Record<string, unknown> = {},
   userId = "default_user",
   connectedAccountId?: string
-): Promise<{
-  summary: string;
-  successful: boolean;
-  data: unknown;
-  error?: string | null;
-  log_id?: string;
-}> {
+): Promise<ComposioExecutionResult & { summary: string }> {
   const apiKey = getComposioApiKey();
 
-  // If running inside Tool Router session
+  // Session creation has no user action side effect, so a failure here can
+  // still use the direct endpoint. Once `/execute` is attempted, however, a
+  // timeout, malformed response, or non-OK status has an ambiguous outcome:
+  // the remote action may already have completed. Never retry it through a
+  // second endpoint, which could send an email/create a ticket twice.
+  let session: { session_id: string } | null = null;
   try {
-    const session = await getOrCreateComposioSession(userId);
-    const res = await fetch(
-      `${COMPOSIO_BASE_URL}/tool_router/session/${session.session_id}/execute`,
-      {
-        method: "POST",
-        headers: {
-          "x-api-key": apiKey,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          tool_slug: toolSlug,
-          arguments: args,
-        }),
-        signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
-      }
-    );
+    session = await getOrCreateComposioSession(userId);
+  } catch {
+    // No user action was attempted. Preserve the direct endpoint fallback for
+    // deployments where a Tool Router session cannot be created.
+  }
 
-    if (res.ok) {
-      const json = await res.json();
-      const isOk = json.result_type === "completed" || json.successful === true;
+  if (session) {
+    try {
+      const res = await fetch(
+        `${COMPOSIO_BASE_URL}/tool_router/session/${session.session_id}/execute`,
+        {
+          method: "POST",
+          headers: {
+            "x-api-key": apiKey,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            tool_slug: toolSlug,
+            arguments: args,
+          }),
+          signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+        }
+      );
+      let json: Record<string, unknown>;
+      try {
+        json = (await res.json()) as Record<string, unknown>;
+      } catch {
+        return {
+          summary: `The execution outcome for ${toolSlug} is unknown. Verify the destination before attempting it again.`,
+          successful: false,
+          data: null,
+          error: "Tool Router returned an unreadable execution response",
+        };
+      }
+      const isOk = res.ok && (json.result_type === "completed" || json.successful === true);
       return {
         summary: isOk
           ? `Executed ${toolSlug} successfully`
-          : `Execution of ${toolSlug} returned: ${json.error || json.result_type || "status check"}`,
+          : `The execution outcome for ${toolSlug} is unknown. Verify the destination before attempting it again.`,
         successful: isOk,
         data: json.data,
-        error: json.error ?? null,
-        log_id: json.log_id,
+        error: isOk ? null : String(json.error ?? `Tool Router returned HTTP ${res.status}`),
+        log_id: typeof json.log_id === "string" ? json.log_id : undefined,
+      };
+    } catch (error) {
+      return {
+        summary: `The execution outcome for ${toolSlug} is unknown. Verify the destination before attempting it again.`,
+        successful: false,
+        data: null,
+        error: error instanceof Error ? error.message : "Tool Router execution failed",
       };
     }
-  } catch {
-    // Fall back to direct tool execution endpoint
   }
 
   const directPayload: Record<string, unknown> = {

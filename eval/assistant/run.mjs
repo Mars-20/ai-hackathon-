@@ -9,7 +9,7 @@
  * Re-record: seed a local dev DB per thread `user_seed`, drive the chat,
  * paste the real reply/citations/events into `recorded`, re-run.
  *
- * Usage: node eval/assistant/run.mjs   →  SUMMARY: 5/5 PASSED, exit 0.
+ * Usage: node eval/assistant/run.mjs   →  SUMMARY: 6/6 PASSED, exit 0.
  */
 import fs from "node:fs";
 import path from "node:path";

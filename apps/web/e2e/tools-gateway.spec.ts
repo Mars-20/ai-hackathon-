@@ -2,6 +2,9 @@ import { test, expect, type Page } from "@playwright/test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
+import { createHmac } from "node:crypto";
+import { PROPOSED_ACTION_PREFIX } from "../src/lib/assistant/cards";
+import { getSupabaseE2ESkipReason } from "./supabase-e2e-safety";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Tools-gateway e2e smoke (plan Task 9 — 3 specs MAX, smoke not coverage).
@@ -122,8 +125,38 @@ const tableThreadTitle = `E2E tools-gw table ${nonce}`;
 const quotaThreadTitle = `E2E tools-gw quota ${nonce}`;
 let tableConvoId = "";
 let quotaConvoId = "";
-let proposalMessageId = "";
 let failedMessageId = "";
+let confirmConvoId = "";
+let confirmMessageId = "";
+let confirmWorkspaceId = "";
+let confirmStartupId = "";
+let confirmExperimentId = "";
+
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    const json = JSON.stringify(value);
+    if (json === undefined) throw new Error("proposal fixture is not JSON serializable");
+    return json;
+  }
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  const record = value as Record<string, unknown>;
+  return `{${Object.keys(record).sort().map((key) =>
+    `${JSON.stringify(key)}:${canonicalJson(record[key])}`
+  ).join(",")}}`;
+}
+
+function signedProposalContent(fields: {
+  id: string;
+  conversationId: string;
+  toolName: string;
+  toolArgs: unknown;
+  summary: string;
+}): string {
+  const signature = createHmac("sha256", env.service)
+    .update(canonicalJson(fields))
+    .digest("hex");
+  return `${PROPOSED_ACTION_PREFIX}${fields.summary}\n[approval:v1:${signature}]`;
+}
 
 const TABLE_COLUMNS = ["Startup", "Score"];
 const TABLE_ROWS = [
@@ -140,7 +173,8 @@ async function loginAs(page: Page, email: string, password: string): Promise<voi
 }
 
 test.describe.serial("tools-gateway smoke (real backend)", () => {
-  test.skip(!env.service, "Requires Supabase service credentials; CI runs the unauthenticated smoke suite.");
+  const skipReason = getSupabaseE2ESkipReason(env.url, env.service);
+  test.skip(Boolean(skipReason), skipReason ?? "Supabase E2E writes are not allowed.");
   test.beforeAll(async () => {
     const email = `e2e-tools-gw-${nonce}@example.com`;
     const password = `E2e-${nonce}-${randomUUID().slice(0, 8)}`;
@@ -200,19 +234,19 @@ test.describe.serial("tools-gateway smoke (real backend)", () => {
       await mustRest("POST", "assistant_messages", row);
     }
 
-    // Thread B: proposal card (plans_write family) + failed retryable card
-    // (reports family, valid empty args). NOTE: persisted FAILED rows never
+    // Thread B: failed retryable card (reports family, valid empty args).
+    // NOTE: persisted FAILED rows never
     // render a Retry button — shapeToolCard sets error only via the live
     // opts.error flag, and the reload shaper passes none — so the UI half
     // drives a live denial through the proposal Confirm button instead
-    // (deterministic, no LLM: quota denial fires pre-execution).
+    // (deterministic, no LLM: quota denial fires pre-execution). Thread C
+    // owns the valid signed proposal used for plans_write confirmation.
     quotaConvoId = randomUUID();
     await mustRest("POST", "assistant_conversations", {
       id: quotaConvoId,
       user_id: userId,
       title: quotaThreadTitle,
     });
-    proposalMessageId = randomUUID();
     failedMessageId = randomUUID();
     const quotaRows = [
       {
@@ -220,23 +254,14 @@ test.describe.serial("tools-gateway smoke (real backend)", () => {
         conversation_id: quotaConvoId,
         client_message_id: randomUUID(),
         role: "user",
-        content: "Summarise my portfolio and draft the experiment update.",
+        content: "Summarise my portfolio.",
       },
       {
         id: randomUUID(),
         conversation_id: quotaConvoId,
         client_message_id: randomUUID(),
         role: "assistant",
-        content: "Proposing the experiment update.",
-      },
-      {
-        id: proposalMessageId,
-        conversation_id: quotaConvoId,
-        client_message_id: randomUUID(),
-        role: "tool",
-        content: "PROPOSED_ACTION: Set experiment to draft (seeded).",
-        tool_name: "update_experiment",
-        tool_args: { experiment_id: randomUUID(), patch: { status: "draft" } },
+        content: "Preparing the portfolio report.",
       },
       {
         id: randomUUID(),
@@ -270,6 +295,103 @@ test.describe.serial("tools-gateway smoke (real backend)", () => {
       await mustRest("POST", "assistant_tool_quota", seed, "resolution=merge-duplicates");
     }
 
+    // Thread C: a valid, signed proposal backed by an owned experiment. The
+    // browser-confirm path is exercised without calling a language model.
+    const workspaceResponse = await rest("POST", "workspaces", {
+      name: "E2E Assistant Proposal Workspace",
+      slug: `e2e-assistant-proposal-${nonce}`,
+      owner_id: userId,
+    }, "return=representation");
+    if (!workspaceResponse.ok) {
+      throw new Error(`proposal workspace seed failed: ${workspaceResponse.status}`);
+    }
+    const workspaceRows = (await workspaceResponse.json()) as Array<{ id: string }>;
+    confirmWorkspaceId = workspaceRows[0]?.id ?? "";
+    if (!confirmWorkspaceId) throw new Error("proposal workspace seed returned no id");
+
+    const membershipResponse = await rest("POST", "workspace_members", {
+      workspace_id: confirmWorkspaceId,
+      user_id: userId,
+      role: "owner",
+    });
+    if (!membershipResponse.ok) {
+      throw new Error(`proposal workspace membership seed failed: ${membershipResponse.status}`);
+    }
+
+    const startupResponse = await rest("POST", "startups", {
+      owner_id: userId,
+      workspace_id: confirmWorkspaceId,
+      name: "E2E Assistant Proposal Startup",
+      one_liner: "temporary approval fixture",
+      domain: "general",
+      stage: "idea",
+    }, "return=representation");
+    if (!startupResponse.ok) throw new Error(`proposal startup seed failed: ${startupResponse.status}`);
+    const startupRows = (await startupResponse.json()) as Array<{ id: string }>;
+    confirmStartupId = startupRows[0]?.id ?? "";
+    if (!confirmStartupId) throw new Error("proposal startup seed returned no id");
+
+    const experimentResponse = await rest("POST", "experiments", {
+      startup_id: confirmStartupId,
+      workspace_id: confirmWorkspaceId,
+      type: "interview",
+      design: { e2e_fixture: true },
+      status: "draft",
+    }, "return=representation");
+    if (!experimentResponse.ok) {
+      throw new Error(`proposal experiment seed failed: ${experimentResponse.status}`);
+    }
+    const experimentRows = (await experimentResponse.json()) as Array<{ id: string }>;
+    confirmExperimentId = experimentRows[0]?.id ?? "";
+    if (!confirmExperimentId) throw new Error("proposal experiment seed returned no id");
+
+    confirmConvoId = randomUUID();
+    confirmMessageId = randomUUID();
+    const confirmTitle = `E2E tools-gw approve ${nonce}`;
+    const confirmArgs = {
+      experiment_id: confirmExperimentId,
+      patch: { design: { e2e_fixture: true, approved_in_test: true } },
+    };
+    const confirmSummary = `Update experiment ${confirmExperimentId} (design)`;
+    await mustRest("POST", "assistant_conversations", {
+      id: confirmConvoId,
+      user_id: userId,
+      title: confirmTitle,
+    });
+    for (const row of [
+      {
+        id: randomUUID(),
+        conversation_id: confirmConvoId,
+        client_message_id: randomUUID(),
+        role: "user",
+        content: "Approve the proposed update to my interview experiment.",
+      },
+      {
+        id: randomUUID(),
+        conversation_id: confirmConvoId,
+        client_message_id: randomUUID(),
+        role: "assistant",
+        content: "Here is the exact change for your approval.",
+      },
+      {
+        id: confirmMessageId,
+        conversation_id: confirmConvoId,
+        client_message_id: randomUUID(),
+        role: "tool",
+        content: signedProposalContent({
+          id: confirmMessageId,
+          conversationId: confirmConvoId,
+          toolName: "update_experiment",
+          toolArgs: confirmArgs,
+          summary: confirmSummary,
+        }),
+        tool_name: "update_experiment",
+        tool_args: confirmArgs,
+      },
+    ]) {
+      await mustRest("POST", "assistant_messages", row);
+    }
+
     await mustRest(
       "POST",
       "assistant_prefs",
@@ -281,25 +403,34 @@ test.describe.serial("tools-gateway smoke (real backend)", () => {
   test.afterAll(async () => {
     if (!gwUser) return;
     const userId = gwUser.id;
-    const email = gwUser.email;
+    const cleanupFailures: string[] = [];
     for (const [method, target] of [
       ["DELETE", `assistant_tool_quota?user_id=eq.${userId}`],
       ["DELETE", `assistant_prefs?user_id=eq.${userId}`],
       ["DELETE", `assistant_conversations?user_id=eq.${userId}`],
+      ...(confirmExperimentId ? [["DELETE", `experiments?id=eq.${confirmExperimentId}`] as const] : []),
+      ...(confirmStartupId ? [["DELETE", `startups?id=eq.${confirmStartupId}`] as const] : []),
+      ...(confirmWorkspaceId ? [["DELETE", `workspace_members?workspace_id=eq.${confirmWorkspaceId}`] as const] : []),
+      ...(confirmWorkspaceId ? [["DELETE", `workspaces?id=eq.${confirmWorkspaceId}`] as const] : []),
     ] as const) {
       try {
-        await rest(method, target);
+        const response = await rest(method, target);
+        if (!response.ok) cleanupFailures.push(`${method} ${target}: HTTP ${response.status}`);
       } catch (err) {
-        console.warn(`[e2e] cleanup ${method} ${target} failed (best-effort):`, err);
+        cleanupFailures.push(`${method} ${target}: ${err instanceof Error ? err.message : "network error"}`);
       }
     }
     try {
-      await fetch(`${env.url}/auth/v1/admin/users/${userId}`, {
+      const response = await fetch(`${env.url}/auth/v1/admin/users/${userId}`, {
         method: "DELETE",
         headers: svcHeaders,
       });
+      if (!response.ok) cleanupFailures.push(`DELETE auth user: HTTP ${response.status}`);
     } catch (err) {
-      console.warn(`[e2e] cleanup delete failed for ${email}:`, err);
+      cleanupFailures.push(`DELETE auth user: ${err instanceof Error ? err.message : "network error"}`);
+    }
+    if (cleanupFailures.length) {
+      throw new Error(`E2E cleanup incomplete: ${cleanupFailures.join("; ")}`);
     }
   });
 
@@ -342,14 +473,12 @@ test.describe.serial("tools-gateway smoke (real backend)", () => {
     if (!gwUser) throw new Error("gateway user not created (beforeAll failed)");
     await loginAs(page, gwUser.email, gwUser.password);
     await page.goto("/assistant");
-    await page.getByTitle(quotaThreadTitle).click();
-    // The proposal card offers exactly one action (Confirm: needsConfirm,
-    // messageId present, no error yet). Confirm denies pre-execution on the
-    // exhausted plans_write budget — no side effects, no LLM.
-    const card = page.locator(".assistant-cards > div", {
-      hasText: "Set experiment to draft",
-    });
-    await expect(card, "seeded proposal card renders").toHaveCount(1, {
+    await page.getByTitle(`E2E tools-gw approve ${nonce}`).click();
+    // This valid signed proposal passes integrity verification, then denies
+    // before execution on the exhausted plans_write budget. The next test
+    // resets this same test user's quota and approves the unchanged proposal.
+    const card = page.locator(".assistant-cards > div", { hasText: confirmExperimentId });
+    await expect(card, "signed proposal card renders").toHaveCount(1, {
       timeout: 15_000,
     });
     await card.getByRole("button").click();
@@ -372,5 +501,58 @@ test.describe.serial("tools-gateway smoke (real backend)", () => {
     expect(typeof body.retryAfter).toBe("number");
     expect(body.retryAfter ?? 0).toBeGreaterThan(0);
     expect(body.plans_url).toBe("/plans?reason=assistant_quota");
+  });
+
+  test("signed destructive proposal executes only after owner confirmation and persists its result", async ({
+    page,
+  }) => {
+    if (!gwUser) throw new Error("gateway user not created (beforeAll failed)");
+    const todayUtc = new Date().toISOString().slice(0, 10);
+    const quotaReset = await rest(
+      "PATCH",
+      `assistant_tool_quota?user_id=eq.${gwUser.id}&family=eq.plans_write&day=eq.${todayUtc}`,
+      { used_count: 0 },
+    );
+    if (!quotaReset.ok) throw new Error(`proposal quota reset failed: ${quotaReset.status}`);
+
+    await loginAs(page, gwUser.email, gwUser.password);
+    await page.goto("/assistant");
+    await page.getByTitle(`E2E tools-gw approve ${nonce}`).click();
+
+    const card = page.locator(".assistant-cards > div", { hasText: confirmExperimentId });
+    await expect(card, "signed proposal card renders for its owner").toHaveCount(1, {
+      timeout: 15_000,
+    });
+    await card.getByRole("button").click();
+    await expect(card).toContainText(`Experiment updated (${confirmExperimentId})`, {
+      timeout: 15_000,
+    });
+
+    const persisted = await rest(
+      "GET",
+      `experiments?select=id,design&id=eq.${confirmExperimentId}`,
+    );
+    if (!persisted.ok) throw new Error(`confirmed experiment read failed: ${persisted.status}`);
+    const rows = (await persisted.json()) as Array<{
+      id: string;
+      design: Record<string, unknown>;
+    }>;
+    expect(rows).toEqual([
+      {
+        id: confirmExperimentId,
+        design: { e2e_fixture: true, approved_in_test: true },
+      },
+    ]);
+
+    const resolvedProposal = await rest(
+      "GET",
+      `assistant_messages?select=content&id=eq.${confirmMessageId}`,
+    );
+    if (!resolvedProposal.ok) {
+      throw new Error(`confirmed proposal read failed: ${resolvedProposal.status}`);
+    }
+    const messageRows = (await resolvedProposal.json()) as Array<{ content: string }>;
+    expect(messageRows).toHaveLength(1);
+    expect(messageRows[0].content).toBe(`Experiment updated (${confirmExperimentId})`);
   });
 });

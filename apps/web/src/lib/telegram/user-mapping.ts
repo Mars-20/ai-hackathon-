@@ -26,12 +26,19 @@ export async function getUserIdFromTelegram(telegramUserId: string): Promise<str
     
     // Update last activity timestamp
     if (data?.user_id) {
-      await supabase
-        .from("telegram_user_links")
-        .update({ last_activity_at: new Date().toISOString() })
-        .eq("telegram_user_id", telegramUserId)
-        .then(() => {}) // Fire and forget
-        .catch(() => {}); // Best-effort only
+      void (async () => {
+        try {
+          const { error: activityError } = await supabase
+            .from("telegram_user_links")
+            .update({ last_activity_at: new Date().toISOString() })
+            .eq("telegram_user_id", telegramUserId);
+          if (activityError) {
+            console.warn("[Telegram] Failed to update user activity:", activityError);
+          }
+        } catch (activityError) {
+          console.warn("[Telegram] Failed to update user activity:", activityError);
+        }
+      })();
     }
     
     return data?.user_id || null;

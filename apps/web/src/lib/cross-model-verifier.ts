@@ -27,7 +27,7 @@ export interface VerifierInput {
 }
 
 const GROQ_VERIFIER_MODEL = process.env.VERIFIER_GROQ_MODEL ?? "meta-llama/llama-3.1-70b-versatile";
-const GEMINI_VERIFIER_MODEL = process.env.VERIFIER_GEMINI_MODEL ?? "gemini-2.0-flash-lite";
+const GEMINI_VERIFIER_MODEL = process.env.VERIFIER_GEMINI_MODEL ?? "gemini-3.5-flash-lite";
 const VERIFIER_TIMEOUT_MS = 30_000;
 
 /**

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { createServerSupabaseClient, createServiceRoleClient } from "@/lib/supabase/server";
 import { checkRateLimit, resolveRateLimitKey, getClientIp } from "@/lib/rate-limit";
 import { checkSkillEnabled } from "@/lib/skill-registry";
 import { resolveEffectiveWorkspaceId } from "@/lib/agent-workspace";
@@ -36,20 +36,26 @@ const requestSchema = z.discriminatedUnion("action", [
 
 export async function POST(req: NextRequest) {
   // Auth gate
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   // Resolve workspace
-  const workspaceId = await resolveEffectiveWorkspaceId(user.id);
+  const workspaceId = await resolveEffectiveWorkspaceId(supabase, user.id, "");
   if (!workspaceId) {
     return NextResponse.json({ error: "No workspace found" }, { status: 400 });
   }
 
   // Skill enablement check
   const skillCheck = await checkSkillEnabled(workspaceId, "real-estate-valuation");
+  if (skillCheck.available === false) {
+    return NextResponse.json(
+      { error: "Skill entitlement service unavailable", code: "SKILL_CHECK_UNAVAILABLE", retryAfter: 30 },
+      { status: 503, headers: { "Retry-After": "30" } }
+    );
+  }
   if (!skillCheck.enabled) {
     return NextResponse.json(
       {
@@ -63,9 +69,13 @@ export async function POST(req: NextRequest) {
   }
 
   // Rate limit
-  const rateLimitKey = resolveRateLimitKey(user.id, getClientIp(req));
-  const rl = await checkRateLimit(rateLimitKey, "agent");
-  if (!rl.allowed) {
+  const rateLimitKey = resolveRateLimitKey({
+    userId: user.id,
+    ip: getClientIp(req.headers),
+    route: "/api/agent/real-estate",
+  });
+  const rl = await checkRateLimit({ key: rateLimitKey });
+  if (rl.limited) {
     return NextResponse.json(
       { error: "Rate limit exceeded", retryAfter: rl.retryAfter },
       { status: 429 }
@@ -136,19 +146,22 @@ export async function POST(req: NextRequest) {
     }
 
     // Trace
-    await supabase
-      .from("trace_events")
-      .insert({
-        workspace_id: null,
+    try {
+      await createServiceRoleClient()
+        .from("trace_events")
+        .insert({
+        workspace_id: workspaceId,
         tool_name: `real_estate_${action}`,
         input_summary: action,
-        result_summary: "ok",
+        result_summary: action === "find_comparables" ? "pipeline_required" : "ok",
         cost_usd: 0,
         latency_ms: Date.now() - startMs,
         user_id: user.id,
-      })
-      .throwOnError()
-      .catch(() => { /* non-fatal */ });
+        })
+        .throwOnError();
+    } catch {
+      // Trace persistence is best-effort and must not fail the tool response.
+    }
 
     return NextResponse.json({ result });
   } catch (err: unknown) {

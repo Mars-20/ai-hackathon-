@@ -144,7 +144,7 @@ export function suggestSkillsForDomain(
       // Auto-enable certain skills for specific domains
       const autoEnable = 
         (skill.skillName === 'validation-copilot' && normalizedDomain.includes('startup')) ||
-        (skill.skillName === 'hr-social' && companySize && companySize >= 5);
+        (skill.skillName === 'hr-social' && companySize !== undefined && companySize >= 5);
 
       suggestions.push({
         skillName: skill.skillName,

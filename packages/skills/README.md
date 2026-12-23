@@ -1,11 +1,12 @@
-# Enterprise Skill Orchestration System
+# Skill Registry and Routing Helpers
 
-**Professional, context-aware skill management for AI-OS platform**
+**Skill definitions and local routing helpers for the AI-OS platform**
 
-[![Skills](https://img.shields.io/badge/skills-25%20active-brightgreen)]()
-[![Strategy](https://img.shields.io/badge/activation-5%20strategies-blue)]()
-[![Efficiency](https://img.shields.io/badge/token%20reduction-41%25-success)]()
-[![Accuracy](https://img.shields.io/badge/routing-95%25-success)]()
+> **Verification status:** The source contains 25 registry definitions and 25
+> corresponding playbooks. This router is not wired into the web request path.
+> Routing accuracy, token savings, production readiness, and test coverage have
+> not been measured by a current reproducible benchmark; older percentages are
+> removed below.
 
 ---
 
@@ -29,19 +30,21 @@ const playbook = SkillOrchestrator.load(routing.primarySkill.name);
 // ... your LLM call here
 ```
 
-**Result:** Routes to `competitor-teardown` with 95% confidence, loads only 4 relevant skills (~9,500 tokens).
+The selected skill and loaded playbooks depend on the current registry rules.
+The returned `confidence` is a routing heuristic, not a calibrated probability.
 
 ---
 
 ## 📊 What's New?
 
-| Feature | Old System | New System |
-|---------|-----------|------------|
-| Skills | 10 hardcoded | **25 context-aware** |
-| Routing | Manual | **Automatic + smart** |
-| Tokens | ~20,400 | **~12,000 (-41%)** |
-| Accuracy | ~50% | **~95%** |
-| Dead Code | 15 skills | **0** |
+| Observable package fact | Current source |
+|--------------------------|---------------|
+| Registry definitions | 25 |
+| Playbooks | 25 |
+| Web application routing integration | Not wired through this router |
+| Arabic routing inputs | Bilingual lexical hints are present; not benchmarked |
+| Explicit-only skills | Require a registered name or explicit localized alias |
+| Routing accuracy and token reduction | Not measured |
 
 ---
 
@@ -255,7 +258,9 @@ npm test -- packages/skills/__tests__/skill-orchestrator.test.ts
 npm test -- packages/skills/__tests__/skill-orchestrator.test.ts -t "should route market research"
 ```
 
-**Test Coverage:** 95%+
+The repository contains unit tests for registry and routing behavior. No
+current coverage percentage is published because a reproducible coverage run
+has not been recorded here.
 
 ---
 
@@ -287,23 +292,21 @@ Track routing accuracy and token usage in logs.
 
 ## 📈 Metrics
 
-| Metric | Target | Current |
-|--------|--------|---------|
-| Routing Accuracy | ≥90% | 95% |
-| Token Reduction | ≥30% | 41% |
-| Skills Active | 25 | ✅ 25 |
-| Dead Skills | 0 | ✅ 0 |
-| Test Coverage | ≥90% | 95%+ |
+| Metric | Current evidence |
+|--------|-------------------|
+| Routing Accuracy | Not measured in a current representative benchmark |
+| Token Reduction | Not measured against a recorded baseline |
+| Registry Definitions | 25 |
+| Playbook Completeness | 25 of 25 registry paths resolve in the repository |
+| Test Coverage | Not measured in a current coverage report |
 
 ---
 
-## 🏆 Best Practices Followed
+## Design references
 
-- ✅ **Salesforce Einstein** - Modular AI skills
-- ✅ **HubSpot Smart CRM** - Context-aware UX
-- ✅ **Microsoft Dynamics** - Progressive disclosure
-- ✅ **Atlassian Intelligence** - Smart features
-- ✅ **Industry best practices** - Lazy loading, token budget
+- Modular skill definitions and token-budget-aware selection are design goals.
+- These references are inspirations, not claims of equivalence, certification,
+  or measured production outcomes.
 
 ---
 
@@ -324,10 +327,6 @@ Part of AI-OS platform. All rights reserved.
 
 ## 🎉 Status
 
-✅ **Production Ready**  
-✅ **25 Skills Active**  
-✅ **95%+ Routing Accuracy**  
-✅ **41% Token Reduction**  
-✅ **Zero Dead Code**
-
-**Ready for integration!** 🚀
+**Status:** 25 registry entries and 25 playbooks are present. Integration,
+production behavior, routing accuracy, token use, and coverage require current
+application-level verification.

@@ -12,11 +12,18 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import {
   normalizeKey,
+  isStageInOrder,
+  resolveOrder,
   sanitizeCustomOrder,
   TRACKS,
   type StageStep,
 } from "@/lib/progress/tracks";
-import { canWriteStartup, fetchStageRow, frozenResponse } from "@/lib/progress/stage-context";
+import {
+  canWriteStartup,
+  fetchStageRow,
+  frozenResponse,
+  stageTransitionErrorResponse,
+} from "@/lib/progress/stage-context";
 
 export async function PATCH(
   request: NextRequest,
@@ -63,6 +70,12 @@ export async function PATCH(
   // when omitted so a previous customization cannot shadow the new template.
   let customOrder: StageStep[] | null = null;
   if (body.order !== undefined) {
+    if (key === "venture_journey") {
+      return NextResponse.json(
+        { error: "Venture journey gate stages cannot be customized", code: "INVALID" },
+        { status: 400 },
+      );
+    }
     customOrder = sanitizeCustomOrder(body.order);
     if (!customOrder) {
       return NextResponse.json(
@@ -72,12 +85,28 @@ export async function PATCH(
     }
   }
 
-  const { error } = await supabase
-    .from("startups")
-    .update({ stage_track: key, stage_order: customOrder })
-    .eq("id", id);
+  const enteringVentureJourney = key === "venture_journey" && normalizeKey(row.stage_track ?? "") !== "venture_journey";
+  const nextStage = enteringVentureJourney
+    ? resolveOrder(key, customOrder)[0]?.key
+    : isStageInOrder(key, customOrder, row.stage)
+      ? row.stage
+      : resolveOrder(key, customOrder)[0]?.key;
+  if (!nextStage) {
+    return NextResponse.json({ error: "Stage track has no stages", code: "INVALID" }, { status: 400 });
+  }
+
+  const { error } = await supabase.rpc("commit_startup_stage_transition", {
+    p_startup_id: id,
+    p_mode: "track",
+    p_expected_stage: row.stage,
+    p_expected_track: row.stage_track,
+    p_target_stage: nextStage,
+    p_target_track: key,
+    p_target_order: customOrder,
+    p_gate_version: null,
+  });
   if (error) {
-    return NextResponse.json({ error: "Failed to switch track" }, { status: 500 });
+    return stageTransitionErrorResponse(error.code);
   }
   return NextResponse.json({ track: key });
 }

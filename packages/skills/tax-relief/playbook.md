@@ -66,7 +66,7 @@ If a jurisdiction or scenario is not in `TAX_RULES_DB` → output:
 
 1. `compute_tax_liability` does ALL arithmetic
 2. LLM never states: "your tax would be X" — it states: "the computed tax liability is X (see breakdown)"
-3. Relief savings = `estimatedSavingsRate × grossTax` — always show the formula
+3. Only calculate relief savings when the result includes a validated numeric `estimatedSavingsRate`; otherwise report the relief as a possibility with conditions and do not invent a savings amount.
 4. All amounts include currency, fiscal year, and source reference
 
 ---

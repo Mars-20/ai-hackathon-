@@ -341,7 +341,7 @@ export const SKILL_REGISTRY: readonly SkillEntry[] = [
     activationStrategy: ActivationStrategy.KEYWORD_TRIGGER,
     relevantFor: [CompanyArchetype.STARTUP_VALIDATION, CompanyArchetype.B2B_SAAS, CompanyArchetype.B2C_MARKETPLACE, CompanyArchetype.GENERAL_BUSINESS],
     stages: [JourneyStage.IDEA, JourneyStage.BUILDING, JourneyStage.LAUNCHING],
-    triggerKeywords: ["competitor", "competitive analysis", "feature comparison", "pricing comparison", "differentiation"],
+    triggerKeywords: ["competitor", "competitors", "competitive analysis", "feature comparison", "pricing comparison", "differentiation"],
     capabilities: [SkillCapability.COMPETITOR_ANALYSIS],
     readsContextFields: ["startupProfile", "rankedAssumptions"],
     writesContextFields: [],
@@ -606,7 +606,9 @@ export const SKILL_REGISTRY: readonly SkillEntry[] = [
     displayName: "Tax Relief & Incentive Identification",
     description: "Identifies applicable tax reliefs, R&D credits, startup incentives, and regulatory compliance requirements. Egypt-focused. DISCLAIMER: Informational only, not legal/tax advice.",
     playbookPath: "tax-relief/playbook.md",
-    activationStrategy: ActivationStrategy.ARCHETYPE_MATCH,
+    // Tax guidance is specialist advice and should only be loaded for a tax
+    // request, not injected into every general-business conversation.
+    activationStrategy: ActivationStrategy.KEYWORD_TRIGGER,
     relevantFor: [CompanyArchetype.TAX_ADVISORY, CompanyArchetype.GENERAL_BUSINESS],
     stages: [JourneyStage.OPERATING],
     triggerKeywords: ["tax", "tax relief", "incentives", "r&d credit", "tax advisory", "compliance"],
@@ -662,6 +664,86 @@ export const SKILL_REGISTRY: readonly SkillEntry[] = [
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 export type SkillName = (typeof SKILL_REGISTRY)[number]["name"];
+
+/** Arabic intent phrases used by the local router. These are routing hints,
+ * not translated descriptions; endpoint contracts still define capabilities. */
+const ARABIC_TRIGGER_KEYWORDS: Partial<Record<SkillName, readonly string[]>> = {
+  "startup-intake": ["فكرة مشروع", "مشروعي الناشئ", "ملف الشركة", "ملف المشروع"],
+  "assumption-mapping": ["الافتراضات", "افتراض", "فرضية", "المخاطر"],
+  "market-research": ["بحث السوق", "حجم السوق", "دراسة السوق", "اتجاهات السوق"],
+  "experiment-designer": ["تصميم تجربة", "اختبار الفكرة", "تحقق من الفكرة", "تجربة تحقق"],
+  "survey-designer": ["استبيان", "مقابلات العملاء", "أسئلة المقابلة", "اكتشاف العملاء"],
+  "response-analyzer": ["تحليل الردود", "تحليل الإجابات", "تحليل الاستجابات"],
+  "decision-memo": ["مذكرة القرار", "قرار الاستمرار", "توقف أو استمر", "قرار التحقق"],
+  "icp-market-sizing": ["العميل المثالي", "العملاء المستهدفون", "حجم العملاء", "حجم الشريحة"],
+  "competitor-teardown": ["تحليل المنافسين", "مقارنة المنافسين", "فجوات المنافسين", "مزايا المنافسين"],
+  "pricing-sensitivity-coach": ["استراتيجية التسعير", "حساسية السعر", "اختبار الأسعار", "تجربة التسعير"],
+  "experiment-design-coach": ["منهجية التجارب", "تصميم الاختبارات", "منهجية الاختبار"],
+  "evidence-quality-coach": ["جودة الأدلة", "قوة الدليل", "تقييم الأدلة", "دليل العملاء"],
+  "adversarial-stress-tester": ["اختبار الافتراضات", "تحدي الفكرة", "اختبار عدائي", "نقد الفكرة"],
+  "investor-pitch-coach": ["عرض المستثمرين", "عرض استثماري", "جمع التمويل", "التحدث إلى المستثمرين"],
+  "startup-methodology": ["منهجية الشركات الناشئة", "منهجية ريادة الأعمال", "تعلم ريادة الأعمال"],
+  "social-media-agent": ["وسائل التواصل الاجتماعي", "التواصل الاجتماعي", "محتوى اجتماعي", "خطة محتوى لوسائل التواصل"],
+  "landing-page-agent": ["صفحة الهبوط", "صفحة تسويقية", "صفحة تسجيل", "صفحة انتظار"],
+  "outreach-composer": ["رسائل التواصل", "رسائل البريد", "حملة بريدية", "التواصل مع العملاء"],
+  "hr-interview-agent": ["الموارد البشرية", "التوظيف", "مقابلة عمل", "وصف وظيفي"],
+  "decision-compass": ["قرار استراتيجي", "إطار قرار", "تحليل القرار", "مقارنة الخيارات"],
+  "media-360": ["رصد إعلامي", "رصد العلامة التجارية", "مشاعر الجمهور", "ذكر العلامة"],
+  "real-estate-valuation": ["تقييم عقار", "قيمة العقار", "سعر العقار", "تحليل عقاري"],
+  "tax-relief": ["الضرائب", "ضريبي", "إعفاء ضريبي", "تخفيض ضريبي", "الالتزام الضريبي"],
+  "composio-integration": ["تكامل خارجي", "ربط تطبيق", "تكامل التطبيقات", "أداة خارجية"],
+  workflows: ["سير العمل", "أتمتة سير العمل", "سلسلة موافقات", "تنسيق العمليات"],
+};
+
+const EXPLICIT_SKILL_NAME_ALIASES: Partial<Record<SkillName, readonly string[]>> = {
+  "composio-integration": ["تكامل Composio", "تكامل الأدوات الخارجية"],
+  workflows: ["أتمتة سير العمل", "تنسيق سير العمل"],
+};
+
+/** Normalizes Arabic spelling and diacritics for phrase matching. */
+function normalizeIntentText(value: string): string {
+  return value
+    .normalize("NFKC")
+    .toLocaleLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .replace(/[إأآ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function normalizeExplicitPhrase(value: string): string {
+  return normalizeIntentText(value)
+    .replace(/[^a-z0-9\u0600-\u06ff]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function hasExplicitSkillNameMention(skill: SkillEntry, intent: string): boolean {
+  const normalizedIntent = ` ${normalizeExplicitPhrase(intent)} `;
+  const names = [
+    skill.name,
+    skill.displayName,
+    ...(EXPLICIT_SKILL_NAME_ALIASES[skill.name as SkillName] ?? []),
+  ];
+  return names.some((name) => {
+    const phrase = normalizeExplicitPhrase(name);
+    return phrase.length > 0 && normalizedIntent.includes(` ${phrase} `);
+  });
+}
+
+export function getIntentKeywordMatches(skill: SkillEntry, intent: string): number {
+  const normalizedIntent = ` ${normalizeExplicitPhrase(intent)} `;
+  const keywords = [
+    ...skill.triggerKeywords,
+    ...(ARABIC_TRIGGER_KEYWORDS[skill.name as SkillName] ?? []),
+  ];
+  const keywordMatches = keywords.filter((keyword) => {
+    const phrase = normalizeExplicitPhrase(keyword);
+    return phrase.length > 0 && normalizedIntent.includes(` ${phrase} `);
+  }).length;
+  return keywordMatches + Number(hasExplicitSkillNameMention(skill, intent));
+}
 
 export class SkillNotFoundError extends Error {
   constructor(name: string) {
@@ -722,11 +804,10 @@ export class SkillOrchestrator {
                skill.relevantFor.includes(CompanyArchetype.GENERAL_BUSINESS);
       }
       
-      // Keyword-trigger: check intent string
+      // Keyword-trigger: use the same bilingual matcher as scoring.
       if (skill.activationStrategy === ActivationStrategy.KEYWORD_TRIGGER) {
         if (!intent) return false;
-        const intentLower = intent.toLowerCase();
-        return skill.triggerKeywords.some((kw) => intentLower.includes(kw.toLowerCase()));
+        return getIntentKeywordMatches(skill, intent) > 0;
       }
       
       // Contextual: must match BOTH archetype AND stage
@@ -738,7 +819,13 @@ export class SkillOrchestrator {
         return archetypeMatch && stageMatch;
       }
       
-      // Explicit-only: never auto-discovered
+      // Explicit-only skills require a bounded mention of their registered
+      // name/display name or an explicit localized alias. Generic trigger
+      // keywords must never activate these skills.
+      if (skill.activationStrategy === ActivationStrategy.EXPLICIT_ONLY) {
+        return Boolean(intent && hasExplicitSkillNameMention(skill, intent));
+      }
+
       return false;
     });
   }
@@ -765,12 +852,8 @@ export class SkillOrchestrator {
     // 3. Stage alignment
     
     const scored = relevantSkills.map((skill) => {
-      const intentLower = context.intent.toLowerCase();
-      
       // Keyword match score (0-10)
-      const keywordMatches = skill.triggerKeywords.filter((kw) =>
-        intentLower.includes(kw.toLowerCase())
-      ).length;
+      const keywordMatches = getIntentKeywordMatches(skill, context.intent);
       const keywordScore = Math.min(keywordMatches * 2, 10);
       
       // Stage alignment score (0-5)
@@ -779,13 +862,31 @@ export class SkillOrchestrator {
       // Priority score (inverse: lower priority number = higher score)
       const priorityScore = 30 - skill.priority; // Max 30 skills
       
-      const totalScore = keywordScore + stageScore + priorityScore;
-      
-      return { skill, score: totalScore };
+      return {
+        skill,
+        keywordMatches,
+        specializedIntentMatch:
+          keywordMatches > 0 && skill.activationStrategy !== ActivationStrategy.ALWAYS,
+        stageMatched: Boolean(context.stage && skill.stages.includes(context.stage)),
+        priorityScore,
+        keywordScore,
+        stageScore,
+      };
     });
     
-    // Sort by score descending, return top match
-    scored.sort((a, b) => b.score - a.score);
+    // A direct intent match must outrank a generic core skill that wins only
+    // because of its catalogue priority. Use the remaining signals as stable
+    // tie-breakers so domain-specific requests do not route to startup-intake
+    // or market-research by default.
+    scored.sort(
+      (a, b) =>
+        Number(b.specializedIntentMatch) - Number(a.specializedIntentMatch) ||
+        Number(b.keywordMatches > 0) - Number(a.keywordMatches > 0) ||
+        b.keywordMatches - a.keywordMatches ||
+        Number(b.stageMatched) - Number(a.stageMatched) ||
+        b.keywordScore + b.stageScore + b.priorityScore -
+          (a.keywordScore + a.stageScore + a.priorityScore)
+    );
     return scored[0].skill;
   }
   

@@ -85,11 +85,14 @@ export const computeReplacementCostArgs = z.object({
 export const aggregateValuationArgs = z.object({
   propertyId: z.string().uuid(),
   currency: z.string().default("EGP"),
-  cma: z.object({ mid: z.number() }).optional(),
-  capRate: z.object({ mid: z.number() }).optional(),
-  dcf: z.object({ mid: z.number() }).optional(),
-  cost: z.object({ mid: z.number() }).optional(),
-});
+  cma: z.object({ mid: z.number().positive() }).optional(),
+  capRate: z.object({ mid: z.number().positive() }).optional(),
+  dcf: z.object({ mid: z.number().positive() }).optional(),
+  cost: z.object({ mid: z.number().positive() }).optional(),
+}).refine(
+  (args) => [args.cma, args.capRate, args.dcf, args.cost].some((method) => method !== undefined),
+  { message: "At least one valuation method with a positive value is required" },
+);
 
 export const assessInvestmentRiskArgs = z.object({
   propertyType: z.enum([

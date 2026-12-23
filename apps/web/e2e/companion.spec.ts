@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { createClient } from "@supabase/supabase-js";
+import { getSupabaseE2ESkipReason } from "./supabase-e2e-safety";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Companion console e2e (Task 10) — REAL backend, REAL data, no stubs.
@@ -113,7 +114,8 @@ async function seedPending(
 }
 
 test.describe.serial("companion console (real backend)", () => {
-  test.skip(!env.service, "Requires Supabase service credentials; CI runs the unauthenticated smoke suite.");
+  const skipReason = getSupabaseE2ESkipReason(env.url, env.service);
+  test.skip(Boolean(skipReason), skipReason ?? "Supabase E2E writes are not allowed.");
   test.beforeAll(async () => {
     const email = `e2e-companion-${Date.now().toString(36)}@example.com`;
     const password = `E2e-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`;

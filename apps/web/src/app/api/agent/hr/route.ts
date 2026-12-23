@@ -6,11 +6,15 @@ import { getCompanyContextService } from "@/lib/company-context-helper";
 import {
   clampText,
   detectLanguageFromText,
+  FALLBACK_WORKSPACE_ID,
   persistContextIfScoped,
   resolveUiContextIds,
 } from "@/lib/agent/ui-adapter";
 import { sanitizeForPrompt } from "../../../../../../../packages/tools/tool-guard";
 import { validateQuestionText } from "@/lib/hr-question-validation";
+import { checkSkillEnabled } from "@/lib/skill-registry";
+import { resolveEffectiveWorkspaceId } from "@/lib/agent-workspace";
+import { authorizeStartupScope } from "@/lib/agent/startup-scope-access";
 import {
   writeJobDescriptionArgs,
   buildQuestionBankArgs,
@@ -311,6 +315,40 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  const scopedPayload = "workspace_id" in parsed.data.payload
+    ? parsed.data.payload as { workspace_id: string; startup_id: string }
+    : null;
+  let skillWorkspaceId: string | null = null;
+  if (scopedPayload) {
+    const authorized = await authorizeStartupScope(
+      supabase,
+      user.id,
+      scopedPayload.workspace_id,
+      scopedPayload.startup_id,
+    );
+    if (!authorized) {
+      return apiError("FORBIDDEN", "You cannot use HR tools for this workspace startup", { status: 403 });
+    }
+    skillWorkspaceId = scopedPayload.workspace_id === FALLBACK_WORKSPACE_ID
+      ? await resolveEffectiveWorkspaceId(supabase, user.id, "")
+      : scopedPayload.workspace_id;
+  } else {
+    // Question validation is stateless, but still belongs to the workspace's
+    // HR feature entitlement.
+    skillWorkspaceId = await resolveEffectiveWorkspaceId(supabase, user.id, "");
+  }
+
+  if (!skillWorkspaceId) {
+    return apiError("WORKSPACE_REQUIRED", "A workspace is required to use HR tools", { status: 403 });
+  }
+  const skillCheck = await checkSkillEnabled(skillWorkspaceId, "hr-social");
+  if (skillCheck.available === false) {
+    return apiError("SKILL_CHECK_UNAVAILABLE", "Skill entitlement checks are temporarily unavailable", { status: 503 });
+  }
+  if (!skillCheck.enabled) {
+    return apiError("SKILL_NOT_ENABLED", skillCheck.reason || "HR and Social tools are not enabled for this workspace", { status: 403 });
+  }
+
   const contextService = getCompanyContextService();
 
   switch (parsed.data.action) {
@@ -487,6 +525,8 @@ export async function POST(req: NextRequest) {
         score,
         rubricPassCriteriaMet,
         evidenceQuotes: [sanitizedResponse.slice(0, 150)],
+        evaluationMethod: "heuristic_star_structure",
+        requiresHumanReview: true,
         assessorNotes: isAr
           ? (rubricPassCriteriaMet
               ? `تغطية STAR كافية. الدرجة ${score}/100. المعايير المحققة: ${p.rubric_pass_criteria}`
@@ -591,6 +631,7 @@ export async function POST(req: NextRequest) {
         roleId: p.role_id,
         overallScore: weightedScore,
         recommendation,
+        requiresHumanReview: true,
         strengthSummary: strengths.length > 0
           ? (isArFb
               ? `أداء قوي في: ${strengths.join("، ")}.`
@@ -610,7 +651,6 @@ export async function POST(req: NextRequest) {
           candidates: {
             [p.candidate_id]: {
               compositeScore: weightedScore,
-              recommendation,
               lastEvaluatedAt: new Date().toISOString(),
             },
           },

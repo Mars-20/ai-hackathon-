@@ -5,7 +5,7 @@
  * Shows all available skills with toggle controls.
  */
 
-import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { SkillsManagementClient } from "./skills-client";
 import { getWorkspaceSkills } from "@/lib/skill-registry";
@@ -21,7 +21,7 @@ export default async function SkillsManagementPage({
 }: {
   params: { locale: string };
 }) {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data: { user } } = await supabase.auth.getUser();
 
   if (!user) {
@@ -29,7 +29,7 @@ export default async function SkillsManagementPage({
   }
 
   // Resolve workspace
-  const workspaceId = await resolveEffectiveWorkspaceId(user.id);
+  const workspaceId = await resolveEffectiveWorkspaceId(supabase, user.id, "");
   if (!workspaceId) {
     return (
       <div className="p-8">

@@ -26,7 +26,7 @@ TELEGRAM_WEBHOOK_URL="https://your-domain.com/api/telegram/webhook"
 
 Run on production Supabase:
 ```bash
-psql $DATABASE_URL < apps/web/supabase/migrations/0012_telegram_user_links.sql
+psql $DATABASE_URL < supabase/migrations/20261204000000_telegram_user_links.sql
 ```
 
 ### 3. Deploy

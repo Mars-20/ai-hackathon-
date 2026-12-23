@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { getOrFeatureFlags, isOrFamilyEnabled } from "../feature-flags";
 import {
   canonicalDigest,
   confirmationDigest,
@@ -124,7 +125,11 @@ export async function execute(
   const call = async (op: string, data: Record<string, unknown>) =>
     unwrap(await store.call(scope, op, data));
   switch (cmd.action) {
-    case "draft":
+    case "draft": {
+      if (!Object.values(getOrFeatureFlags()).some(Boolean))
+        throw new OrError(403, "FEATURE_DISABLED");
+      return call("draft", cmd);
+    }
     case "revise":
     case "run":
     case "read":
@@ -143,6 +148,8 @@ export async function execute(
     case "complete": {
       const spec = validateProblemSpec(cmd.spec);
       if (!spec.success) throw new OrError(400, "INVALID_SPEC");
+      if (!isOrFamilyEnabled(spec.data.family))
+        throw new OrError(403, "FEATURE_DISABLED");
       return call("complete", {
         ...cmd,
         spec_digest: problemSpecDigest(spec.data),
@@ -183,6 +190,8 @@ export async function execute(
   );
   if (!lookup.success) throw new OrError(403, "MODEL_NOT_APPROVED");
   const policy = lookup.data;
+  if (!isOrFamilyEnabled(policy.family))
+    throw new OrError(403, "FEATURE_DISABLED");
   const request = prepare(draft.spec, cmd.version, policy);
   if (draft.spec_digest !== request.spec_digest)
     throw new OrError(409, "STALE_VERSION");

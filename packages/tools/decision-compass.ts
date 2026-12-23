@@ -135,14 +135,40 @@ export const simulateMonteCarloArgs = z.object({
       distribution: z.enum(["normal", "uniform", "triangular"]),
       params: z.object({
         mean: z.number().optional(),
-        stddev: z.number().optional(),
+        stddev: z.number().nonnegative().optional(),
         min: z.number().optional(),
         max: z.number().optional(),
         mode: z.number().optional(),
       }),
+    }).superRefine((variable, ctx) => {
+      const { min = 0, max = 1, mode = (min + max) / 2 } = variable.params;
+      if (variable.distribution === "uniform" && max <= min) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["params", "max"],
+          message: "Uniform distribution max must be greater than min",
+        });
+      }
+      if (variable.distribution === "triangular") {
+        if (max <= min) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["params", "max"],
+            message: "Triangular distribution max must be greater than min",
+          });
+        } else if (mode < min || mode > max) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["params", "mode"],
+            message: "Triangular distribution mode must be within [min, max]",
+          });
+        }
+      }
     })
   ).min(1).max(10),
-  formula: z.enum(["npv_sum", "weighted_score", "break_even"]),
+  // The implementation samples independent cash-flow terms and sums them.
+  // Do not accept formulas that need inputs this contract does not provide.
+  formula: z.literal("npv_sum"),
   nSimulations: z.number().min(100).max(10000).default(1000),
   discountRate: z.number().min(0).max(1).optional(),
   // F-033: Track parameters source for disclaimer

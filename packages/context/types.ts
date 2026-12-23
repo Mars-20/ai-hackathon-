@@ -124,6 +124,8 @@ export interface PublishedLandingPage {
   status?: "draft" | "published";
   publishedAt?: ISODateString;
   activeVariant: "A" | "B";
+  variantHypothesis?: string;
+  variantCreatedAt?: ISODateString;
 }
 
 // ── HR / Interview Agent slice (written by hr-interview-agent) ────────────────

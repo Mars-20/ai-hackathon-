@@ -47,12 +47,16 @@ export const TOOL_SCHEMAS = {
 
 export type AssistantToolName = keyof typeof TOOL_SCHEMAS;
 
-/** Tools that mutate or delete EXISTING user rows (vs additive tools that
- * only create). Destructive calls are never executed from chat directly —
- * the server emits them as proposals and the user confirms in the UI
- * (Project C). Additive tools execute immediately and offer undo instead.
- * Future delete_* tools (Project A) join this set and inherit the loop. */
-export const DESTRUCTIVE_ASSISTANT_TOOLS: AssistantToolName[] = ["update_experiment"];
+/** Tools with external or destructive side effects. These are proposals only:
+ * chat never executes them directly; the user confirms in the UI first.
+ * Composio action slugs are dynamic and their read/write risk is not known to
+ * this app, so all such actions require confirmation. Remote shell commands
+ * are also treated as side-effecting. */
+export const DESTRUCTIVE_ASSISTANT_TOOLS: AssistantToolName[] = [
+  "update_experiment",
+  "composio_execute_action",
+  "composio_remote_bash",
+];
 
 export function isDestructiveAssistantTool(name: string): boolean {
   return (DESTRUCTIVE_ASSISTANT_TOOLS as string[]).includes(name);
@@ -180,7 +184,7 @@ export function buildAssistantSystemInstruction(systemPrompt: string, context: s
 
 You are a grounded product assistant. Reply ONLY with valid JSON:
 {"reply": string, "citations": [{"kind": string, "id": string, "label": string}], "tool_calls": [{"name": string, "args": object}]}
-Rules: every factual claim about the user's data MUST cite a row id from the context below; with no supporting rows, say so explicitly and propose no tool. When the user provides new inputs, metrics, updates, corrections, or instructions, actively listen, acknowledge, incorporate their updates, and reason with their stated numbers. ${SAVE_MEMORY_TRIGGER} Tools marked destructive mutate existing rows: still propose them normally — the server holds them for user confirmation instead of executing.
+Rules: every factual claim about the user's data MUST cite a row id from the context below; with no supporting rows, say so explicitly and propose no tool. When the user provides new inputs, metrics, updates, corrections, or instructions, actively listen, acknowledge, incorporate their updates, and reason with their stated numbers. ${SAVE_MEMORY_TRIGGER} Tools marked destructive or externally side-effecting may be proposed, but the server will hold them for user confirmation and never execute them directly from chat.
 Citation markers: inside "reply", mark each cited claim INLINE with a marker whose letter matches the citation kind — [S#] startup, [A#] assumption, [E#] evidence, [D#] decision, [M#] memory (numbered in order of first use: [S1], [E1]…). The "citations" array MUST contain one entry per marker with the identical label (e.g. label "S1" for marker [S1]) and the cited row's id. Available tools:
 ${toolCatalog()}
 Workspace and conversation context:
@@ -196,16 +200,17 @@ export class AssistantOutageError extends Error {
 }
 
 const ASSISTANT_GEMINI_MODEL =
-  process.env.GEMINI_ASSISTANT_MODEL ?? "gemini-2.0-flash-lite";
+  process.env.GEMINI_ASSISTANT_MODEL ?? "gemini-3.5-flash-lite";
 const ASSISTANT_GROQ_MODEL =
   process.env.GROQ_ASSISTANT_MODEL ?? "openai/gpt-oss-120b";
 const ASSISTANT_CALL_TIMEOUT_MS = 45_000;
 
 function toolCatalog(): string {
   // Task 6a advertised set (advertised === wired): every tool WITH an
-  // executeAssistantToolCall branch is shown. update_experiment HAS a wired
-  // executor (proposal → confirm flow); it stays advertised with a
-  // destructive PROPOSAL-ONLY note — the server never executes it from chat.
+  // executeAssistantToolCall branch is shown. update_experiment and the
+  // dynamic Composio action/shell tools stay advertised with destructive
+  // PROPOSAL-ONLY notes — the server never executes them from chat; the user
+  // confirms each proposal first.
   // Task 6b owns its scoping (cross-user experiment_id → 403) + retry
   // refusal (422 NOT_DESTRUCTIVE), NOT its advertisement: hiding it from the
   // catalog while the endpoint still confirms it would BE the wrong-card
@@ -278,19 +283,19 @@ function toolCatalog(): string {
       composio_manage_connection: {
         toolkits: "array of strings — app slugs to connect or check (e.g. [\"github\", \"slack\", \"gmail\", \"notion\", \"hubspot\"])",
       },
-      composio_execute_action: {
+      composio_execute_action: entry("composio_execute_action", {
         tool_slug: "string — exact Composio tool slug to run (e.g. GITHUB_CREATE_AN_ISSUE, SLACK_SEND_MESSAGE)",
         arguments: "object — parameter payload matching tool schema",
         connected_account_id: "optional string",
-      },
+      }),
       composio_list_toolkits: {
         category: "optional string",
         search: "optional string",
         limit: "optional number(1..50)",
       },
-      composio_remote_bash: {
+      composio_remote_bash: entry("composio_remote_bash", {
         command: "string — shell command to execute in secure Composio remote sandbox",
-      },
+      }),
     },
     null,
     2

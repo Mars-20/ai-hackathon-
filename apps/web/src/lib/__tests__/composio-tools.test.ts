@@ -7,6 +7,7 @@ import {
   listComposioToolkits,
   manageComposioConnections,
   searchComposioTools,
+  executeComposioAction,
   executeComposioRemoteBash,
 } from "../../../../../packages/tools/composio";
 import { parseAssistantToolCall } from "@/lib/assistant/model";
@@ -196,5 +197,41 @@ describe("Composio Integration Suite", () => {
     expect(res.successful).toBe(true);
     expect(res.stdout).toBe("42\n");
     expect(res.summary).toContain("Executed bash command successfully");
+  });
+
+  it("does not retry an external action through the direct endpoint after a router timeout", async () => {
+    let actionWasAccepted = false;
+    let executeCalls = 0;
+    let directCalls = 0;
+    global.fetch = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes("/tool_router/session") && !url.includes("/execute")) {
+        return new Response(JSON.stringify({ session_id: "trs_action_timeout" }), {
+          status: 201,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("/tool_router/session") && url.includes("/execute")) {
+        executeCalls++;
+        // Simulate Composio accepting the irreversible action, followed by a
+        // lost response/timeout that made the caller unable to confirm it.
+        actionWasAccepted = true;
+        throw new Error("socket timeout after request was accepted");
+      }
+      if (url.includes("/tools/execute/")) directCalls++;
+      return new Response("unexpected endpoint", { status: 500 });
+    });
+
+    const result = await executeComposioAction(
+      "GMAIL_SEND_EMAIL",
+      { to: "user@example.com" },
+      "user_timeout_case"
+    );
+
+    expect(actionWasAccepted).toBe(true);
+    expect(executeCalls).toBe(1);
+    expect(directCalls).toBe(0);
+    expect(result.successful).toBe(false);
+    expect(result.summary).toContain("outcome");
+    expect(result.summary).toContain("Verify the destination");
   });
 });

@@ -10,15 +10,15 @@ import {
   CompanyArchetype,
   JourneyStage,
   type SkillEntry,
-} from "@/packages/skills/skill-loader";
+} from "../../../../../packages/skills/skill-loader";
 import {
   routeToSkill,
   detectArchetype,
   detectStage,
   formatRoutingTrace,
   type RoutingResult,
-} from "@/packages/skills/skill-orchestrator-integration";
-import type { CompanyContext } from "@/packages/context/company-context-service";
+} from "../../../../../packages/skills/skill-orchestrator-integration";
+import type { CompanyContext } from "../../../../../packages/context/types";
 
 /**
  * Routes user request to appropriate skill using context-aware orchestration.
@@ -146,17 +146,35 @@ export function getOptimizedSkillContext(
   supporting: Array<{ name: string; playbook: string; tokens: number }>;
   total: number;
 } {
+  if (!Number.isFinite(tokenBudget) || tokenBudget < 0) {
+    throw new RangeError("tokenBudget must be a finite, non-negative number.");
+  }
   const primary = {
     name: routing.primarySkill.name,
     playbook: SkillOrchestrator.load(routing.primarySkill.name as any),
     tokens: routing.primarySkill.estimatedTokens,
   };
+  if (primary.tokens > tokenBudget) {
+    throw new RangeError(
+      `Primary skill "${primary.name}" requires an estimated ` +
+        `${primary.tokens} tokens, exceeding the ${tokenBudget}-token budget.`
+    );
+  }
   
-  const supporting = routing.supportingSkills.map((skill) => ({
-    name: skill.name,
-    playbook: SkillOrchestrator.load(skill.name as any),
-    tokens: skill.estimatedTokens,
-  }));
+  // Admit supporting playbooks in routing order only while their estimates
+  // fit the remaining allowance. Estimates are approximate; the returned
+  // total lets the caller enforce its model's actual token limit.
+  let remainingBudget = tokenBudget - primary.tokens;
+  const supporting: Array<{ name: string; playbook: string; tokens: number }> = [];
+  for (const skill of routing.supportingSkills) {
+    if (skill.estimatedTokens > remainingBudget) continue;
+    supporting.push({
+      name: skill.name,
+      playbook: SkillOrchestrator.load(skill.name as any),
+      tokens: skill.estimatedTokens,
+    });
+    remainingBudget -= skill.estimatedTokens;
+  }
   
   const total = primary.tokens + supporting.reduce((sum, s) => sum + s.tokens, 0);
   
@@ -172,8 +190,24 @@ export function shouldUpdateCompanyContext(
   routing: RoutingResult,
   currentContext?: Partial<CompanyContext>
 ): boolean {
-  const currentArchetype = currentContext?.archetype;
-  const currentStage = currentContext?.journeyStage;
+  const profile = currentContext?.startupProfile;
+  const currentArchetype = profile?.businessModel?.archetype
+    ? {
+        vertical_saas: CompanyArchetype.B2B_SAAS,
+        marketplace: CompanyArchetype.B2C_MARKETPLACE,
+        devtool: CompanyArchetype.B2B_SAAS,
+        service_as_software: CompanyArchetype.AGENCY_SERVICES,
+        transactional: CompanyArchetype.GENERAL_BUSINESS,
+      }[profile.businessModel.archetype]
+    : undefined;
+  const currentStage = profile?.stage
+    ? {
+        idea: JourneyStage.IDEA,
+        prototype: JourneyStage.BUILDING,
+        live: JourneyStage.LAUNCHING,
+        scaling: JourneyStage.GROWING,
+      }[profile.stage]
+    : undefined;
   
   // Update if detected values differ from stored
   return (

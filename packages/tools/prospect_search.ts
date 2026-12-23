@@ -48,6 +48,14 @@ export interface ProspectSearchResult {
   inserted: number;
   provider: "apollo" | "mock";
   error?: string;
+  warnings?: string[];
+  _metadata?: {
+    source: string;
+    timestamp: string;
+    query_keywords: string;
+    region_filter_applied: boolean;
+    data_freshness_note: string;
+  };
 }
 
 interface SupabaseLike {
@@ -177,8 +185,19 @@ export async function prospectSearch(
   }
 
   const people = (data.people ?? []).slice(0, SAMPLE_CAP);
-  const sample: ProspectSample[] = people.map((p) => ({
-    apollo_id: p.id ?? crypto.randomUUID(),
+  const seenIds = new Set<string>();
+  let invalidPeopleCount = 0;
+  const validPeople = people.filter((person): person is ApolloPersonRaw & { id: string } => {
+    const id = person.id?.trim();
+    if (!id || seenIds.has(id)) {
+      invalidPeopleCount += 1;
+      return false;
+    }
+    seenIds.add(id);
+    return true;
+  });
+  const sample: ProspectSample[] = validPeople.map((p) => ({
+    apollo_id: p.id.trim(),
     name: p.name ?? "Unknown",
     title: p.title ?? "",
     company: p.organization?.name ?? "",
@@ -218,19 +237,22 @@ export async function prospectSearch(
   }
 
   // ✅ Fix F-005: Add source metadata for Verifier to validate counts
-  return { 
+  return {
     total_matched: total, 
     sample, 
     apollo_ids, 
     inserted, 
     provider: "apollo", 
     error,
+    ...(invalidPeopleCount > 0
+      ? { warnings: [`${invalidPeopleCount} Apollo result(s) were omitted because they lacked a unique provider ID.`] }
+      : {}),
     _metadata: {
       source: "apollo_api", // ✅ Label for Verifier (distinguish API data from synthesized)
       timestamp: new Date().toISOString(),
       query_keywords: [input.target_customer, input.domain, input.keywords].filter(Boolean).join(" "),
       region_filter_applied: false, // TODO: add region filtering support
       data_freshness_note: "Apollo API snapshot; actual market size may vary",
-    }
+    },
   };
 }

@@ -28,7 +28,9 @@ export async function ensureBotInitialized(): Promise<void> {
       }
 
       // Set webhook URL
-      const webhookUrl = process.env.TELEGRAM_WEBHOOK_URL || `${process.env.NEXT_PUBLIC_APP_URL}/api/telegram/webhook`;
+      const webhookUrl =
+        process.env.TELEGRAM_WEBHOOK_URL ||
+        "https://validation-copilot.vercel.app/api/telegram/webhook";
       
       const response = await fetch(`https://api.telegram.org/bot${token}/setWebhook`, {
         method: "POST",

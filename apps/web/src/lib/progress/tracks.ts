@@ -53,6 +53,20 @@ export const TRACKS: Record<string, StageTrack> = {
     ],
     thresholds: { idea: 3, prototype: 5, production: 8, retail: 12 },
   },
+  venture_journey: {
+    version: 1,
+    steps: [
+      { key: "problem_solution_fit", label: "Problem-Solution Fit" },
+      { key: "product_market_fit", label: "Product-Market Fit" },
+      { key: "business_model_fit", label: "Business-Model Fit" },
+      { key: "growth", label: "Growth" },
+      { key: "scale", label: "Scale" },
+      { key: "mature", label: "Mature" },
+    ],
+    // Venture progression uses the per-stage evidence checklist, not a
+    // generic count of interviews or artifacts.
+    thresholds: {},
+  },
 };
 
 export function normalizeKey(key: string): string {

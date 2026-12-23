@@ -9,7 +9,11 @@ export default defineConfig({
     environment: "node",
     testTimeout: 15000,
     hookTimeout: 15000,
-    include: ["src/lib/__tests__/**/*.test.ts", "src/app/api/**/*.test.ts"],
+    include: [
+      "src/lib/__tests__/**/*.test.ts",
+      "src/app/api/**/*.test.ts",
+      "../../packages/skills/__tests__/**/*.test.ts",
+    ],
     // Task 7: coverage gate — deterministic stats tool (utils.ts) stays
     // measured; CI enforces the thresholds below.
     coverage: {

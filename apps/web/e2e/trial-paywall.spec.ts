@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { getSupabaseE2ESkipReason } from "./supabase-e2e-safety";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Trial-paywall e2e (Task 9) — REAL backend, REAL data, no stubs.
@@ -176,7 +177,8 @@ function parseSseFrames(text: string): Array<Record<string, unknown>> {
 }
 
 test.describe.serial("trial paywall journeys (real backend)", () => {
-  test.skip(!env.service, "Requires Supabase service credentials; CI runs the unauthenticated smoke suite.");
+  const skipReason = getSupabaseE2ESkipReason(env.url, env.service);
+  test.skip(Boolean(skipReason), skipReason ?? "Supabase E2E writes are not allowed.");
   test.beforeAll(async () => {
     const email = `e2e-trial-${Date.now().toString(36)}@example.com`;
     const password = `E2e-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`;

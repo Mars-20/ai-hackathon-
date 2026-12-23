@@ -1,7 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 vi.mock("server-only", () => ({}));
+
+beforeAll(() => vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "assistant-test-signing-key"));
+afterAll(() => vi.unstubAllEnvs());
 
 import {
   defaultTools,
@@ -11,6 +14,7 @@ import {
 import type { AssistantHttpContext } from "@/lib/assistant/http";
 import { ExperimentError } from "@/lib/experiments";
 import { resetRateLimitForTests } from "@/lib/rate-limit";
+import { createSignedProposalContent } from "@/lib/assistant/proposal-integrity";
 import {
   runValidation as gatewayRunValidation,
   PlansToolError,
@@ -150,6 +154,17 @@ function makeCtx(
     ({
       from: (table: string) => new FQ(full, table),
       rpc: async (name: string, params: Row) => {
+        if (name === "claim_assistant_action") {
+          const row = full.messages.find((message) =>
+            message.id === params.p_message_id &&
+            message.role === "tool" &&
+            message.content === params.p_expected_content &&
+            JSON.stringify(message.tool_args ?? null) === JSON.stringify(params.p_expected_tool_args ?? null)
+          );
+          if (!row) return { data: false, error: null };
+          row.content = params.p_claim_content;
+          return { data: true, error: null };
+        }
         if (name === "consume_tool_family") {
           const family = String(params.p_family);
           const max = Number(params.p_max);
@@ -189,13 +204,20 @@ function ownedConv(userId: string = UID): Row {
 }
 
 function proposalRow(id: string, experimentId: string, patch: Row): Row {
+  const toolArgs = { experiment_id: experimentId, patch };
   return {
     id,
     conversation_id: CONV,
     role: "tool",
-    content: "PROPOSED_ACTION: Update experiment to running",
+    content: createSignedProposalContent({
+      id,
+      conversationId: CONV,
+      toolName: "update_experiment",
+      toolArgs,
+      summary: `Update experiment to ${String(patch.status ?? "the requested values")}`,
+    }),
     tool_name: "update_experiment",
-    tool_args: { experiment_id: experimentId, patch },
+    tool_args: toolArgs,
   };
 }
 

@@ -14,7 +14,7 @@ const playbook = readFileSync(
 describe("competitor teardown (spec §5.2)", () => {
   test("playbook exists with hard-rule sections", () => {
     expect(playbook).toMatch(/## Hard Rules/);
-    expect(playbook).toMatch(/insufficient evidence/);
+    expect(playbook).toMatch(/insufficient_evidence/i);
     expect(playbook).toMatch(/free-only|no Crunchbase/i);
   });
 

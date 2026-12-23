@@ -99,13 +99,27 @@ export async function POST(req: NextRequest) {
   const contextService = getCompanyContextService();
   try {
     const workflowDispatcher = async (prompt: string, options?: unknown) => {
+      if (prompt.includes("Check CompanyContext")) {
+        const ctx = await contextService.get(workspace_id, startup_id);
+        const missingFields = [
+          ...(!ctx.decisionMemo?.validatedValueProp?.trim() ? ["decisionMemo.validatedValueProp"] : []),
+          ...(!ctx.startupProfile?.targetCustomer ? ["startupProfile.targetCustomer"] : []),
+          ...(!ctx.riskyAssumption?.statement?.trim() ? ["riskyAssumption.statement"] : []),
+        ];
+        return missingFields.length ? { ready: false, missingFields } : { ready: true };
+      }
       if (prompt.includes("landing-page-agent") && prompt.includes("generate_landing_page")) {
         const context = await contextService.get(workspace_id, startup_id);
         const validatedValueProp = context.decisionMemo?.validatedValueProp?.trim();
         const target = context.startupProfile?.targetCustomer;
         const riskyAssumption = context.riskyAssumption?.statement?.trim();
         if (!validatedValueProp || !target || !riskyAssumption) {
-          return { status: "blocked", reason: "Required validated CompanyContext fields are missing" };
+          const missingFields = [
+            ...(!validatedValueProp ? ["decisionMemo.validatedValueProp"] : []),
+            ...(!target ? ["startupProfile.targetCustomer"] : []),
+            ...(!riskyAssumption ? ["riskyAssumption.statement"] : []),
+          ];
+          return { status: "blocked", reason: "Required validated CompanyContext fields are missing", missingFields };
         }
         const language = detectLanguageFromText(context.brandVoice?.languagePreference, validatedValueProp);
         const direction = language === "arabic" ? "rtl" : "ltr";

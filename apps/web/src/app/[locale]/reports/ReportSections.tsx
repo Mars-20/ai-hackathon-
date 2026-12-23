@@ -191,7 +191,7 @@ export async function ReportMemoSection({
   const isValidVerdict = VALID_VERDICTS.has(rawVerdict);
   const verdictKey = rawVerdict === "test_more" ? "testMore" : rawVerdict;
   return (
-    <section className="report-section">
+    <section id="decision-memo" className="report-section">
       <SectionTitle icon={<LineChart className="w-4 h-4 text-brand-400" />}>
         {t("memo.title")}
       </SectionTitle>
@@ -355,7 +355,7 @@ export async function ReportAssumptionsEvidenceSection({
 }) {
   const t = await getTranslations("reports");
   return (
-    <section className="report-section">
+    <section id="project-evidence" className="report-section">
       <SectionTitle icon={<Target className="w-4 h-4 text-brand-400" />}>
         {t("assumptions.title")}
       </SectionTitle>
@@ -402,7 +402,9 @@ export async function ReportAssumptionsEvidenceSection({
       ) : (
         <div className="space-y-2">
           {evidence.map((e) => (
-            <EvidenceRow key={e.id} e={e} />
+            <div id={`evidence-${e.id}`} key={e.id} className="scroll-mt-24">
+              <EvidenceRow e={e} />
+            </div>
           ))}
         </div>
       )}

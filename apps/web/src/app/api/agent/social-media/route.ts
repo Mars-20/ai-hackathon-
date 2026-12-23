@@ -6,11 +6,15 @@ import { getCompanyContextService } from "@/lib/company-context-helper";
 import {
   clampText,
   detectLanguageFromText,
+  FALLBACK_WORKSPACE_ID,
   normalizeSocialPlatform,
   persistContextIfScoped,
   resolveUiContextIds,
 } from "@/lib/agent/ui-adapter";
 import { sanitizeForPrompt } from "../../../../../../../packages/tools/tool-guard";
+import { checkSkillEnabled } from "@/lib/skill-registry";
+import { resolveEffectiveWorkspaceId } from "@/lib/agent-workspace";
+import { authorizeStartupScope } from "@/lib/agent/startup-scope-access";
 import {
   extractBrandVoiceArgs,
   generatePlatformPostArgs,
@@ -136,15 +140,12 @@ function adaptUiPayload(rawBody: unknown): unknown {
   const { workspace_id, startup_id } = resolveUiContextIds(raw);
 
   if (task === "brand_voice") {
-    const brand = String(raw.brand_name || raw.core_message || "").trim();
-    const writingSample = String(raw.writing_sample || "").trim();
-    const candidate =
-      writingSample ||
-      (brand ? `Brand voice sample for ${brand}` : "Brand sample text from dashboard");
-    const sample = candidate.length < 10 ? candidate.padEnd(10, ".") : candidate;
+    const writingSample = typeof raw.writing_sample === "string" ? raw.writing_sample.trim() : "";
     return {
       action: "extract_brand_voice",
-      payload: { workspace_id, startup_id, writing_samples: [sample] },
+      // Brand names are not writing samples. Let schema validation reject an
+      // empty sample instead of fabricating text and presenting it as analysis.
+      payload: { workspace_id, startup_id, writing_samples: writingSample ? [writingSample] : [] },
     };
   }
   if (task === "post") {
@@ -214,6 +215,25 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  const { workspace_id, startup_id } = parsed.data.payload;
+  const authorized = await authorizeStartupScope(supabase, user.id, workspace_id, startup_id);
+  if (!authorized) {
+    return apiError("FORBIDDEN", "You cannot use social media tools for this workspace startup", { status: 403 });
+  }
+  const skillWorkspaceId = workspace_id === FALLBACK_WORKSPACE_ID
+    ? await resolveEffectiveWorkspaceId(supabase, user.id, "")
+    : workspace_id;
+  if (!skillWorkspaceId) {
+    return apiError("WORKSPACE_REQUIRED", "A workspace is required to use social media tools", { status: 403 });
+  }
+  const skillCheck = await checkSkillEnabled(skillWorkspaceId, "hr-social");
+  if (skillCheck.available === false) {
+    return apiError("SKILL_CHECK_UNAVAILABLE", "Skill entitlement checks are temporarily unavailable", { status: 503 });
+  }
+  if (!skillCheck.enabled) {
+    return apiError("SKILL_NOT_ENABLED", skillCheck.reason || "HR and Social tools are not enabled for this workspace", { status: 403 });
+  }
+
   const contextService = getCompanyContextService();
 
   switch (parsed.data.action) {
@@ -262,6 +282,8 @@ export async function POST(req: NextRequest) {
         writingSample: sanitizedSamples[0],
         languagePreference: isArabic ? "arabic" : "english",
         dialectPreference: isArabic ? "formal" : undefined,
+        sample_posts: sanitizedSamples,
+        extracted_at: new Date().toISOString(),
       };
 
       await persistContextIfScoped(contextService, p.workspace_id, p.startup_id, {
@@ -392,48 +414,41 @@ export async function POST(req: NextRequest) {
       let totalViews = 0;
 
       for (const m of p.raw_metrics) {
-        totalInteractions += m.likes + m.comments * 2 + m.shares * 3;
+        totalInteractions += m.likes + m.comments + m.shares;
         totalViews += m.views;
       }
 
       const avgRate = totalViews > 0 ? totalInteractions / totalViews : 0;
       const normalizedRate = Math.round(avgRate * 1000) / 1000;
 
-      // M3: Select the actual top-performing post by weighted engagement score
+      // Select the highest interaction-count post from the supplied metrics.
       const topPost = p.raw_metrics.reduce(
         (best, m) => {
-          const score = m.likes + m.comments * 2 + m.shares * 3;
+          const score = m.likes + m.comments + m.shares;
           return score > best.score ? { post_id: m.post_id, score } : best;
         },
         { post_id: p.raw_metrics[0]?.post_id ?? "", score: -1 }
       );
 
-      // M4: Rank content formats by actual performance from raw_metrics
-      // (approximated by engagement proxy since format is not in raw_metrics —
-      // we return the best-to-worst ranking based on post-level scores)
-      const sortedMetrics = [...p.raw_metrics].sort(
-        (a, b) =>
-          (b.likes + b.comments * 2 + b.shares * 3) -
-          (a.likes + a.comments * 2 + a.shares * 3)
-      );
-      // Heuristic: infer format signal from engagement profile
-      const contentFormatsRanked =
-        sortedMetrics[0]?.shares > sortedMetrics[0]?.likes
-          ? ["carousel_script", "short_video_script", "text"]
-          : sortedMetrics[0]?.comments > sortedMetrics[0]?.likes
-          ? ["text", "carousel_script", "short_video_script"]
-          : ["text", "short_video_script", "carousel_script"];
+      // The request does not include post format, follower, or audience data.
+      // Do not infer format rankings or ICP match from aggregate engagement.
+      const contentFormatsRanked: string[] = [];
+      const existingContext = await contextService.get(p.workspace_id, p.startup_id);
+      const existingMetric = existingContext.platformMetrics?.find((metric) => metric.platform === p.platform);
 
       const metricEntry = {
         platform: p.platform,
         avgEngagementRate: normalizedRate,
-        audienceSize: totalViews,
-        primaryAudienceSegment: "Target ICP Followers",
+        audienceSize: existingMetric?.audienceSize ?? 0,
+        primaryAudienceSegment: existingMetric?.primaryAudienceSegment ?? "Unknown; audience data was not provided",
         lastUpdatedAt: new Date().toISOString(),
       };
 
       await persistContextIfScoped(contextService, p.workspace_id, p.startup_id, {
-        platformMetrics: [metricEntry],
+        platformMetrics: [
+          ...(existingContext.platformMetrics ?? []).filter((metric) => metric.platform !== p.platform),
+          metricEntry,
+        ],
       });
 
       const isArEng = p.language === "arabic";
@@ -446,27 +461,15 @@ export async function POST(req: NextRequest) {
           isArEng
             ? `متوسط معدل تفاعل ${(normalizedRate * 100).toFixed(1)}% عبر ${p.raw_metrics.length} منشور`
             : `Average engagement rate of ${(normalizedRate * 100).toFixed(1)}% across ${p.raw_metrics.length} posts`,
-          normalizedRate > 0.05
-            ? (isArEng
-                ? "تفاعل قوي مع الجمهور المستهدف — الجمهور بيتجاوب مع صيغة المحتوى"
-                : "Strong ICP resonance — audience responding to content format")
-            : (isArEng
-                ? "تفاعل أقل من المعدل — شدّد على الـ hook وملاءمة نقطة الألم"
-                : "Below-benchmark engagement — tighten hook and pain-point alignment"),
+          isArEng
+            ? "لا تتوفر بيانات ديموغرافية أو عن نوع المحتوى لتقييم ملاءمة الجمهور أو ترتيب الصيغ."
+            : "Audience demographics and post formats were not provided, so ICP fit and format rankings cannot be assessed.",
         ],
         contentFormatsRanked,
-        bestPostingWindows: isArEng
-          ? ["الأحد 7-9 مساءً بتوقيت مصر", "الثلاثاء 8-10 صباحاً بتوقيت مصر"]
-          : ["Sunday 7-9pm EGY", "Tuesday 8-10am EGY"],
-        icpMatchScore: Math.min(normalizedRate * 10, 1.0),
+        bestPostingWindows: [],
+        icpMatchScore: null,
         contextPatch: {
           platformMetrics: metricEntry,
-          audienceInsight: {
-            confirmedIcpMatch: normalizedRate > 0.03,
-            topPainsMentioned: [],
-            contentFormatsRanked,
-            bestPostingWindows: isArEng ? ["الأحد 7-9 مساءً بتوقيت مصر"] : ["Sunday 7-9pm EGY"],
-          },
         },
       };
 
@@ -474,14 +477,9 @@ export async function POST(req: NextRequest) {
         ...analysisResult,
         postsAnalyzed: p.raw_metrics.length,
         averageEngagementRate: normalizedRate,
-        recommendation:
-          normalizedRate > 0.05
-            ? (isArEng
-                ? "تفاعل قوي مع الجمهور المستهدف. ضاعف التركيز على الصيغة دي."
-                : "Strong ICP resonance. Double down on this format.")
-            : (isArEng
-                ? "التفاعل أقل من المتوسط. شدّد على الـ hook وملاءمة نقطة الألم."
-                : "Engagement below benchmark. Tighten the hook and pain-point alignment."),
+        recommendation: isArEng
+          ? `معدل التفاعل المحسوب من البيانات المقدمة: ${(normalizedRate * 100).toFixed(1)}%. لم تُقدّم بيانات مقارنة أو جمهور لتحديد ملاءمة الجمهور أو مستوى الأداء.`
+          : `Calculated engagement rate from the supplied metrics: ${(normalizedRate * 100).toFixed(1)}%. No comparison baseline or audience data was provided, so audience fit and performance level cannot be determined.`,
       });
     }
 

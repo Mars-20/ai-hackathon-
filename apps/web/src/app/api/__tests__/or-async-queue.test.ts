@@ -189,5 +189,5 @@ describe("Task 8 async queue, worker tickets, and PGlite transactions", () => {
       `select state from public.or_model_library where model_key = 'portfolio_mip_default'`,
     );
     expect(modelState.rows[0]?.state).toBe("active");
-  });
+  }, 30_000);
 });

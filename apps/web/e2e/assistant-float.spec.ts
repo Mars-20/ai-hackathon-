@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { getSupabaseE2ESkipReason } from "./supabase-e2e-safety";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Assistant float widget e2e — REAL backend, REAL data, no stubs.
@@ -73,7 +74,8 @@ async function loginAs(page: Page, email: string, password: string): Promise<voi
 }
 
 test.describe.serial("assistant float widget on dashboard (real backend)", () => {
-  test.skip(!env.service, "Requires Supabase service credentials; CI runs the unauthenticated smoke suite.");
+  const skipReason = getSupabaseE2ESkipReason(env.url, env.service);
+  test.skip(Boolean(skipReason), skipReason ?? "Supabase E2E writes are not allowed.");
   test.beforeAll(async () => {
     const email = `e2e-float-${Date.now().toString(36)}@example.com`;
     const password = `E2e-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`;

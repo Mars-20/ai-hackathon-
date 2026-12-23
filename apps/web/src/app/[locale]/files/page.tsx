@@ -152,7 +152,6 @@ export default function FilesHubPage() {
     setSections(tmpl.sections);
     setHeadersText(tmpl.headers.join(", "));
     setRowsText(tmpl.rows.map((r) => r.join(", ")).join("\n"));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [TEMPLATES]);
 
   // ── Handle File Upload & Analysis ─────────────────────────────────────────

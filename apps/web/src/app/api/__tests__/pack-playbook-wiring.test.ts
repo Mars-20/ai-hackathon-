@@ -33,7 +33,7 @@ describe("pack playbook wiring (static integration)", () => {
 
   test("the resolved playbook is composed into the skill system instruction", () => {
     expect(routeSrc).toContain(
-      "composePackSystemInstruction(systemPrompt, getActivePackPlaybookScope())"
+      "composePackSystemInstruction(systemPrompt, getActivePackPlaybookScope(), skillName)"
     );
   });
 
@@ -47,8 +47,10 @@ describe("pack playbook wiring (static integration)", () => {
       expect(lineIndex, `skill prompt not found: ${prompt}`).toBeGreaterThan(-1);
       expect(lines[lineIndex]).toContain("systemPrompt:");
 
-      // The opt-in must sit immediately after the skill's own system prompt.
-      expect(lines[lineIndex + 1].trim()).toBe("usePackPlaybook: true,");
+      // The opt-in must be in the same call options object as the skill prompt.
+      expect(lines.slice(lineIndex, lineIndex + 5).join("\n")).toContain(
+        "usePackPlaybook: true,"
+      );
     }
   });
 

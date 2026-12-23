@@ -72,27 +72,26 @@ export function toolCardFromRow(
   };
 }
 
-const DENIED_SUMMARY_MAP_AR: Array<[RegExp, string]> = [
-  [/not available yet/, "هذه الأداة غير متاحة بعد"],
-  [/blocked secret/, "معاملات الأداة تحتوي على سر محجوب"],
-  [/too many tool calls/, "كثرة استدعاءات الأدوات — أعد المحاولة بعد قليل"],
-  [/invalid tool arguments/, "معاملات غير صالحة — يمكنك إعادة المحاولة"],
-  [/quota check unavailable/, "فحص الحصة غير متاح — أعد المحاولة"],
-  [/family quota exhausted/, "انتهت حصة عائلة الأداة — تُجدَّد غداً"],
+const DENIED_SUMMARY_MAP: Array<[RegExp, string]> = [
+  [/not available yet/, "notAvailableYet"],
+  [/blocked secret/, "blockedSecret"],
+  [/too many tool calls/, "tooManyToolCalls"],
+  [/invalid tool arguments/, "invalidToolArguments"],
+  [/quota check unavailable/, "quotaCheckUnavailable"],
+  [/family quota exhausted/, "familyQuotaExhausted"],
 ];
 
 /** Translate the human-readable portion of a persisted "Action failed: <reason>" summary.
  * Keeps the English wire form intact for card re-parsing (FAILED_PREFIX regex). */
-function localizeResultSummary(summary: string, locale: string): string {
+function localizeResultSummary(summary: string, locale: string, translate: (key: string) => string): string {
   if (locale !== "ar") return summary;
   const FAILED_EN = "Action failed:";
   if (!summary.startsWith(FAILED_EN)) return summary;
   const reason = summary.slice(FAILED_EN.length).trim();
-  for (const [pattern, ar] of DENIED_SUMMARY_MAP_AR) {
-    if (pattern.test(reason)) return `فشل الإجراء: ${ar}`;
+  for (const [pattern, key] of DENIED_SUMMARY_MAP) {
+    if (pattern.test(reason)) return `${translate("actionFailedPrefix")}: ${translate(key)}`;
   }
-  // Fallback: generic Arabic prefix + original reason (machine text)
-  return `فشل الإجراء: ${reason}`;
+  return `${translate("actionFailedPrefix")}: ${reason}`;
 }
 
 interface ServerCard {
@@ -266,8 +265,8 @@ export default function ActionCards({
             ) : (
               <Icon className="w-4 h-4 text-brand-400 shrink-0" />
             )}
-            <span className="flex-1 min-w-0 text-xs text-slate-300">
-              {localizeResultSummary(card.result_summary, cardLocale)}
+            <span className="flex-1 min-w-0 break-words whitespace-pre-wrap text-xs text-slate-300">
+              {localizeResultSummary(card.result_summary, cardLocale, (key) => tActions(`actions.${key}`))}
             </span>
             {showRetry && (
               <button

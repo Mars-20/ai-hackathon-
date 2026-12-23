@@ -56,6 +56,7 @@ const SECURITY_HEADERS = [
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com data:",
       "img-src 'self' data: https: blob:",
+      "object-src 'none'",
       [
         "connect-src 'self'",
         "https://*.supabase.co",
@@ -81,9 +82,7 @@ const nextConfig = {
   outputFileTracingIncludes: {
     "/api/*": ["../../packages/skill-packs/**/*"],
   },
-  // ✅ FIX F-036: Enable instrumentation for server startup hooks (Telegram bot init)
   experimental: {
-    instrumentationHook: true,
     serverActions: {
       // Enumerate every origin that may send Server Actions.
       // Filter out empty strings from missing NEXT_PUBLIC_SITE_URL in dev.

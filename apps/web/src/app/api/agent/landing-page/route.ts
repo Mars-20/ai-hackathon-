@@ -674,13 +674,13 @@ export async function POST(req: NextRequest) {
         ctaGoal: p.cta_goal,
         componentCode,
         accessibilityNotes: [
-          "Color contrast ratio exceeds 4.5:1 on hero text and CTA button",
-          "Focus visible outlines enabled on all interactive elements",
-          "Images have descriptive alt tags matching ICP context",
+          "Target: maintain at least 4.5:1 contrast for text and CTA colors; verify against the rendered page before publishing.",
+          "Target: provide visible focus outlines for every interactive element; verify keyboard navigation before publishing.",
+          "Target: provide descriptive alt text for meaningful images; verify each rendered asset before publishing.",
         ],
         performanceHints: [
-          "LCP optimized: Hero heading renders as standard text with system fallbacks",
-          "Zero client-side blocking scripts above the fold",
+          "Performance target: keep the hero heading in standard HTML text with system font fallbacks; LCP has not been measured.",
+          "Performance target: avoid blocking client scripts above the fold; runtime assets have not been audited.",
         ],
         contextPatch: {
           publishedLandingPage: {
@@ -796,11 +796,12 @@ export async function POST(req: NextRequest) {
     case "record_lead_capture": {
       const p = parsed.data.payload;
 
-      // Strict Egypt PDPL Law 151/2020 verification
+      // Require a non-empty, user-provided consent record. This input check
+      // does not prove how consent was collected or establish legal compliance.
       if (!p.consent_text || p.consent_text.trim().length < 10) {
         return apiError(
           "PDPL_CONSENT_REQUIRED",
-          "Explicit consent text is mandatory under PDPL Law 151/2020 §11.4.",
+          "A recorded consent statement is required before saving this lead.",
           { status: 400 }
         );
       }
@@ -815,7 +816,9 @@ export async function POST(req: NextRequest) {
         p_lead_id: leadId,
         p_email: p.email,
         p_full_name: p.full_name || null,
-        p_qualification_score: 80,
+        // No qualification evidence is collected by this endpoint. Persist 0
+        // (unscored) instead of presenting an invented score as measured.
+        p_qualification_score: 0,
         p_consent_text: p.consent_text,
         p_consent_timestamp: capturedAt,
       });
@@ -825,34 +828,21 @@ export async function POST(req: NextRequest) {
         leadId,
         pageId: p.page_id,
         email: p.email,
-        consentVerified: true,
+        consentRecorded: true,
         capturedAt,
       });
     }
 
     case "generate_ab_variant": {
       const p = parsed.data.payload;
-      const variantId = crypto.randomUUID();
-
       const suggestedChange =
         p.element_to_change === "hero_headline"
           ? "Shortened punchy action headline focused on saving time"
           : "High-contrast action button with risk-reversal subtext";
 
-      // L3: Persist variant to CompanyContext publishedLandingPage.activeVariant
-      await persistContextIfScoped(contextService, p.workspace_id, p.startup_id, {
-        publishedLandingPage: {
-          pageId: p.page_id,
-          activeVariant: "B",
-          variantHypothesis: sanitizeForPrompt(p.variant_hypothesis),
-          variantCreatedAt: new Date().toISOString(),
-        },
-      });
-
       return apiSuccess({
         pageId: p.page_id,
-        variantId,
-        variant: "B",
+        status: "proposal_only",
         hypothesis: sanitizeForPrompt(p.variant_hypothesis),
         elementChanged: p.element_to_change,
         suggestedChange,

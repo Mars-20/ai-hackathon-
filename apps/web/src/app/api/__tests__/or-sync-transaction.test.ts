@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -82,7 +83,15 @@ beforeAll(async () => {
 afterAll(async () => {
   await db?.close();
 });
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 beforeEach(async () => {
+  // Synthetic transaction scenarios exercise enabled solver behavior. Keep
+  // feature flags explicit because production and .env.example default off.
+  vi.stubEnv("OR_LP_ENABLED", "true");
+  vi.stubEnv("OR_MIP_ENABLED", "true");
+  vi.stubEnv("OR_WSM_ENABLED", "true");
   await db.exec(
     "truncate or_model_library,or_privacy_controls; insert into or_privacy_controls(singleton_key) values('global')",
   );

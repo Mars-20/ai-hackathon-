@@ -356,20 +356,27 @@
     },
     "stages": {
       "beta": "Closed beta",
+      "business_model_fit": "Business-Model Fit",
+      "growth": "Growth",
       "idea": "Idea",
       "live": "Live",
+      "mature": "Mature",
       "mvp": "MVP",
       "pilot": "Pilot",
+      "problem_solution_fit": "Problem-Solution Fit",
+      "product_market_fit": "Product-Market Fit",
       "production": "Production",
       "prototype": "Prototype",
       "retail": "Retail",
+      "scale": "Scale",
       "scaling": "Scaling"
     },
     "tracks": {
       "consumer_product": "Consumer product",
       "general": "General",
       "local_service": "Local service",
-      "saas_tech": "Technical SaaS"
+      "saas_tech": "Technical SaaS",
+      "venture_journey": "Venture journey & readiness"
     },
     "verdicts": {
       "go": "Go",
@@ -574,12 +581,15 @@
     "stage": {
       "confirmMove": "Confirm move",
       "dismissSuggestion": "Dismiss suggestion",
+      "decisionRef": "Decision {id}",
+      "evidenceRef": "Evidence {n}",
       "errors": {
         "confirmFailed": "Couldn't confirm the move — please retry.",
         "dismissFailed": "Couldn't record the dismissal — please retry.",
         "trackFailed": "Couldn't switch track — please retry."
       },
       "offTrackPattern": "{stage} (off track)",
+      "switchTrackResetConfirmation": "The current stage ({stage}) is not in the new track. The project will move to its first stage. Continue?",
       "suggestionPattern": "Suggestion: move to {label}",
       "title": "Project Stages",
       "trackLabel": "Track",
@@ -587,7 +597,81 @@
         "general": "General",
         "saas_tech": "SaaS / Tech",
         "local_service": "Local service",
-        "consumer_product": "Consumer product"
+        "consumer_product": "Consumer product",
+        "venture_journey": "Venture journey & readiness"
+      },
+      "loading": "Loading stage gate…",
+      "intro": "Set your threshold before the experiment, then record the observed result and attach evidence. There is no universal percentage for every business.",
+      "targetLabel": "Your chosen threshold and why it fits this business",
+      "planLabel": "Next experiment or work item to test this criterion",
+      "dueDateLabel": "Due date",
+      "ownerOnSave": "Saving assigns this work to the current user.",
+      "observedLabel": "What you actually observed",
+      "rationaleLabel": "What did you learn, and what are this evidence's limits?",
+      "saving": "Saving…",
+      "saveAssessment": "Save criterion assessment",
+      "advance": "Gate passed — move to next milestone",
+      "noEligibleEvidence": "No eligible evidence for this criterion yet. Add primary results or operating measurements for this project.",
+      "addEvidence": "Add evidence",
+      "dimensions": {
+        "desirability": "Market desirability",
+        "feasibility": "Feasibility",
+        "viability": "Economic viability",
+        "resilience": "Resilience"
+      },
+      "evidenceRules": {
+        "primary": "Requires first-party evidence of past behavior (time given or stronger), not opinion alone.",
+        "behavior": "Requires observed behavior: usage, a request or commitment, not opinion alone.",
+        "commitment": "Requires a tangible customer commitment, such as payment or a shared contact.",
+        "measured": "Requires an operating or financial measure from actual usage or paid demand."
+      },
+      "statuses": {
+        "pending": "Not started",
+        "testing": "Testing",
+        "needs_work": "Needs more work",
+        "passed": "Passed — evidence attached"
+      },
+      "errors": {
+        "storage": "Stage gates are unavailable. Apply the database migration first.",
+        "action": "Could not complete the action. Check the target, observed result, rationale and evidence links, then retry."
+      },
+      "gates": {
+        "problem_solution_fit": { "title": "Problem-Solution Fit gate" },
+        "product_market_fit": { "title": "Product-Market Fit gate" },
+        "business_model_fit": { "title": "Business-Model Fit gate" },
+        "growth": { "title": "Repeatable Growth gate" },
+        "scale": { "title": "Scale Readiness gate" },
+        "mature": { "title": "Maturity and Strategic Options gate" }
+      },
+      "criteria": {
+        "customer_problem": { "title": "Specific, high-priority problem", "help": "Name a concrete segment and establish the problem's frequency and cost or impact from recent behavior." },
+        "current_alternative": { "title": "Current alternatives and behavior", "help": "Record what customers do today, including workarounds and doing nothing." },
+        "solution_behavior": { "title": "Behavioral response to the solution", "help": "Test a proposition or prototype and observe a meaningful user action with effort or cost." },
+        "critical_risks": { "title": "Critical risks", "help": "Test the largest delivery, resource and regulatory risks, and document what remains uncertain." },
+        "specific_segment": { "title": "Identifiable customer segment", "help": "Use behavioral or operating traits that distinguish customers who receive value." },
+        "repeat_usage": { "title": "Repeated use of core value", "help": "Define the value event and a usage cycle appropriate to this product or service." },
+        "retention_cohorts": { "title": "Retention and cohort outcomes", "help": "Show cohorts with a suitable observation window, defined denominator, period and data source." },
+        "pull_and_referrals": { "title": "Organic pull or referrals", "help": "Separate unpaid demand and referrals from paid campaign growth." },
+        "payer_and_price": { "title": "Actual payer and price", "help": "Identify the economic buyer and test price with a transaction or tangible commitment, not a hypothetical question." },
+        "unit_economics": { "title": "Unit economics", "help": "Connect revenue, direct cost and margin to a unit that fits the business model." },
+        "repeatable_channel": { "title": "Repeatable acquisition channel", "help": "Calculate conversion and cost from an observed funnel, split by channel and segment." },
+        "delivery_capacity": { "title": "Delivery capacity and quality", "help": "Verify delivery meets the promise at a quality and cost the business can sustain." },
+        "acquisition_loop": { "title": "Understandable acquisition engine", "help": "Define channel inputs, conversion and cost, and whether growth can fund itself." },
+        "cohort_quality": { "title": "Cohort quality during growth", "help": "Check that retention, satisfaction and customer quality hold as acquisition increases." },
+        "contribution_path": { "title": "Economic contribution and break-even path", "help": "Measure contribution after variable costs and document what remains unproven about break-even." },
+        "operating_capacity": { "title": "Operations that can keep up", "help": "Test support, supply, staffing and systems at expected volume, not only current volume." },
+        "repeatable_unit_economics": { "title": "Repeatable unit economics across cohorts", "help": "Show margin, cost and collection consistency across suitable cohorts or operating cycles." },
+        "market_replication": { "title": "Repeat success in another segment or market", "help": "Test transferability instead of assuming markets behave alike." },
+        "reliable_operations": { "title": "Reliable, scalable operations", "help": "Measure quality, outages, delivery, compliance and single-supplier dependencies." },
+        "capital_and_risk": { "title": "Capital and risk", "help": "Document funding and liquidity needs, downside scenarios and appropriate controls." },
+        "durable_customer_value": { "title": "Durable customer value", "help": "Track retention, renewal, complaints and customer outcomes against the value promise." },
+        "durable_economics": { "title": "Durable financial performance", "help": "Show actual trends in profitability, liquidity, concentration and financial risk." },
+        "resilience_and_governance": { "title": "Resilience and governance", "help": "Review risk controls and dependencies on people, customers or suppliers." },
+        "strategic_options": { "title": "Review strategic options", "help": "Compare continuing, investing, partnering and exiting with evidence and stakeholder interests." }
+      },
+      "exitDecision": {
+        "title": "Exit or merger is a separate option",
+        "body": "It is not an automatic next stage. Compare an offer or strategic partnership with continuing independently, including returns, risks and alternatives; record the decision and approvals through the appropriate decision process."
       }
     },
     "stats": {
@@ -690,7 +774,14 @@
       "retry": "Retry",
       "confirm": "Confirm",
       "undo": "Undo",
-      "actionFailed": "Action failed ({code})"
+      "actionFailed": "Action failed ({code})",
+      "actionFailedPrefix": "Action failed",
+      "notAvailableYet": "This tool is not available yet",
+      "blockedSecret": "Tool arguments contain a blocked secret",
+      "tooManyToolCalls": "Too many tool calls. Try again shortly",
+      "invalidToolArguments": "Invalid arguments. You can retry",
+      "quotaCheckUnavailable": "Quota check unavailable. Try again",
+      "familyQuotaExhausted": "Tool family quota exhausted; it resets tomorrow"
     },
     "toolTableMore": "+{count} more",
     "toolTableEmpty": "No rows to show.",
@@ -1611,7 +1702,24 @@
       "errors": {
         "pdplConsent": "Explicit consent text is mandatory under PDPL Law 151/2020.",
         "unauthorized": "Please sign in to use the Landing Page Agent."
-      }
+      },
+      "previewTitle": "Rendered page preview",
+      "previewBody": "The published page uses this same live layout.",
+      "openPublished": "Open published page ↗",
+      "publish": "Publish page",
+      "publishing": "Publishing…"
+    },
+    "skillsManagement": {
+      "title": "Skills Management",
+      "subtitle": "Enable or disable skill packs for your workspace",
+      "disableSkill": "Disable {name}",
+      "enableSkill": "Enable {name}",
+      "minimumCompanySize": "Recommended for companies with {count}+ employees",
+      "updating": "Updating…",
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "noteTitle": "Note:",
+      "noteBody": "Disabled skills will not appear in the Agent router or be accessible through the API. You can enable them anytime."
     },
     "hub": {
       "title": "AI Agents Hub",
@@ -1622,6 +1730,17 @@
       "filesDesc": "Parse, analyze & generate all file types"
     }
   },
+  "landingExperience": {
+    "backToTop": "Back to top", "getStarted": "Get started", "builtAroundNeed": "Built around your real need",
+    "promise": "One clear next step. No inflated promises.", "values": "Clarity · Trust · Progress", "questionTested": "The question being tested",
+    "emailAddress": "Your email address", "sending": "Sending…", "submitted": "You’re on the list. Thank you.",
+    "submitFailed": "We couldn’t complete that. Please try again.", "faqQuestion": "How do I know this is right for me?",
+    "evidenceCopy": "Copy reflects the evidence currently available", "validationPage": "A validation page grounded in evidence",
+    "availableNow": "Available now", "preview": "Preview",
+    "sections": { "hero": "A clearer way forward", "problem": "The friction", "solution": "A focused answer", "socialProof": "What we know so far", "cta": "Take the next step", "faq": "What you should know" },
+    "consent": { "demoBooking": "I agree to be contacted by email to arrange a demo.", "presale": "I agree to receive presale updates by email.", "productUpdates": "I agree to receive product updates by email." }
+  },
+  "integrations": { "searchResults": "Search results:" },
   "files": {
     "title": "Universal Files Hub",
     "badge": "Multi-Format Engine",

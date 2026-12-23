@@ -155,12 +155,81 @@ describe("WorkflowEngine Runner", () => {
           validatedValueProp: "Validated B2B founder copilot reducing waste by 80%",
           createdAt: new Date().toISOString(),
         },
+        riskyAssumption: {
+          id: "risk-1",
+          statement: "Founders build features without customer evidence",
+          category: "desirability",
+          riskLevel: "high",
+          status: "untested",
+        },
       });
+
+      // Explicit fake dispatcher: production actions (landing/social) require a
+      // real adapter by design; the engine default returns 'unsupported'.
+      const fakeDispatcher = async (prompt: string): Promise<unknown> => {
+        if (prompt.includes("Check CompanyContext")) {
+          const ctx = await service.get("ws-100", "st-100");
+          const missingFields = [
+            ...(!ctx.decisionMemo?.validatedValueProp?.trim()
+              ? ["decisionMemo.validatedValueProp"]
+              : []),
+            ...(!ctx.startupProfile?.targetCustomer
+              ? ["startupProfile.targetCustomer"]
+              : []),
+            ...(!ctx.riskyAssumption?.statement?.trim()
+              ? ["riskyAssumption.statement"]
+              : []),
+          ];
+          return missingFields.length
+            ? { ready: false, missingFields }
+            : { ready: true };
+        }
+        if (prompt.includes("extract_brand_voice")) {
+          const brandVoice = {
+            toneKeywords: ["evidence-based", "clear"],
+            avoidKeywords: ["hype"],
+            writingSample: "",
+            languagePreference: "english" as const,
+            sample_posts: [],
+            extracted_at: "2026-12-19T00:00:00.000Z",
+          };
+          await service.merge("ws-100", "st-100", { brandVoice });
+          return {
+            toneKeywords: brandVoice.toneKeywords,
+            brandVoice,
+            calendarBuilt: true,
+            weeks: 4,
+            postsPerWeek: 3,
+          };
+        }
+        if (
+          prompt.includes("landing-page-agent") &&
+          prompt.includes("generate_landing_page")
+        ) {
+          const publishedLandingPage = {
+            pageId: "test-page-1",
+            url: "https://preview.ai-os.dev/p/test-page-1",
+            heroHeadline: "Test headline",
+            heroCta: "Join the Waitlist",
+            activeVariant: "A" as const,
+          };
+          await service.merge("ws-100", "st-100", { publishedLandingPage });
+          return { status: "draft", ...publishedLandingPage };
+        }
+        if (prompt.includes("generate_platform_post")) {
+          return { postsGenerated: 3, platform: "linkedin" };
+        }
+        if (prompt.includes("build_question_bank")) {
+          return { skipped: true };
+        }
+        return { ok: true, prompt };
+      };
 
       const result = await executeWorkflowScript(FULL_LAUNCH_WORKFLOW_SCRIPT, {
         workspaceId: "ws-100",
         startupId: "st-100",
         contextService: service,
+        agentDispatcher: fakeDispatcher,
       });
 
       expect(result.success).toBe(true);

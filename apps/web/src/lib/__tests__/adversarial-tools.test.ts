@@ -204,17 +204,38 @@ describe("auditLandingPage (Live Teardown & Conversion Audit)", () => {
   });
 
   it("handles valid external URLs and produces structured diagnostic results", async () => {
-    // Audit an external page with mock fetch
-    const res = await auditLandingPage({
-      url: "https://example.com",
-      focus_elements: ["5_second_clarity", "value_prop_sharpness", "social_proof_audit"],
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const requestedUrl = String(input);
+      if (requestedUrl.endsWith("/robots.txt")) {
+        return new Response("", { status: 404 });
+      }
+      return new Response(
+        `<html><head><title>Simple project planning for growing teams</title></head>
+          <body><h1>Plan your next launch in one clear workspace</h1>
+            <p>Bring your team, milestones, and evidence together.</p>
+            <a href="/start">Start your free workspace</a>
+            <blockquote>Trusted by teams building better products</blockquote>
+          </body></html>`,
+        { status: 200, headers: { "content-type": "text/html" } },
+      );
     });
+    vi.stubGlobal("fetch", fetchMock);
 
-    expect(res.url).toBe("https://example.com");
-    expect(res.conversion_readiness_score).toBeGreaterThan(0);
-    expect(res.audit_items).toHaveLength(3);
-    expect(res.suggested_ab_headlines.length).toBeGreaterThanOrEqual(1);
-    expect(res.deterministic?.kind).toBe("table");
+    try {
+      const res = await auditLandingPage({
+        url: "https://example.com",
+        focus_elements: ["5_second_clarity", "value_prop_sharpness", "social_proof_audit"],
+      });
+
+      expect(res.url).toBe("https://example.com");
+      expect(res.conversion_readiness_score).toBeGreaterThan(0);
+      expect(res.audit_items).toHaveLength(3);
+      expect(res.suggested_ab_headlines.length).toBeGreaterThanOrEqual(1);
+      expect(res.deterministic?.kind).toBe("table");
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

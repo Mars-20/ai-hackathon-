@@ -194,8 +194,21 @@ export async function POST(request: NextRequest) {
   const stageChanged =
     !existingStartup ||
     normalizeKey(parsed.data.stage) !== normalizeKey(existingStartup.stage);
+  if (existingStartup && stageChanged) {
+    return NextResponse.json(
+      { error: "Stage changes must use the stage transition endpoint", code: "STAGE_TRANSITION_REQUIRED" },
+      { status: 409 },
+    );
+  }
   const effectiveTrack = existingStartup ? existingTrack : (suppliedTrack ?? null);
   const effectiveOrder = existingStartup ? existingOrder : null;
+  if (!existingStartup && normalizeKey(effectiveTrack ?? "") === "venture_journey"
+      && normalizeKey(parsed.data.stage) !== "problem_solution_fit") {
+    return NextResponse.json(
+      { error: "Venture journey projects must start at Problem-Solution Fit", code: "INVALID" },
+      { status: 400 },
+    );
+  }
   if ((!existingStartup || stageChanged) && !isStageInOrder(effectiveTrack, effectiveOrder, parsed.data.stage)) {
     return NextResponse.json(
       { error: "Invalid stage for this project's track", code: "INVALID" },
@@ -266,7 +279,9 @@ export async function POST(request: NextRequest) {
       typeof s.target_customer === "string" && s.target_customer.trim()
         ? s.target_customer
         : null,
-    stage: parsed.data.stage,
+    // Existing stages are preserved here. All changes go through the atomic
+    // stage transition RPC, which verifies gates and records audit history.
+    stage: existingStartup ? existingStartup.stage : normalizeKey(parsed.data.stage),
     // stage_track only on creation with an explicit track. Updates never
     // carry a track here (switches use the narrow PATCH endpoint) — legacy
     // saves omit the key so they keep working before migration 0016.
@@ -287,6 +302,13 @@ export async function POST(request: NextRequest) {
 
   if (error) {
     const errRec = error as unknown as Record<string, unknown>;
+    if (errRec.code === "42501" && typeof errRec.message === "string" &&
+        errRec.message.includes("audited transition")) {
+      return NextResponse.json(
+        { error: "This startup changed while it was being saved. Reload and retry.", code: "STALE_STAGE" },
+        { status: 409 },
+      );
+    }
     console.error("[Save API] Failed to save startup", {
       message: typeof errRec.message === "string" ? errRec.message : null,
       code: typeof errRec.code === "string" ? errRec.code : null,

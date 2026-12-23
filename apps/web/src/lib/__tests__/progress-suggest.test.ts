@@ -3,10 +3,22 @@ import { suggestNextStage } from "@/lib/progress/suggest";
 import { resolveOrder, TRACKS } from "@/lib/progress/tracks";
 
 const ORDER = resolveOrder("general", null);
+const validGo = (id: string, created_at: string) => ({
+  id,
+  verdict: "go",
+  confidence: "medium",
+  evidence_ids: ["e1", "e2", "e3"],
+  created_at,
+});
 const base = {
   stage: "idea",
   order: ORDER,
   thresholds: TRACKS.general.thresholds,
+  evidence: [
+    { id: "e1", evidence_type: "primary", strength: "commitment", source_type: "interview", sample_size: 12 },
+    { id: "e2", evidence_type: "primary", strength: "commitment", source_type: "interview", sample_size: 1 },
+    { id: "e3", evidence_type: "primary", strength: "commitment", source_type: "interview", sample_size: 1 },
+  ],
   rung4Count: 0,
   rung4Ids: [] as string[],
   dismissals: [] as {
@@ -21,10 +33,27 @@ describe("suggestNextStage", () => {
   it("R1: latest Go suggests next with decision ref", () => {
     const r = suggestNextStage({
       ...base,
-      decisions: [{ id: "d1", verdict: "go", created_at: "2026-10-08T00:00:00Z" }],
+      decisions: [{ id: "d1", verdict: "go", confidence: "medium", evidence_ids: ["e1", "e2", "e3"], created_at: "2026-10-08T00:00:00Z" }],
     });
     expect(r?.to).toBe("prototype");
     expect(r?.refs.decisionIds).toEqual(["d1"]);
+  });
+
+  it("does not advance from a low-confidence Go", () => {
+    const r = suggestNextStage({
+      ...base,
+      decisions: [{ id: "d1", verdict: "go", confidence: "low", evidence_ids: ["e1", "e2", "e3"], created_at: "2026-10-08T00:00:00Z" }],
+    });
+    expect(r).toBeNull();
+  });
+
+  it("does not advance from a Go without its linked evidence gate", () => {
+    const r = suggestNextStage({
+      ...base,
+      evidence: [],
+      decisions: [{ id: "d1", verdict: "go", confidence: "high", evidence_ids: ["e1", "e2", "e3"], created_at: "2026-10-08T00:00:00Z" }],
+    });
+    expect(r).toBeNull();
   });
 
   it("R2: threshold met suggests next with evidence refs", () => {
@@ -53,7 +82,7 @@ describe("suggestNextStage", () => {
       suggestNextStage({
         ...base,
         stage: "scaling",
-        decisions: [{ id: "d9", verdict: "go", created_at: "2026-10-08T00:00:00Z" }],
+        decisions: [validGo("d9", "2026-10-08T00:00:00Z")],
         rung4Count: 99,
         rung4Ids: ["x"],
       }),
@@ -63,7 +92,7 @@ describe("suggestNextStage", () => {
   it("dismissed pair suppressed without newer data", () => {
     const r = suggestNextStage({
       ...base,
-      decisions: [{ id: "d1", verdict: "go", created_at: "2026-10-08T00:00:00Z" }],
+      decisions: [validGo("d1", "2026-10-08T00:00:00Z")],
       dismissals: [
         {
           from: "idea",
@@ -80,8 +109,8 @@ describe("suggestNextStage", () => {
     const r = suggestNextStage({
       ...base,
       decisions: [
-        { id: "d1", verdict: "go", created_at: "2026-10-08T00:00:00Z" },
-        { id: "d2", verdict: "go", created_at: "2026-10-10T00:00:00Z" },
+        validGo("d1", "2026-10-08T00:00:00Z"),
+        validGo("d2", "2026-10-10T00:00:00Z"),
       ],
       dismissals: [
         {
@@ -119,7 +148,7 @@ describe("suggestNextStage", () => {
       suggestNextStage({
         ...base,
         stage: "beta",
-        decisions: [{ id: "d1", verdict: "go", created_at: "2026-10-08T00:00:00Z" }],
+        decisions: [validGo("d1", "2026-10-08T00:00:00Z")],
       }),
     ).toBeNull();
   });
@@ -129,7 +158,7 @@ describe("suggestNextStage", () => {
     // naive string comparison — chronologically the Go is newer and re-arms.
     const r = suggestNextStage({
       ...base,
-      decisions: [{ id: "d1", verdict: "go", created_at: "2026-10-08T09:00:01Z" }],
+      decisions: [validGo("d1", "2026-10-08T09:00:01Z")],
       dismissals: [
         {
           from: "idea",
@@ -146,7 +175,7 @@ describe("suggestNextStage", () => {
   it("dismissal matching ignores key casing", () => {
     const r = suggestNextStage({
       ...base,
-      decisions: [{ id: "d1", verdict: "go", created_at: "2026-10-08T00:00:00Z" }],
+      decisions: [validGo("d1", "2026-10-08T00:00:00Z")],
       dismissals: [
         {
           from: "Idea",

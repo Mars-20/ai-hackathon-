@@ -11,9 +11,13 @@ import {
   JourneyStage,
   ActivationStrategy,
   SkillCapability,
+  getIntentKeywordMatches,
   type SkillEntry,
 } from "./skill-registry";
-import type { CompanyContext } from "@/packages/context/company-context-service";
+export interface CompanyRoutingProfile {
+  domain?: string;
+  stage?: string;
+}
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // TYPES
@@ -24,7 +28,7 @@ export interface RoutingContext {
   userIntent: string;
   
   /** Company profile from CompanyContext */
-  companyContext?: Partial<CompanyContext>;
+  companyContext?: CompanyRoutingProfile;
   
   /** Override archetype detection */
   archetypeOverride?: CompanyArchetype;
@@ -34,6 +38,21 @@ export interface RoutingContext {
   
   /** Maximum tokens for skill context */
   tokenBudget?: number;
+}
+
+function normalizeRoutingText(value: string): string {
+  return value
+    .normalize("NFKC")
+    .toLocaleLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .replace(/[إأآ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function containsAny(text: string, phrases: readonly string[]): boolean {
+  return phrases.some((phrase) => text.includes(normalizeRoutingText(phrase)));
 }
 
 export interface RoutingResult {
@@ -78,7 +97,27 @@ export function detectArchetype(
   
   // 2. From CompanyContext (if stored)
   if (context.companyContext?.domain) {
-    const domain = context.companyContext.domain.toLowerCase();
+    const domain = normalizeRoutingText(context.companyContext.domain);
+    if (/[\u0600-\u06ff]/.test(domain)) {
+      if (containsAny(domain, ["عقار", "عقارات", "تقييم عقاري"])) {
+        return CompanyArchetype.REAL_ESTATE;
+      }
+      if (containsAny(domain, ["ضريب", "ضرائب", "محاسب"])) {
+        return CompanyArchetype.TAX_ADVISORY;
+      }
+      if (containsAny(domain, ["اعلام", "شركة نشر", "دار نشر", "محتوى اعلامي", "منصة محتوى", "اخبار"])) {
+        return CompanyArchetype.MEDIA_PUBLISHING;
+      }
+      if (containsAny(domain, ["وكالة تسويق", "وكالة رقمية", "استشارات اعمال", "خدمات مهنيه", "خدمات اعمال"])) {
+        return CompanyArchetype.AGENCY_SERVICES;
+      }
+      if (containsAny(domain, ["سوق الكتروني", "متجر الكتروني", "تجارة الكتروني", "تجاره الكتروني", "منتج للمستهلك"])) {
+        return CompanyArchetype.B2C_MARKETPLACE;
+      }
+      if (containsAny(domain, ["برمجيات الشركات", "برمجيات الاعمال", "شركة برمجيات للشركات", "شركة تقنية b2b", "شركة saas", "خدمة سحابية للشركات", "منصة b2b", "خدمة saas"])) {
+        return CompanyArchetype.B2B_SAAS;
+      }
+    }
     
     if (domain.includes("b2b") || domain.includes("saas") || domain.includes("enterprise")) {
       return CompanyArchetype.B2B_SAAS;
@@ -101,7 +140,25 @@ export function detectArchetype(
   }
   
   // 3. From intent keywords
-  const intentLower = context.userIntent.toLowerCase();
+  const intentLower = normalizeRoutingText(context.userIntent);
+  if (containsAny(intentLower, ["عقار", "عقارات", "تقييم عقاري", "قيمة العقار"])) {
+    return CompanyArchetype.REAL_ESTATE;
+  }
+  if (containsAny(intentLower, ["ضرائب", "ضريبي", "محاسبة", "اعفاء ضريبي", "تخفيض ضريبي"])) {
+    return CompanyArchetype.TAX_ADVISORY;
+  }
+  if (containsAny(intentLower, ["اعلام", "شركة نشر", "دار نشر", "محتوى اعلامي", "صناعة المحتوى الاعلامي", "اخبار", "وسائل التواصل الاجتماعي"])) {
+    return CompanyArchetype.MEDIA_PUBLISHING;
+  }
+  if (containsAny(intentLower, ["وكالة تسويق", "وكالة رقمية", "استشارات اعمال", "خدمات مهنية للشركات", "خدمات اعمال"])) {
+    return CompanyArchetype.AGENCY_SERVICES;
+  }
+  if (containsAny(intentLower, ["سوق الكتروني", "متجر الكتروني", "تجارة الكترونية", "تجارة إلكترونية", "منتج للمستهلك", "منتج استهلاكي"])) {
+    return CompanyArchetype.B2C_MARKETPLACE;
+  }
+  if (containsAny(intentLower, ["برمجيات الشركات", "برمجيات الاعمال", "شركة برمجيات للشركات", "شركة تقنية b2b", "شركة saas", "خدمة سحابية للشركات", "منصة b2b", "خدمة saas", "منتج saas"])) {
+    return CompanyArchetype.B2B_SAAS;
+  }
   
   if (intentLower.match(/\b(saas|b2b|enterprise|api)\b/)) {
     return CompanyArchetype.B2B_SAAS;
@@ -146,7 +203,12 @@ export function detectStage(
   
   // 2. From CompanyContext
   if (context.companyContext?.stage) {
-    const stage = context.companyContext.stage.toLowerCase();
+    const stage = normalizeRoutingText(context.companyContext.stage);
+    if (containsAny(stage, ["فكرة", "مرحلة الفكرة", "قبل المنتج"])) return JourneyStage.IDEA;
+    if (containsAny(stage, ["بناء", "تطوير", "نموذج اولي"])) return JourneyStage.BUILDING;
+    if (containsAny(stage, ["اطلاق", "دخول السوق"])) return JourneyStage.LAUNCHING;
+    if (stage === "نمو" || containsAny(stage, ["مرحلة النمو", "نمو الشركة", "نمو المؤسسة", "توسع", "توسيع الشركة"])) return JourneyStage.GROWING;
+    if (containsAny(stage, ["تشغيل", "عمليات", "مرحلة التشغيل"])) return JourneyStage.OPERATING;
     if (stage === "idea") return JourneyStage.IDEA;
     if (stage === "prototype" || stage === "building") return JourneyStage.BUILDING;
     if (stage === "live" || stage === "launching") return JourneyStage.LAUNCHING;
@@ -155,7 +217,22 @@ export function detectStage(
   }
   
   // 3. From intent keywords
-  const intentLower = context.userIntent.toLowerCase();
+  const intentLower = normalizeRoutingText(context.userIntent);
+  if (containsAny(intentLower, ["فكرة", "مفهوم", "تحقق", "افتراض", "فرضية"])) {
+    return JourneyStage.IDEA;
+  }
+  if (containsAny(intentLower, ["نبني", "تطوير", "نموذج اولي", "نسخة اولية", "بناء المنتج"])) {
+    return JourneyStage.BUILDING;
+  }
+  if (containsAny(intentLower, ["اطلاق", "إطلاق", "دخول السوق", "نسخة تجريبية"])) {
+    return JourneyStage.LAUNCHING;
+  }
+  if (containsAny(intentLower, ["توسع", "مرحلة النمو", "نمو الشركة", "توظيف", "تنمية الشركة"])) {
+    return JourneyStage.GROWING;
+  }
+  if (containsAny(intentLower, ["تشغيل", "عمليات", "تحسين", "أتمتة", "اتمتة"])) {
+    return JourneyStage.OPERATING;
+  }
   
   if (intentLower.match(/\b(idea|concept|validate|assumption)\b/)) {
     return JourneyStage.IDEA;
@@ -229,7 +306,16 @@ export function routeToSkill(context: RoutingContext): RoutingResult {
   }
   
   // Step 4: Select supporting skills within token budget
-  const tokenBudget = context.tokenBudget || 10000;
+  const tokenBudget = context.tokenBudget ?? 10000;
+  if (!Number.isFinite(tokenBudget) || tokenBudget < 0) {
+    throw new RangeError("tokenBudget must be a finite, non-negative number.");
+  }
+  if (primarySkill.estimatedTokens > tokenBudget) {
+    throw new RangeError(
+      `Primary skill "${primarySkill.name}" requires an estimated ` +
+        `${primarySkill.estimatedTokens} tokens, exceeding the ${tokenBudget}-token budget.`
+    );
+  }
   const supportingSkills = SkillOrchestrator.selectSkillsWithinBudget(
     allRelevantSkills.filter((s) => s.name !== primarySkill.name),
     tokenBudget - primarySkill.estimatedTokens
@@ -237,9 +323,7 @@ export function routeToSkill(context: RoutingContext): RoutingResult {
   
   // Step 5: Compute confidence
   const intentLower = context.userIntent.toLowerCase();
-  const keywordMatches = primarySkill.triggerKeywords.filter((kw) =>
-    intentLower.includes(kw.toLowerCase())
-  ).length;
+  const keywordMatches = getIntentKeywordMatches(primarySkill, context.userIntent);
   const confidence = Math.min(0.5 + (keywordMatches * 0.15), 1.0);
   
   // Step 6: Build reasoning
@@ -292,7 +376,7 @@ function buildReasoning(
  */
 export function suggestNextSkills(
   currentSkill: string,
-  companyContext?: Partial<CompanyContext>
+  _companyContext?: CompanyRoutingProfile
 ): SkillEntry[] {
   const current = SkillOrchestrator.getEntry(currentSkill as any);
   if (!current) return [];

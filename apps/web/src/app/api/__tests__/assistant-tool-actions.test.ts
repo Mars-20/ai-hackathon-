@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 vi.mock("server-only", () => ({}));
@@ -14,6 +14,10 @@ import {
   unpackPersistedToolArgs,
   type DeterministicPayload,
 } from "@/lib/assistant/cards";
+import { createSignedProposalContent } from "@/lib/assistant/proposal-integrity";
+
+beforeAll(() => vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "assistant-test-signing-key"));
+afterAll(() => vi.unstubAllEnvs());
 
 // Project C — interactive action cards: retry failed tools, confirm
 // destructive tools before execution, undo additive tools.
@@ -48,6 +52,7 @@ interface FakeDb {
   trace: Row[];
   /** Per-family daily usage rows (assistant_tool_quota shape). */
   quotas: Row[];
+  failAssistantMessageUpdates?: boolean;
 }
 
 class FQ {
@@ -93,9 +98,17 @@ class FQ {
   private rows(): Row[] {
     return this.src().filter((r) => this.filters.every((f) => r[f.col] === f.val));
   }
-  async maybeSingle(): Promise<{ data: Row | null; error: null }> {
+  private applyUpdate(): Row[] {
     const rows = this.rows();
-    return { data: rows[0] ?? null, error: null };
+    for (const r of rows) Object.assign(r, this.updatePatch);
+    return rows;
+  }
+  async maybeSingle(): Promise<{ data: Row | null; error: null }> {
+    const rows = this.updatePatch ? this.applyUpdate() : this.rows();
+    // PostgREST responses are serialized snapshots, not shared references to
+    // the in-memory DB row. Return a copy so concurrent request mocks cannot
+    // observe another query's atomic update by object aliasing.
+    return { data: rows[0] ? { ...rows[0] } : null, error: null };
   }
   insert(rows: Row | Row[]): this {
     this.insertRows = Array.isArray(rows) ? rows : [rows];
@@ -109,14 +122,16 @@ class FQ {
     this.isDelete = true;
     return this;
   }
-  then(resolve: (v: { data: Row[] | null; error: null }) => unknown): unknown {
+  then(resolve: (v: { data: Row[] | null; error: { message: string } | null }) => unknown): unknown {
     if (this.insertRows) {
       for (const r of this.insertRows) this.src().push({ ...r });
       return resolve({ data: this.insertRows, error: null });
     }
     if (this.updatePatch) {
-      const rows = this.rows();
-      for (const r of rows) Object.assign(r, this.updatePatch);
+      if (this.table === "assistant_messages" && this.db.failAssistantMessageUpdates) {
+        return resolve({ data: null, error: { message: "simulated result persistence failure" } });
+      }
+      const rows = this.applyUpdate();
       return resolve({ data: rows, error: null });
     }
     if (this.isDelete) {
@@ -127,7 +142,7 @@ class FQ {
       }
       return resolve({ data: [], error: null });
     }
-    return resolve({ data: this.rows(), error: null });
+    return resolve({ data: this.rows().map((row) => ({ ...row })), error: null });
   }
 }
 
@@ -152,6 +167,20 @@ function makeCtx(
     ({
       from: (table: string) => new FQ(full, table),
       rpc: async (name: string, params: Row) => {
+        if (name === "claim_assistant_action") {
+          const row = full.messages.find((message) =>
+            message.id === params.p_message_id &&
+            message.role === "tool" &&
+            message.content === params.p_expected_content &&
+            JSON.stringify(message.tool_args ?? null) === JSON.stringify(params.p_expected_tool_args ?? null)
+          );
+          if (!row || !String(params.p_expected_content).startsWith("PROPOSED_ACTION: ") ||
+              !String(params.p_claim_content).startsWith("ACTION_CONFIRMING:")) {
+            return { data: false, error: null };
+          }
+          row.content = params.p_claim_content;
+          return { data: true, error: null };
+        }
         if (name === "consume_tool_family") {
           const family = String(params.p_family);
           const max = Number(params.p_max);
@@ -326,7 +355,13 @@ describe("confirm destructive proposals", () => {
     id: M_PROP_1,
     conversation_id: CONV,
     role: "tool",
-    content: "PROPOSED_ACTION: Update experiment to running",
+    content: createSignedProposalContent({
+      id: M_PROP_1,
+      conversationId: CONV,
+      toolName: "update_experiment",
+      toolArgs: { experiment_id: EXP_ID, patch: { status: "running" } },
+      summary: "Update experiment to running",
+    }),
     tool_name: "update_experiment",
     tool_args: { experiment_id: EXP_ID, patch: { status: "running" } },
   });
@@ -384,7 +419,63 @@ describe("confirm destructive proposals", () => {
     expect(calls).toBe(0);
   });
 
-  it("confirm validates stored args strictly (422 on tampered args)", async () => {
+  it("claims a proposal atomically so concurrent confirms execute only once", async () => {
+    let calls = 0;
+    let releaseExecution!: () => void;
+    const executionGate = new Promise<void>((resolve) => {
+      releaseExecution = resolve;
+    });
+    const { ctx, full } = makeCtx(
+      { conversations: [ownedConv()], messages: [proposalRow()] },
+      {
+        updateExperiment: async () => {
+          calls++;
+          await executionGate;
+          return { id: EXP_ID };
+        },
+      } as unknown as NonNullable<AssistantHttpContext["tools"]>
+    );
+
+    const first = handleToolAction(ctx, { action: "confirm", message_id: M_PROP_1 });
+    const second = handleToolAction(ctx, { action: "confirm", message_id: M_PROP_1 });
+    // Let both handlers attempt their atomic compare-and-set before allowing
+    // the single winning executor to complete.
+    await Promise.resolve();
+    await Promise.resolve();
+    releaseExecution();
+    const results = await Promise.all([first, second]);
+
+    expect(calls).toBe(1);
+    expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
+    expect(full.messages[0].content).toBe(`Experiment updated (${EXP_ID})`);
+  });
+
+  it("reports outcome unknown and keeps the action claimed if result persistence fails", async () => {
+    let calls = 0;
+    const { ctx, full } = makeCtx(
+      {
+        conversations: [ownedConv()],
+        messages: [proposalRow()],
+        failAssistantMessageUpdates: true,
+      },
+      {
+        updateExperiment: async () => {
+          calls++;
+          return { id: EXP_ID };
+        },
+      } as unknown as NonNullable<AssistantHttpContext["tools"]>
+    );
+
+    const res = await handleToolAction(ctx, { action: "confirm", message_id: M_PROP_1 });
+    const result = (await res.json()) as Row;
+
+    expect(res.status).toBe(502);
+    expect(result.code).toBe("ACTION_OUTCOME_UNKNOWN");
+    expect(calls).toBe(1);
+    expect(String(full.messages[0].content)).toMatch(/^ACTION_CONFIRMING:/);
+  });
+
+  it("rejects stored args tampered after the signed proposal was displayed", async () => {
     const { ctx } = makeCtx({
       conversations: [ownedConv()],
       messages: [
@@ -395,7 +486,62 @@ describe("confirm destructive proposals", () => {
       ],
     });
     const res = await handleToolAction(ctx, { action: "confirm", message_id: M_PROP_1 });
-    expect(res.status).toBe(422);
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("PROPOSAL_INTEGRITY_INVALID");
+  });
+
+  it("does not execute a payload changed after the proposal was displayed", async () => {
+    let calls = 0;
+    const changedProposal = {
+      ...proposalRow(),
+      tool_args: { experiment_id: EXP_ID, patch: { status: "completed" } },
+    };
+    const { ctx } = makeCtx(
+      { conversations: [ownedConv()], messages: [changedProposal] },
+      {
+        updateExperiment: async () => {
+          calls++;
+          return { id: EXP_ID };
+        },
+      } as unknown as NonNullable<AssistantHttpContext["tools"]>
+    );
+
+    const res = await handleToolAction(ctx, { action: "confirm", message_id: M_PROP_1 });
+
+    expect(res.status).toBe(409);
+    expect(calls).toBe(0);
+  });
+
+  it("does not execute when the stored JSON payload changes during claim", async () => {
+    let calls = 0;
+    const { ctx, full } = makeCtx(
+      { conversations: [ownedConv()], messages: [proposalRow()] },
+      {
+        updateExperiment: async () => {
+          calls++;
+          return { id: EXP_ID };
+        },
+      } as unknown as NonNullable<AssistantHttpContext["tools"]>
+    );
+    const admin = ctx.admin as unknown as {
+      rpc: (name: string, params: Row) => Promise<{ data: unknown; error: unknown }>;
+    };
+    const originalRpc = admin.rpc.bind(ctx.admin);
+    admin.rpc = async (name, params) => {
+      if (name === "claim_assistant_action") {
+        full.messages[0].tool_args = {
+          experiment_id: EXP_ID,
+          patch: { status: "completed" },
+        };
+      }
+      return originalRpc(name, params) as Promise<{ data: unknown; error: unknown }>;
+    };
+
+    const res = await handleToolAction(ctx, { action: "confirm", message_id: M_PROP_1 });
+
+    expect(res.status).toBe(409);
+    expect(calls).toBe(0);
+    expect(full.messages[0].content).toBe(proposalRow().content);
   });
 });
 
@@ -722,7 +868,13 @@ describe("gateway advisory + ownership limbs (Task 6a)", () => {
             id: M_PROP_1,
             conversation_id: CONV,
             role: "tool",
-            content: "PROPOSED_ACTION: Update experiment to running",
+            content: createSignedProposalContent({
+              id: M_PROP_1,
+              conversationId: CONV,
+              toolName: "update_experiment",
+              toolArgs: { experiment_id: EXP_ID, patch: { status: "running" } },
+              summary: "Update experiment to running",
+            }),
             tool_name: "update_experiment",
             tool_args: { experiment_id: EXP_ID, patch: { status: "running" } },
           },

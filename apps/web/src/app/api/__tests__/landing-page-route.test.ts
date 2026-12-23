@@ -1,9 +1,15 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/supabase/server", () => ({ createServerSupabaseClient: vi.fn(), createServiceRoleClient: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import { POST } from "../agent/landing-page/route";
+import { createServerSupabaseClient, createServiceRoleClient } from "@/lib/supabase/server";
+const mockedClient = vi.mocked(createServerSupabaseClient);
+const mockedService = vi.mocked(createServiceRoleClient);
+function chainable(data: unknown) { const self: Record<string, unknown> = {}; self.select = () => self; self.eq = () => self; self.order = () => self; self.limit = () => self; self.insert = () => self; self.update = () => self; self.delete = () => self; self.maybeSingle = async () => ({ data, error: null }); self.single = async () => ({ data, error: null }); return self; }
+beforeEach(() => { const userClient = { auth: { getUser: vi.fn(async () => ({ data: { user: { id: "user-1" } } })) }, from: () => chainable({ role: "member" }) }; const serviceClient = { from: (table: string) => chainable(table === "startups" ? { id: "22222222-2222-4222-8222-222222222222", workspace_id: "11111111-1111-4111-8111-111111111111", owner_id: "user-1" } : table === "landing_pages" ? { id: "page-1", slug: "test-page", status: "draft" } : null), rpc: vi.fn(async () => ({ error: null })) }; mockedClient.mockResolvedValue(userClient as never); mockedService.mockReturnValue(serviceClient as never); });
 
 vi.mock("@/lib/rate-limit", () => ({
   checkRateLimit: vi.fn().mockResolvedValue({ limited: false, retryAfter: 0 }),
@@ -13,7 +19,13 @@ vi.mock("@/lib/rate-limit", () => ({
 
 vi.mock("@/lib/company-context-helper", () => {
   const mockMerge = vi.fn().mockResolvedValue(undefined);
-  const mockGet = vi.fn().mockResolvedValue({ workspaceId: "1", startupId: "2" });
+  const mockGet = vi.fn().mockResolvedValue({
+    workspaceId: "1",
+    startupId: "2",
+    startupProfile: { targetCustomer: { persona: "Freelancers", context: "Egypt", hairOnFirePain: "Contract delays" } },
+    decisionMemo: { validatedValueProp: "Close freelance design deals 3x faster with instant contracts" },
+    riskyAssumption: { statement: "Freelancers lose clients due to contract friction" },
+  });
   return {
     getCompanyContextService: () => ({
       merge: mockMerge,
@@ -60,7 +72,7 @@ describe("Landing Page Agent API Route (/api/agent/landing-page)", () => {
     expect(sectionTypes).not.toContain("features");
   });
 
-  it("enforces Egypt PDPL 151/2020 consent check on lead capture", async () => {
+  it("requires a consent statement and reports what was recorded", async () => {
     // Missing / short consent text should fail with 400
     const invalidReq = new NextRequest("http://localhost/api/agent/landing-page", {
       method: "POST",
@@ -98,7 +110,31 @@ describe("Landing Page Agent API Route (/api/agent/landing-page)", () => {
     expect(resValid.status).toBe(200);
     const json = await resValid.json();
     expect(json.ok).toBe(true);
-    expect(json.data.consentVerified).toBe(true);
+    expect(json.data.consentRecorded).toBe(true);
+    expect(json.data.consentVerified).toBeUndefined();
+  });
+
+  it("returns an A/B variant proposal without claiming it is active", async () => {
+    const req = new NextRequest("http://localhost/api/agent/landing-page", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "generate_ab_variant",
+        payload: {
+          workspace_id: workspaceId,
+          startup_id: startupId,
+          page_id: crypto.randomUUID(),
+          variant_hypothesis: "A shorter headline will improve completed signups.",
+          element_to_change: "hero_headline",
+        },
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.data.status).toBe("proposal_only");
+    expect(json.data.variantId).toBeUndefined();
+    expect(json.data.variant).toBeUndefined();
   });
 
   it("computes conversion metrics correctly", async () => {

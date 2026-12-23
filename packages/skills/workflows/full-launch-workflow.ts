@@ -1,8 +1,9 @@
 /**
  * Full Launch Workflow — DSH `workflow` tool script
  *
- * Orchestrates all three agents (Social Media → Landing Page → HR) after
- * Validation Copilot has produced a decision memo.
+ * Current production adapters validate CompanyContext and create a landing
+ * page draft. Social Media and HR calls are explicit unsupported results, so
+ * this workflow returns `partial` until those adapters are implemented.
  *
  * DSH workflow scripts receive these primitives (from tools.md §1.7):
  *   agent(prompt, options?)
@@ -57,7 +58,7 @@ const landingPageResult = await agent(
   "Return the generated pageId."
 );
 if (landingPageResult?.status === "blocked" || landingPageResult?.status === "unsupported") {
-  return { aborted: true, reason: landingPageResult.reason || "Landing page draft could not be created" };
+  return { aborted: true, reason: landingPageResult.reason || "Landing page draft could not be created", missingFields: landingPageResult.missingFields };
 }
 
 phase("Generate first week of social content and job description");
@@ -94,11 +95,11 @@ return {
 export const FULL_LAUNCH_WORKFLOW_META = {
   name: "full-launch-workflow",
   description:
-    "After Validation Copilot produces a decision memo, orchestrates all three " +
-    "agents: brand voice extraction + content calendar, landing page generation, " +
-    "and HR question banks — in dependency order with parallelism where safe.",
+    "Partial production workflow: checks validated CompanyContext and creates a landing-page draft. " +
+    "Brand voice, social-post, and HR question-bank phases are not wired and return unsupported; " +
+    "the result reports partial completion until those adapters ship.",
   whenToUse:
-    "Run once per startup after the first 'Go' or 'Iterate' verdict from Validation Copilot.",
+    "Use when a landing-page draft is useful after validation. Do not treat it as a complete launch workflow; social and HR phases are unavailable.",
   phases: [
     {
       title: "Verify validation data",
@@ -106,7 +107,7 @@ export const FULL_LAUNCH_WORKFLOW_META = {
     },
     {
       title: "Extract brand voice and build content calendar",
-      detail: "social-media-agent: extract_brand_voice + build_content_calendar",
+      detail: "Unavailable in production: the social-media adapter returns unsupported.",
     },
     {
       title: "Generate landing page",
@@ -114,7 +115,7 @@ export const FULL_LAUNCH_WORKFLOW_META = {
     },
     {
       title: "Generate first social posts + HR question banks",
-      detail: "Parallel: social-media-agent posts + hr-interview-agent question banks",
+      detail: "Unavailable in production: social-media and HR adapters return unsupported.",
       provider: "parallel",
     },
     {

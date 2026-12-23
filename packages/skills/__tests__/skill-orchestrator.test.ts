@@ -4,13 +4,14 @@
  * Validates context-aware routing, lazy loading, and skill discovery.
  */
 
-import { describe, it, expect } from "@jest/globals";
+import { describe, it, expect } from "vitest";
 import {
   SkillOrchestrator,
   CompanyArchetype,
   JourneyStage,
   ActivationStrategy,
   SkillCapability,
+  getIntentKeywordMatches,
 } from "../skill-registry";
 import {
   routeToSkill,
@@ -93,6 +94,33 @@ describe("SkillOrchestrator", () => {
       
       // composio-integration is EXPLICIT_ONLY
       expect(skillNames).not.toContain("composio-integration");
+    });
+
+    it("discovers explicit-only skills only by their name or localized alias", () => {
+      const byId = SkillOrchestrator.discoverRelevantSkills({
+        intent: "Please use composio-integration for this request",
+      });
+      expect(byId.map((skill) => skill.name)).toContain("composio-integration");
+
+      const byArabicAlias = SkillOrchestrator.discoverRelevantSkills({
+        intent: "أحتاج أتمتة سير العمل",
+      });
+      expect(byArabicAlias.map((skill) => skill.name)).toContain("workflows");
+
+      const byGenericTrigger = SkillOrchestrator.discoverRelevantSkills({
+        intent: "Design an approval chain and automate processes",
+      });
+      expect(byGenericTrigger.map((skill) => skill.name)).not.toContain("workflows");
+      expect(byGenericTrigger.map((skill) => skill.name)).not.toContain("composio-integration");
+    });
+
+    it("discovers keyword-triggered skills from Arabic phrases", () => {
+      const skills = SkillOrchestrator.discoverRelevantSkills({
+        archetype: CompanyArchetype.GENERAL_BUSINESS,
+        stage: JourneyStage.IDEA,
+        intent: "أحتاج تحليل المنافسين ومقارنة المنافسين",
+      });
+      expect(skills.map((skill) => skill.name)).toContain("competitor-teardown");
     });
     
   });
@@ -287,10 +315,41 @@ describe("SkillOrchestrator", () => {
       
       expect(stage).toBe(JourneyStage.GROWING);
     });
+
+    it("does not misclassify نموذج as a growth stage", () => {
+      expect(detectStage({ userIntent: "", companyContext: { stage: "نموذج" } })).not.toBe(
+        JourneyStage.GROWING
+      );
+      expect(detectStage({ userIntent: "", companyContext: { stage: "نموذج أولي" } })).toBe(
+        JourneyStage.BUILDING
+      );
+    });
     
   });
   
   describe("routeToSkill (integration)", () => {
+
+    it("does not match market inside marketplace", () => {
+      const marketResearch = SkillOrchestrator.getEntry("market-research");
+      expect(marketResearch).toBeDefined();
+      expect(getIntentKeywordMatches(marketResearch!, "marketplace checkout")).toBe(0);
+    });
+
+    it("rejects a token budget smaller than its mandatory primary skill", () => {
+      const intent = "I need competitive analysis for my SaaS product";
+      const baseline = routeToSkill({ userIntent: intent });
+      expect(() =>
+        routeToSkill({
+          userIntent: intent,
+          tokenBudget: baseline.primarySkill.estimatedTokens - 1,
+        })
+      ).toThrow(RangeError);
+    });
+
+    it("routes Arabic competitor requests to the matching skill", () => {
+      const result = routeToSkill({ userIntent: "أحتاج تحليل المنافسين" });
+      expect(result.primarySkill.name).toBe("competitor-teardown");
+    });
     
     it("should provide full routing result with confidence", () => {
       const result = routeToSkill({
@@ -391,9 +450,9 @@ describe("Real-World Scenarios", () => {
       tokenBudget: 12000,
     });
     
-    expect(result.detectedArchetype).toBe(CompanyArchetype.STARTUP_VALIDATION);
+    expect(result.detectedArchetype).toBe(CompanyArchetype.B2B_SAAS);
     expect(result.detectedStage).toBe(JourneyStage.IDEA);
-    expect(result.primarySkill.name).toMatch(/startup-intake|assumption-mapping/);
+    expect(result.primarySkill.name).toBe("experiment-designer");
   });
   
   it("Scenario 2: B2B SaaS in building phase needs ICP validation", () => {

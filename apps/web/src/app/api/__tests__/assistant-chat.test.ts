@@ -327,6 +327,7 @@ async function readSse(res: Response): Promise<string[]> {
 describe("assistant-chat handlers", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "assistant-test-signing-key");
   });
 
   it("foreign-conversation-403: user B posting to A's thread gets FORBIDDEN", async () => {
@@ -796,6 +797,57 @@ describe("assistant-chat handlers", () => {
     expect(
       events.some((e) => e.type === "tool" && e.tool === "update_experiment" && e.needs_confirm === true)
     ).toBe(true);
+  });
+
+  it("shows the complete remote shell command before confirmation", async () => {
+    const { ctx } = makeCtx();
+    const command = `printf '%s' '${"x".repeat(1_300)}'`;
+    ctx.modelCaller = async () => ({
+      reply: "I prepared the command for review.",
+      citations: [],
+      toolCalls: [{ name: "composio_remote_bash", args: { command } }],
+      usage: [{ totalTokenCount: 10 }],
+      dispatched: true,
+    });
+
+    const res = await handleAssistantPost(ctx, {
+      client_message_id: MSG_NEW,
+      message: "prepare this command",
+    });
+    const events = (await readSse(res)).map((e) => JSON.parse(e));
+    const proposal = events.find((e) => e.type === "tool" && e.tool === "composio_remote_bash");
+
+    expect(proposal).toMatchObject({ needs_confirm: true });
+    expect(proposal.result_summary).toContain(command);
+    expect(proposal.result_summary).toContain("x".repeat(1_300));
+  });
+
+  it("does not offer confirmation when the exact external payload exceeds the review limit", async () => {
+    const { ctx, db } = makeCtx();
+    ctx.modelCaller = async () => ({
+      reply: "I prepared the external action for review.",
+      citations: [],
+      toolCalls: [
+        {
+          name: "composio_execute_action",
+          args: { tool_slug: "example_action", arguments: { payload: "x".repeat(4_200) } },
+        },
+      ],
+      usage: [{ totalTokenCount: 10 }],
+      dispatched: true,
+    });
+
+    const res = await handleAssistantPost(ctx, {
+      client_message_id: MSG_NEW,
+      message: "prepare this action",
+    });
+    const events = (await readSse(res)).map((e) => JSON.parse(e));
+    const action = events.find((e) => e.type === "tool" && e.tool === "composio_execute_action");
+
+    expect(action.error).toBe(true);
+    expect(action.needs_confirm).not.toBe(true);
+    expect(action.result_summary).toMatch(/no action was run/i);
+    expect(db.messages.some((message) => String(message.content).startsWith("PROPOSED_ACTION:"))).toBe(false);
   });
 
   it("plan-claim guard passes create-success wording (experiment created this turn)", async () => {

@@ -206,6 +206,9 @@ export interface InterviewScoreResult {
   rubricPassCriteriaMet: boolean;
   evidenceQuotes: string[];
   assessorNotes: string;
+  /** This rule based signal is not a validated hiring assessment. */
+  evaluationMethod: "heuristic_star_structure";
+  requiresHumanReview: true;
   // F-030: STAR scoring details
   starScore?: number; // 1-5 (only for behavioral questions)
   starComponents?: STARComponents; // LLM-extracted boolean flags
@@ -220,6 +223,8 @@ export interface CandidateFeedbackResult {
   roleId: string;
   overallScore: number; // 0–100
   recommendation: "hire" | "hold" | "reject";
+  /** Threshold output is decision support only; a human must make the hiring decision. */
+  requiresHumanReview: true;
   strengthSummary: string;
   developmentAreas: string;
   dimensionBreakdown: Array<{

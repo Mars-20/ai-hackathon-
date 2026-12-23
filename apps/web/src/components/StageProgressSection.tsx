@@ -1,9 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useTranslations } from "next-intl";
-import { TRACKS, type StageStep } from "@/lib/progress/tracks";
+import Link from "next/link";
+import { useLocale, useTranslations } from "next-intl";
+import { resolveOrder, stagePosition, TRACKS, type StageStep } from "@/lib/progress/tracks";
+import { withLocale, type AppLocale } from "@/lib/i18n-path";
 import { StageStepper } from "./StageStepper";
+import { VentureGateAssessment } from "./VentureGateAssessment";
 
 interface Suggestion {
   to: string;
@@ -42,6 +45,7 @@ export function StageProgressSection({
   const [error, setError] = useState<"confirmFailed" | "dismissFailed" | "trackFailed" | null>(null);
   const tVal = useTranslations("validate");
   const tShared = useTranslations("shared");
+  const locale = useLocale() as AppLocale;
   // Track-step labels come from the API/lib by key; resolve via shared.stages (lib UNTOUCHED).
   const stageLabel = (key: string, fb: string) => {
     try {
@@ -130,6 +134,26 @@ export function StageProgressSection({
   }
 
   async function switchTrack(next: string) {
+    const currentStage = payload?.stage ?? stage;
+    const currentTrack = payload?.track ?? track ?? null;
+    const resetTarget = next === "venture_journey"
+      ? TRACKS.venture_journey.steps[0]?.key
+      : resolveOrder(next, null)[0]?.key;
+    const willResetStage = next === "venture_journey"
+      ? currentTrack !== "venture_journey" && currentStage !== resetTarget
+      : stagePosition(resolveOrder(next, null), currentStage) < 0;
+    if (
+      willResetStage &&
+      !window.confirm(
+        tVal("stage.switchTrackResetConfirmation", {
+          stage: stageLabel(currentStage, currentStage),
+        }),
+      )
+    ) {
+      await load();
+      return;
+    }
+
     setBusy("track");
     setError(null);
     try {
@@ -180,8 +204,15 @@ export function StageProgressSection({
           startupId={startupId}
           stage={payload?.stage ?? stage}
           track={payload?.track ?? track ?? null}
-          customOrder={customOrder ?? null}
+          customOrder={payload?.order ?? customOrder ?? null}
         />
+        {(payload?.track ?? track) === "venture_journey" && (
+          <VentureGateAssessment
+            startupId={startupId}
+            stage={payload?.stage ?? stage}
+            onStageChange={onStageChange}
+          />
+        )}
         {suggestion && (
           <div
             data-testid="stage-suggestion"
@@ -191,6 +222,28 @@ export function StageProgressSection({
               {tVal("stage.suggestionPattern", { label: suggestionLabel })}
             </div>
             <div className="text-xs text-slate-400 mb-3">{suggestion.reason}</div>
+            {(suggestion.refs.decisionIds.length > 0 || suggestion.refs.evidenceIds.length > 0) && (
+              <div className="flex flex-wrap gap-2 mb-3 text-xs">
+                {suggestion.refs.decisionIds.map((id) => (
+                  <Link
+                    key={`decision-${id}`}
+                    href={withLocale(`/reports/${encodeURIComponent(startupId)}#decision-memo`, locale)}
+                    className="text-brand-300 hover:underline"
+                  >
+                    {tVal("stage.decisionRef", { id: id.slice(0, 8) })}
+                  </Link>
+                ))}
+                {suggestion.refs.evidenceIds.map((id, index) => (
+                  <Link
+                    key={`evidence-${id}`}
+                    href={withLocale(`/reports/${encodeURIComponent(startupId)}#evidence-${encodeURIComponent(id)}`, locale)}
+                    className="text-brand-300 hover:underline"
+                  >
+                    {tVal("stage.evidenceRef", { n: index + 1 })}
+                  </Link>
+                ))}
+              </div>
+            )}
             {error && <div className="text-xs text-red-400 mb-2">{tVal(`stage.errors.${error}`)}</div>}
             <div className="flex gap-2">
               <button

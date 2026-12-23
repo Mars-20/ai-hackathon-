@@ -2,6 +2,8 @@ import { notFound } from "next/navigation";
 import type { LandingPageSection } from "../../../../../../../packages/tools/landing-page";
 import { LandingPageExperience } from "@/components/LandingPageExperience";
 import { createServiceRoleClient } from "@/lib/supabase/server";
+import arMessages from "../../../../../messages/ar.json";
+import enMessages from "../../../../../messages/en.json";
 
 export const dynamic = "force-dynamic";
 
@@ -29,10 +31,14 @@ export default async function PublishedLandingPage({
 
   const direction = page.layout_direction === "rtl" ? "rtl" : "ltr";
   const language = page.language === "arabic" || page.language === "bilingual" ? page.language : "english";
+  const consentKey = page.cta_goal === "demo_booking" ? "demoBooking" : page.cta_goal === "presale" ? "presale" : "productUpdates";
+  const bilingualConsentText = language === "bilingual"
+    ? `${enMessages.landingExperience.consent[consentKey]} / ${arMessages.landingExperience.consent[consentKey]}`
+    : undefined;
 
   return (
     <main>
-      <LandingPageExperience sections={sections} direction={direction} language={language} ctaGoal={page.cta_goal} published pageId={page.id} />
+      <LandingPageExperience sections={sections} direction={direction} language={language} ctaGoal={page.cta_goal} published pageId={page.id} bilingualConsentText={bilingualConsentText} />
     </main>
   );
 }

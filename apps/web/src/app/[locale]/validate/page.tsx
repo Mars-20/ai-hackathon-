@@ -527,8 +527,8 @@ function ValidateDashboard() {
   // NOTE (fix round 1): user_id is resolved fresh via getSession() on every
   // run INSIDE this callback, so anon classification (!user_id) can never go
   // stale from a closed-over value — it is intentionally NOT a dep. All
-  // closed-over inputs (idea, uploadedData, isLoading, tVal, tShared) are deps.
-  }, [idea, uploadedData, isLoading, tVal, tShared]);
+  // closed-over inputs (idea, uploadedData, isLoading, tVal, tShared, locale) are deps.
+  }, [idea, uploadedData, isLoading, tVal, tShared, locale]);
 
   const handleStop = () => {
     abortRef.current?.abort();

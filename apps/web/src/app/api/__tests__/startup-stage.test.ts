@@ -54,6 +54,17 @@ function seedDb(over: Partial<FakeDb> = {}): FakeDb {
   };
 }
 
+function qualifiedEvidence(): Row[] {
+  return ["e1", "e2", "e3"].map((id) => ({
+    id,
+    startup_id: SID,
+    evidence_type: "primary",
+    source_type: "interview",
+    strength: "commitment",
+    sample_size: 4,
+  }));
+}
+
 // Minimal chainable fake covering the stage routes' query shapes.
 class FQ {
   private filters: Array<{ col: string; val: unknown }> = [];
@@ -169,6 +180,35 @@ function wire(db: FakeDb): void {
   mockedClient.mockResolvedValue({
     auth: { getUser: async () => ({ data: { user: db.user } }) },
     from: (table: string) => new FQ(db, table),
+    rpc: async (_name: string, args: Record<string, unknown>) => {
+      const startup = db.startups.find((item) => item.id === args.p_startup_id);
+      if (!startup) return { data: null, error: { code: "P0002" } };
+      if (startup.is_frozen === true) return { data: null, error: { code: "55000" } };
+      if (startup.stage !== args.p_expected_stage || (startup.stage_track ?? null) !== args.p_expected_track) {
+        return { data: null, error: { code: "40001" } };
+      }
+      if (db.failTables.includes("startup_stage_history")) {
+        return { data: null, error: { code: "XX000" } };
+      }
+      const fromStage = startup.stage;
+      if (args.p_mode === "track") {
+        startup.stage = args.p_target_stage;
+        startup.stage_track = args.p_target_track;
+        startup.stage_order = args.p_target_order;
+      } else {
+        startup.stage = args.p_target_stage;
+      }
+      const history = {
+        id: `gen-history-${db.history.length + 1}`,
+        startup_id: startup.id,
+        from_stage: fromStage,
+        to_stage: args.p_target_stage,
+        actor: "user",
+        supporting_refs: { stage_track: args.p_target_track },
+      };
+      db.history.push(history);
+      return { data: [{ stage: startup.stage, history_id: history.id }], error: null };
+    },
   } as never);
 }
 
@@ -225,10 +265,11 @@ describe("PUT /api/startups/[id]/stage", () => {
     expect(await res.json()).toMatchObject({ code: "INVALID" });
   });
 
-  test("confirm with live Go writes stage + suggestion history", async () => {
+  test("confirm with live Go writes stage + audit history", async () => {
     const db = seedDb({
+      evidence: qualifiedEvidence(),
       decisions: [
-        { id: "d1", startup_id: SID, verdict: "go", created_at: "2026-10-08T00:00:00Z" },
+        { id: "d1", startup_id: SID, verdict: "go", confidence: "medium", evidence_ids: ["e1", "e2", "e3"], created_at: "2026-10-08T00:00:00Z" },
       ],
     });
     wire(db);
@@ -242,10 +283,10 @@ describe("PUT /api/startups/[id]/stage", () => {
     expect(db.history[0]).toMatchObject({
       from_stage: "idea",
       to_stage: "prototype",
-      actor: "suggestion",
+      actor: "user",
     });
     expect(db.history[0].supporting_refs).toMatchObject({
-      decisionIds: ["d1"],
+      stage_track: null,
     });
   });
 
@@ -259,8 +300,9 @@ describe("PUT /api/startups/[id]/stage", () => {
 
   test("a Go older than the last advancement does not re-fire", async () => {
     const db = seedDb({
+      evidence: qualifiedEvidence(),
       decisions: [
-        { id: "d1", startup_id: SID, verdict: "go", created_at: "2026-10-07T00:00:00Z" },
+        { id: "d1", startup_id: SID, verdict: "go", confidence: "medium", evidence_ids: ["e1", "e2", "e3"], created_at: "2026-10-07T00:00:00Z" },
       ],
       history: [
         {
@@ -275,6 +317,25 @@ describe("PUT /api/startups/[id]/stage", () => {
     });
     // Startup already sits at prototype after the recorded advancement.
     db.startups[0].stage = "prototype";
+    wire(db);
+    const res = await stageGET(reqWithBody({}), params);
+    expect(res.status).toBe(200);
+    expect((await res.json()).suggestion).toBeNull();
+  });
+});
+
+describe("GET /api/startups/[id]/stage", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  test("does not treat repeated or secondary evidence as independent sources", async () => {
+    const db = seedDb({
+      evidence: [
+        { id: "e1", startup_id: SID, evidence_type: "primary", strength: "commitment", source_url: "https://example.com/source" },
+        { id: "e2", startup_id: SID, evidence_type: "primary", strength: "contact_shared", source_url: "http://www.example.com/source/?utm=one" },
+        { id: "e3", startup_id: SID, evidence_type: "primary", strength: "commitment", source_url: "https://example.com/source#notes" },
+        { id: "e4", startup_id: SID, evidence_type: "secondary", strength: "commitment", source_url: "https://another.example/source" },
+      ],
+    });
     wire(db);
     const res = await stageGET(reqWithBody({}), params);
     expect(res.status).toBe(200);
@@ -437,9 +498,9 @@ describe("POST /api/startups/[id]/stage/dismiss", () => {
   test("dismiss records the pair with current rung4 count", async () => {
     const db = seedDb({
       evidence: [
-        { id: "e1", startup_id: SID, strength: "commitment" },
-        { id: "e2", startup_id: SID, strength: "contact_shared" },
-        { id: "e3", startup_id: SID, strength: "opinion" },
+        { id: "e1", startup_id: SID, evidence_type: "primary", strength: "commitment" },
+        { id: "e2", startup_id: SID, evidence_type: "primary", strength: "contact_shared" },
+        { id: "e3", startup_id: SID, evidence_type: "primary", strength: "opinion" },
       ],
     });
     wire(db);
@@ -503,7 +564,7 @@ describe("frozen startups (is_frozen)", () => {
     expect(db.startups[0].stage_track).toBeNull();
   });
 
-  test("history insert failure reverts the stage (no silent move)", async () => {
+  test("history failure leaves stage and audit unchanged", async () => {
     const db = seedDb({ failTables: ["startup_stage_history"] });
     wire(db);
     const res = await stagePUT(reqWithBody({ to: "prototype" }), params);

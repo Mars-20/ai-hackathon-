@@ -7,8 +7,9 @@
  */
 
 import { useState } from "react";
-import { SKILL_PACKS } from "../../../../../../../../packages/tools/src/skill-activation";
-import type { SkillMetadata } from "../../../../../../../../packages/tools/src/skill-activation";
+import { useTranslations } from "next-intl";
+import { SKILL_PACKS } from "../../../../../../../packages/tools/src/skill-activation";
+import type { SkillMetadata } from "../../../../../../../packages/tools/src/skill-activation";
 
 interface SkillsManagementClientProps {
   locale: string;
@@ -23,6 +24,7 @@ export function SkillsManagementClient({
   userId,
   initialEnabledSkills,
 }: SkillsManagementClientProps) {
+  const t = useTranslations("agents.skillsManagement");
   const [enabledSkills, setEnabledSkills] = useState<Set<string>>(
     new Set(initialEnabledSkills)
   );
@@ -80,12 +82,10 @@ export function SkillsManagementClient({
     <div>
       <div className="mb-8">
         <h1 className="text-3xl font-bold mb-2">
-          {isArabic ? "إدارة المهارات" : "Skills Management"}
+          {t("title")}
         </h1>
         <p className="text-gray-600">
-          {isArabic
-            ? "فعّل أو عطّل حزم المهارات لمساحة العمل الخاصة بك"
-            : "Enable or disable skill packs for your workspace"}
+          {t("subtitle")}
         </p>
       </div>
 
@@ -130,11 +130,11 @@ export function SkillsManagementClient({
                   aria-label={
                     isEnabled
                       ? isArabic
-                        ? `تعطيل ${skill.displayNameAr}`
-                        : `Disable ${skill.displayNameEn}`
+                        ? t("disableSkill", { name: skill.displayNameAr })
+                        : t("disableSkill", { name: skill.displayNameEn })
                       : isArabic
-                      ? `تفعيل ${skill.displayNameAr}`
-                      : `Enable ${skill.displayNameEn}`
+                      ? t("enableSkill", { name: skill.displayNameAr })
+                      : t("enableSkill", { name: skill.displayNameEn })
                   }
                 >
                   <span
@@ -163,9 +163,7 @@ export function SkillsManagementClient({
               {/* Min company size notice */}
               {skill.minCompanySize && (
                 <div className="mt-3 text-xs text-gray-500">
-                  {isArabic
-                    ? `مُوصى به للشركات من ${skill.minCompanySize}+ موظف`
-                    : `Recommended for companies with ${skill.minCompanySize}+ employees`}
+                  {t("minimumCompanySize", { count: skill.minCompanySize })}
                 </div>
               )}
 
@@ -179,17 +177,7 @@ export function SkillsManagementClient({
                     `}
                   />
                   <span className="text-sm text-gray-600">
-                    {isLoading
-                      ? isArabic
-                        ? "جاري التحديث..."
-                        : "Updating..."
-                      : isEnabled
-                      ? isArabic
-                        ? "مُفعّل"
-                        : "Enabled"
-                      : isArabic
-                      ? "معطّل"
-                      : "Disabled"}
+                    {isLoading ? t("updating") : isEnabled ? t("enabled") : t("disabled")}
                   </span>
                 </div>
               </div>
@@ -201,17 +189,7 @@ export function SkillsManagementClient({
       {/* Footer info */}
       <div className="mt-8 p-4 bg-blue-50 border border-blue-200 rounded-lg">
         <p className="text-sm text-blue-900">
-          {isArabic ? (
-            <>
-              <strong>ملاحظة:</strong> المهارات المُعطّلة لن تظهر في روتر الـ Agent ولن تكون
-              متاحة عبر الـ API. يمكنك تفعيلها في أي وقت.
-            </>
-          ) : (
-            <>
-              <strong>Note:</strong> Disabled skills will not appear in the Agent router and
-              won't be accessible via API. You can enable them anytime.
-            </>
-          )}
+          <strong>{t("noteTitle")}</strong> {t("noteBody")}
         </p>
       </div>
     </div>

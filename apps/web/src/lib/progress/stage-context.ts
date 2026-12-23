@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { compareTs, resolveOrder, TRACKS, type StageStep } from "./tracks";
 import { suggestNextStage, type StageSuggestion } from "./suggest";
+import { countDistinctSources, normalizeSourceUrl } from "@/lib/utils";
 
 export interface StageRow {
   id: string;
@@ -80,7 +81,8 @@ export async function fetchStageRow(
   }
 }
 
-/** Owner or workspace member. Tables may be absent pre-migration → false. */export async function canWriteStartup(
+/** Owner or workspace member; viewers may read startup progress. */
+export async function canReadStartup(
   db: Db,
   row: StageRow,
   userId: string,
@@ -100,11 +102,50 @@ export async function fetchStageRow(
   }
 }
 
+/** Owners and writable workspace members. Missing tables fail closed. */
+export async function canWriteStartup(
+  db: Db,
+  row: StageRow,
+  userId: string,
+): Promise<boolean> {
+  if (row.owner_id === userId) return true;
+  if (!row.workspace_id) return false;
+  try {
+    const { data } = await db
+      .from("workspace_members")
+      .select("workspace_id, role")
+      .eq("workspace_id", row.workspace_id)
+      .eq("user_id", userId)
+      .in("role", ["owner", "admin", "member"])
+      .maybeSingle();
+    return !!data;
+  } catch {
+    return false;
+  }
+}
+
 /** 403 for frozen startups — identical shape across all stage endpoints. */
 export function frozenResponse(): NextResponse {
   return NextResponse.json(
     { error: "Startup is frozen", code: "FROZEN" },
     { status: 403 },
+  );
+}
+
+/** Maps the atomic transition RPC's stable SQLSTATE contract to API errors. */
+export function stageTransitionErrorResponse(code?: string): NextResponse {
+  const responses: Record<string, { status: number; code: string }> = {
+    "42501": { status: 403, code: "FORBIDDEN" },
+    P0002: { status: 404, code: "NOT_FOUND" },
+    "40001": { status: 409, code: "STALE_STAGE" },
+    "55000": { status: 403, code: "FROZEN" },
+    "23514": { status: 409, code: "GATE_INCOMPLETE" },
+    "22023": { status: 400, code: "INVALID" },
+  };
+  const response = code ? responses[code] : undefined;
+  return NextResponse.json(
+    { error: "Stage transition could not be committed", code: response?.code ?? "TRANSITION_FAILED" },
+    { status: response?.status ?? 500 },
   );
 }
 
@@ -118,7 +159,15 @@ export async function computeStageBasis(
     (row.stage_order ? undefined : TRACKS[trackKey]?.thresholds) ??
     TRACKS.general.thresholds;
 
-  let decisions: { id: string; verdict: string; created_at: string }[] = [];
+  let decisions: { id: string; verdict: string; confidence: string; evidence_ids: string[]; created_at: string }[] = [];
+  let primaryRung4Evidence: Array<{
+    id: string;
+    evidence_type: string;
+    strength: string;
+    source_type: string | null;
+    source_url: string | null;
+    sample_size: number | null;
+  }> = [];
   let rung4Count = 0;
   let rung4Ids: string[] = [];
   let dismissals: {
@@ -134,12 +183,14 @@ export async function computeStageBasis(
   try {
     const { data } = await db
       .from("decisions")
-      .select("id, verdict, created_at")
+      .select("id, verdict, confidence, evidence_ids, created_at")
       .eq("startup_id", row.id);
     if (Array.isArray(data)) {
       decisions = (data as unknown as Record<string, unknown>[]).map((d) => ({
         id: String(d.id),
         verdict: String(d.verdict ?? ""),
+        confidence: String(d.confidence ?? "low"),
+        evidence_ids: Array.isArray(d.evidence_ids) ? d.evidence_ids.map(String) : [],
         created_at: String(d.created_at ?? ""),
       }));
     }
@@ -149,14 +200,31 @@ export async function computeStageBasis(
   try {
     const { data } = await db
       .from("evidence")
-      .select("id, strength")
+      .select("id, evidence_type, strength, source_type, source_url, sample_size")
       .eq("startup_id", row.id);
     if (Array.isArray(data)) {
-      const rung4 = (data as unknown as Record<string, unknown>[]).filter(
-        (e) => RUNG4.has(String(e.strength ?? "")),
+      primaryRung4Evidence = (data as unknown as Record<string, unknown>[]).filter(
+        (e) => e.evidence_type === "primary" && RUNG4.has(String(e.strength ?? "")),
+      ).map((e) => ({
+        id: String(e.id),
+        evidence_type: String(e.evidence_type),
+        strength: String(e.strength),
+        source_type: typeof e.source_type === "string" ? e.source_type : null,
+        source_url: typeof e.source_url === "string" ? e.source_url : null,
+        sample_size: typeof e.sample_size === "number" ? e.sample_size : null,
+      }));
+      const sourceCount = countDistinctSources(
+        primaryRung4Evidence.map((e) => ({ source_url: e.source_url ?? undefined })),
       );
-      rung4Count = rung4.length;
-      rung4Ids = rung4.map((e) => String(e.id));
+      const seenUrls = new Set<string>();
+      rung4Ids = primaryRung4Evidence.filter((e) => {
+        const url = normalizeSourceUrl(e.source_url);
+        if (!url) return true;
+        if (seenUrls.has(url)) return false;
+        seenUrls.add(url);
+        return true;
+      }).map((e) => e.id);
+      rung4Count = sourceCount;
     }
   } catch {
     rung4Count = 0;
@@ -205,8 +273,10 @@ export async function computeStageBasis(
 
   const suggestion = suggestNextStage({
     stage: row.stage,
+    track: row.stage_track,
     order,
     decisions,
+    evidence: primaryRung4Evidence,
     rung4Count,
     rung4Ids,
     dismissals,

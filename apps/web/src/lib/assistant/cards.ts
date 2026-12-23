@@ -4,6 +4,7 @@
 
 /** Prefix marking a tool row as an unconfirmed destructive proposal. */
 export const PROPOSED_ACTION_PREFIX = "PROPOSED_ACTION: ";
+const PROPOSAL_SIGNATURE_TRAILER = /\n\[approval:v1:[a-f0-9]{64}\]$/;
 
 /** Suffix marking a tool row as reverted via undo. */
 export const UNDONE_SUFFIX = " (undone)";
@@ -76,7 +77,9 @@ export function shapeToolCard(
   const needsConfirm = isProposalContent(content);
   const undone = !needsConfirm && isUndoneContent(content);
   const result_summary = needsConfirm
-    ? content.slice(PROPOSED_ACTION_PREFIX.length)
+    ? content
+        .slice(PROPOSED_ACTION_PREFIX.length)
+        .replace(PROPOSAL_SIGNATURE_TRAILER, "")
     : content;
   return {
     tool,

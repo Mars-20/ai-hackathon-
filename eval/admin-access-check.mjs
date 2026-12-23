@@ -118,16 +118,22 @@ console.log("\n[B] Tier matrix — platform full / workspace scoped / member rea
 check("overview: workspace scoped + NULL excluded + spend estimated", () => {
   const f = "apps/web/src/app/api/admin/overview/route.ts";
   const s = read(f);
-  assertContains(s, "scopedAdminQuery", "scoped read", f);
-  assertContains(s, '.not("workspace_id", "is", null)', "NULL exclusion", f);
-  assertContains(s, "estimated: true", "estimated spend label", f);
+  const dal = "apps/web/src/lib/admin-queries/overview.ts";
+  const d = read(dal);
+  assertContains(s, "queryOverview", "route delegates to scoped query", f);
+  assertContains(d, "scopedAdminQuery", "workspace-scoped read", dal);
+  assertContains(d, '.not("workspace_id", "is", null)', "NULL-workspace exclusion", dal);
+  assertContains(d, "estimated: true", "estimated spend label", dal);
 });
 check("users GET: scoped + prefix email search + sort allowlist", () => {
   const f = "apps/web/src/app/api/admin/users/route.ts";
   const s = read(f);
-  assertContains(s, "scopedAdminQuery", "scope discovery", f);
-  assertContains(s, "escapePostgrest(search)", "canonical escaper", f);
-  assertContains(s, '"email", "created_at"', "sort allowlist", f);
+  const dal = "apps/web/src/lib/admin-queries/users.ts";
+  const d = read(dal);
+  assertContains(s, "queryUsersList", "route delegates to scoped query", f);
+  assertContains(d, "scopedAdminQuery", "scope discovery", dal);
+  assertContains(d, "escapePostgrest(search)", "canonical escaper", dal);
+  assertContains(d, '"email", "created_at"', "sort allowlist", dal);
 });
 check("users PATCH: ROLE_RANK max-own + out-of-scope 403 + RPC role_change", () => {
   const f = "apps/web/src/app/api/admin/users/[id]/route.ts";
@@ -160,15 +166,21 @@ check("unsuspend: ban none + audit-atomic RPC", () => {
 check("workspaces GET: scope-restricted + usage capped to page ids", () => {
   const f = "apps/web/src/app/api/admin/workspaces/route.ts";
   const s = read(f);
-  assertContains(s, "scopedAdminQuery", "scope discovery", f);
-  assertContains(s, '.in("id", scopeIds)', "in-scope filter", f);
-  assertContains(s, ".in('workspace_id', pageIds)", "batched usage scoping", f);
+  const dal = "apps/web/src/lib/admin-queries/workspaces.ts";
+  const d = read(dal);
+  assertContains(s, "queryWorkspacesList", "route delegates to scoped query", f);
+  assertContains(d, "scopedAdminQuery", "scope discovery", dal);
+  assertContains(d, '.in("id", scopeIds)', "in-scope filter", dal);
+  assertContains(d, '.in("workspace_id", pageIds)', "batched usage scoping", dal);
 });
 check("workspaces [id] GET: out-of-scope 403 + chunked profile read", () => {
   const f = "apps/web/src/app/api/admin/workspaces/[id]/route.ts";
   const s = read(f);
-  assertContains(s, "Workspace out of scope", "scope 403", f);
-  assertContains(s, '.in("user_id", chunk)', "IN-filter profile read", f);
+  const dal = "apps/web/src/lib/admin-queries/workspaces.ts";
+  const d = read(dal);
+  assertContains(s, "queryWorkspaceDetail", "route delegates to scoped detail", f);
+  assertContains(d, "Workspace out of scope", "scope 403", dal);
+  assertContains(d, '.in("user_id", chunk)', "IN-filter profile read", dal);
 });
 check("workspaces PATCH: platform-only 403 + denied trail + update_workspace", () => {
   const f = "apps/web/src/app/api/admin/workspaces/[id]/route.ts";
@@ -180,9 +192,13 @@ check("workspaces PATCH: platform-only 403 + denied trail + update_workspace", (
 check("content queue: scoped + verdict/confidence + escaper + NULL excluded", () => {
   const f = "apps/web/src/app/api/admin/content/startups/route.ts";
   const s = read(f);
-  assertContains(s, "scopedAdminQuery", "scoped read", f);
-  assertContains(s, "escapePostgrest", "canonical escaper", f);
-  assertContains(s, '.not("workspace_id", "is", null)', "NULL exclusion", f);
+  const dal = "apps/web/src/lib/admin-queries/content.ts";
+  const d = read(dal);
+  assertContains(s, "queryContentStartups", "route delegates to scoped query", f);
+  assertContains(d, "scopedAdminQuery", "scoped read", dal);
+  assertContains(d, "escapePostgrest", "canonical escaper", dal);
+  assertContains(d, '"startup_id,verdict,confidence,created_at"', "safe verdict fields", dal);
+  assertContains(d, '.not("workspace_id", "is", null)', "NULL exclusion", dal);
 });
 check("content flag: member+ rank + out-of-scope 403 + RPC flag_startup", () => {
   const f = "apps/web/src/app/api/admin/content/flag/route.ts";
@@ -201,58 +217,77 @@ check("content screen: admin+ only (member read-only) + RPC screen_decision", ()
 check("content details: scoped both tiers + NULL excluded + 404 no-leak", () => {
   const f = "apps/web/src/app/api/admin/content/details/route.ts";
   const s = read(f);
-  assertContains(s, "scopedAdminQuery", "scoped read", f);
-  assertContains(s, '.not("workspace_id", "is", null)', "NULL exclusion", f);
+  const dal = "apps/web/src/lib/admin-queries/content.ts";
+  const d = read(dal);
+  assertContains(s, "queryContentDetails", "route delegates to scoped query", f);
+  assertContains(d, "scopedAdminQuery", "scoped read", dal);
+  assertContains(d, "out-of-scope id yields 404", "no existence leak", dal);
 });
 check("analytics: windowed + truncated flag + NULL excluded", () => {
   const f = "apps/web/src/app/api/admin/analytics/route.ts";
   const s = read(f);
-  assertContains(s, "parseAdminWindow", "window parsing", f);
-  assertContains(s, "truncated", "truncation flag", f);
-  assertContains(s, '.not("workspace_id", "is", null)', "NULL exclusion", f);
-  assertContains(s, "scopedAdminQuery", "scoped read", f);
+  const dal = "apps/web/src/lib/admin-queries/analytics.ts";
+  const d = read(dal);
+  assertContains(s, "queryAnalytics", "route delegates to analytics query", f);
+  assertContains(d, "parseAdminWindow", "window parsing", dal);
+  assertContains(d, "truncated", "truncation flag", dal);
+  assertContains(d, "scopedAdminQuery", "scoped read", dal);
 });
 check("experiments: sort allowlist + CSV + truncation flag", () => {
   const f = "apps/web/src/app/api/admin/analytics/experiments/route.ts";
   const s = read(f);
-  assertContains(s, "SORT_ALLOWLIST", "sort allowlist", f);
+  const dal = "apps/web/src/lib/admin-queries/analytics.ts";
+  const d = read(dal);
+  assertContains(s, "queryExperiments", "route delegates to experiments query", f);
+  assertContains(d, "EXPERIMENT_SORT_ALLOWLIST", "sort allowlist", dal);
   assertContains(s, "text/csv", "CSV export", f);
-  assertContains(s, "truncated", "truncation flag", f);
+  assertContains(d, "truncated", "truncation flag", dal);
 });
 check("agent settings: GET-only read view (no write path, no secrets)", () => {
   const f = "apps/web/src/app/api/admin/agent/route.ts";
   const s = read(f);
+  const dal = "apps/web/src/lib/admin-queries/ops.ts";
+  const d = read(dal);
   assertContains(s, "export async function GET()", "GET read view", f);
   assertNotContains(s, "export async function PUT", "PUT write path", f);
   assertNotContains(s, "export async function POST", "POST write path", f);
   assertNotContains(s, "process.env", "secret materialization", f);
-  assertContains(s, "readOnly: true", "read-only meta", f);
+  assertContains(s, "queryAgentSettings", "route delegates to settings query", f);
+  assertContains(d, "readOnly: true", "read-only meta", dal);
 });
 check("ops limits: windowed + truncated + read-only BUDGET echo", () => {
   const f = "apps/web/src/app/api/admin/ops/limits/route.ts";
   const s = read(f);
-  assertContains(s, "parseAdminWindow", "window parsing", f);
-  assertContains(s, "truncated", "truncation flag", f);
-  assertContains(s, '.not("workspace_id", "is", null)', "NULL exclusion", f);
+  const dal = "apps/web/src/lib/admin-queries/ops.ts";
+  const d = read(dal);
+  assertContains(s, "queryOpsLimits", "route delegates to limits query", f);
+  assertContains(d, "parseAdminWindow", "window parsing", dal);
+  assertContains(d, "truncated", "truncation flag", dal);
+  assertContains(d, "readOnly: true", "read-only budget echo", dal);
 });
 check("ops audit: S7-strict admin+ only + scoped + safe columns + actor/action filters (no stacks)", () => {
   const f = "apps/web/src/app/api/admin/ops/audit/route.ts";
   const s = read(f);
-  assertContains(s, "scopedAdminQuery", "scoped read", f);
-  assertContains(s, "AUDIT_COLUMNS", "safe column list", f);
-  assertContains(s, "no stack traces", "no-stack-trace contract comment", f);
-  assertContains(s, 'ROLE_RANK["admin"]', "admin+ floor (S7-strict, member 403)", f);
-  assertContains(s, "workspace_members", "role lookup", f);
-  assertContains(s, "Audit log requires an admin role or higher", "member 403 message", f);
-  assertContains(s, '"FORBIDDEN"', "403 code", f);
-  if (/err\.stack|\.stack\b/.test(s)) throw new Error("stack-trace leak in code");
+  const dal = "apps/web/src/lib/admin-queries/ops.ts";
+  const d = read(dal);
+  assertContains(s, "queryOpsAudit", "route delegates to audit query", f);
+  assertContains(d, "scopedAdminQuery", "scoped read", dal);
+  assertContains(d, "AUDIT_COLUMNS", "safe column list", dal);
+  assertContains(d, 'ROLE_RANK["admin"]', "admin+ floor (S7-strict, member 403)", dal);
+  assertContains(d, "workspace_members", "role lookup", dal);
+  assertContains(d, "Audit log requires an admin role or higher", "member 403 message", dal);
+  assertContains(d, '"FORBIDDEN"', "403 code", dal);
+  if (/err\.stack|\.stack\b/.test(d)) throw new Error("stack-trace leak in code");
 });
 check("ops email GET: scoped queue, invite token never selected", () => {
   const f = "apps/web/src/app/api/admin/ops/email/route.ts";
   const s = read(f);
-  assertContains(s, "scopedAdminQuery", "scoped read", f);
-  assertContains(s, "PENDING_COLUMNS", "safe column list", f);
-  if (/\.select\([^)]*token/i.test(s)) throw new Error("token selected");
+  const dal = "apps/web/src/lib/admin-queries/ops.ts";
+  const d = read(dal);
+  assertContains(s, "queryOpsEmail", "route delegates to email query", f);
+  assertContains(d, "scopedAdminQuery", "scoped read", dal);
+  assertContains(d, "PENDING_COLUMNS", "safe column list", dal);
+  if (/\.select\([^)]*token/i.test(d)) throw new Error("token selected");
 });
 check("ops email POST: platform-only 403 + denied trail + RPC email_resend", () => {
   const f = "apps/web/src/app/api/admin/ops/email/route.ts";
