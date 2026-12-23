@@ -217,10 +217,16 @@ export function getHermasSupervisor(): HermasSupervisor {
         return { answered: false, reason: "hermas_unavailable" } as const;
       }
       return withHermasFallback<HermasDispatchOutcome>({
-        hermas: async () => ({
-          answered: true,
-          response: await orchestrator.dispatch(request),
-        }),
+        hermas: async () => {
+          const response = await orchestrator.dispatch(request);
+          if (response.dispatchFailed) {
+            // Throw inside the resilience boundary so an unusable dispatch
+            // counts toward the circuit breaker, then let its fallback return
+            // control to the platform pipeline.
+            throw new Error("HERMAS dispatch did not produce a usable result");
+          }
+          return { answered: true, response } as const;
+        },
         fallback: () =>
           ({ answered: false, reason: "hermas_failed" }) as const,
         resilience,

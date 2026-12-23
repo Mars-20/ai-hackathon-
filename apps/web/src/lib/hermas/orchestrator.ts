@@ -356,19 +356,14 @@ export class HermasOrchestrator implements HERMASOrchestrator {
   // ── dispatch ───────────────────────────────────────────────────────────────
 
   /**
-   * The single entry point for every user interaction.
+   * Entry point for a user interaction explicitly delegated to HERMAS.
    *
    * Req 2.1, 2.2, 2.3, 2.10, 2.11.
    *
-   * The route to a Pack is not wired yet — the Pack runtime lands in a later
-   * phase, and until then a matched Pack ends as a *failed* Pack result (the
-   * sandbox never lets an exception escape), not as a crash. The path that
-   * does work today is the one that needs no Pack: the request is classified,
-   * no Pack matches, and the user is told what is available to install.
-   *
-   * The production pipeline of the platform stays where it is
-   * (`app/api/agent/route.ts`): the supervisor exposes `dispatch` as the seam
-   * that a caller adopts once the Pack runtime exists.
+   * Pack execution is optional and may be unavailable. The supervisor marks
+   * failed or timed-out dispatches as unanswered so the caller can continue
+   * through the platform pipeline. A no-Pack match and a verifier rejection
+   * are valid HERMAS outcomes and are not replaced by that fallback.
    */
   async dispatch(request: UserRequest): Promise<OrchestratorResponse> {
     const startedAt = this._now();
@@ -1214,7 +1209,7 @@ export class HermasOrchestrator implements HERMASOrchestrator {
       (r) => r.success && r.verifierDecision !== "rejected"
     );
     const content = accepted
-      .map((r) => r.content)
+      .map((r) => (typeof r.content === "string" ? r.content.trim() : ""))
       .filter(Boolean)
       .join("\n\n");
 
@@ -1229,6 +1224,13 @@ export class HermasOrchestrator implements HERMASOrchestrator {
     const rejected = results.filter(
       (r) => r.success && r.verifierDecision === "rejected"
     );
+    // A failed delegation is not an answer from the optional supervisory
+    // layer. Let the platform supervisor use its own pipeline. A verifier
+    // rejection remains final and must never be bypassed by that fallback.
+    const dispatchFailed =
+      content.trim().length === 0 &&
+      approvals.length === 0 &&
+      rejected.length === 0;
     const reply = content
       ? timedOut || failed.length > 0
         ? // Design case 2 — the user is told that what they are reading is
@@ -1245,7 +1247,14 @@ export class HermasOrchestrator implements HERMASOrchestrator {
             )
           : rejected.length > 0
             ? verifierRejectionMessage(request.locale)
-            : "";
+            : approvals.length > 0
+              ? request.locale === "ar"
+                ? "يوجد إجراء ينتظر موافقتك."
+                : "An action is waiting for your approval."
+              : packErrorMessage(
+                  request.locale,
+                  results.map((result) => result.packId)
+                );
 
     return {
       content: reply,
@@ -1254,6 +1263,7 @@ export class HermasOrchestrator implements HERMASOrchestrator {
       traceEventId,
       pendingApprovals: approvals.length > 0 ? approvals : undefined,
       timedOut: timedOut || undefined,
+      dispatchFailed: dispatchFailed || undefined,
     };
   }
 
@@ -1270,6 +1280,7 @@ export class HermasOrchestrator implements HERMASOrchestrator {
       autonomyLevel: "L0",
       traceEventId,
       timedOut: true,
+      dispatchFailed: true,
     };
   }
 

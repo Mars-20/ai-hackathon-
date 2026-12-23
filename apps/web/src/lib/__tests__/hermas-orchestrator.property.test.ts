@@ -133,6 +133,7 @@ describe("HERMAS orchestrator — Property 4 (verifier rejection is final)", () 
         // The rejected output never reaches the user.
         expect(response.content).not.toContain("REJECTED-PACK-OUTPUT");
         expect(response.packUsed).not.toContain(PACK.id);
+        expect(response.dispatchFailed).toBeUndefined();
 
         // And its L3 action is never raised for approval — a rejected output
         // may not trigger an external action.
@@ -249,6 +250,78 @@ describe("HERMAS orchestrator — Property 4 (verifier rejection is final)", () 
           n.payload?.error === "workspace_mismatch",
       ),
     ).toBe(true);
+  });
+});
+
+describe("HERMAS orchestrator — dispatch result semantics", () => {
+  const createOrchestrator = (runPack: () => Promise<{
+    packId: string;
+    success: boolean;
+    content: string;
+    autonomyLevel: "L2";
+    latencyMs: number;
+    verifierDecision?: "approved" | "rejected";
+  }>) =>
+    new HermasOrchestrator({
+      classifyIntent: async () => ({ intent: "market_research" }),
+      listWorkspacePacks: async () => [PACK],
+      listInstalledPacks: async () => [],
+      runPack,
+      recordTrace: async () => "trace-1",
+      audit: new FakeAuditRecorder(),
+    });
+
+  test.each(["", "   ", "\n\t", undefined])(
+    "treats a successful Pack with unusable content %j as failed dispatch",
+    async (content) => {
+      const orchestrator = createOrchestrator(async () => ({
+        packId: PACK.id,
+        success: true,
+        content: content as string,
+        autonomyLevel: "L2",
+        latencyMs: 1,
+      }));
+
+      const response = await orchestrator.dispatch(REQUEST);
+
+      expect(response.content).toContain("could not be completed");
+      expect(response.dispatchFailed).toBe(true);
+      expect(response.packUsed).toEqual([PACK.id]);
+    }
+  );
+
+  test("preserves a non-empty accepted answer as a usable result", async () => {
+    const orchestrator = createOrchestrator(async () => ({
+      packId: PACK.id,
+      success: true,
+      content: "Market evidence is mixed.",
+      autonomyLevel: "L2",
+      latencyMs: 1,
+      verifierDecision: "approved",
+    }));
+
+    const response = await orchestrator.dispatch(REQUEST);
+
+    expect(response.content).toBe("Market evidence is mixed.");
+    expect(response.dispatchFailed).toBeUndefined();
+    expect(response.packUsed).toEqual([PACK.id]);
+  });
+
+  test("keeps verifier rejection final instead of falling back", async () => {
+    const orchestrator = createOrchestrator(async () => ({
+      packId: PACK.id,
+      success: true,
+      content: "Rejected evidence must not be shown.",
+      autonomyLevel: "L2",
+      latencyMs: 1,
+      verifierDecision: "rejected",
+    }));
+
+    const response = await orchestrator.dispatch(REQUEST);
+
+    expect(response.content).toContain("did not pass verification");
+    expect(response.content).not.toContain("Rejected evidence");
+    expect(response.dispatchFailed).toBeUndefined();
   });
 });
 

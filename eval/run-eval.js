@@ -1,8 +1,8 @@
 /**
  * Evaluation entry point (Task 3).
  *
- * Delegates to eval/harness/runner.mjs. Writes eval/report.json as
- * [{id, verdict_got, verdict_want, citations_got, pass}] and exits 0 only
+ * Delegates to eval/harness/runner.mjs. Writes a unique recorded-fixture
+ * artifact under eval/reports/ and exits 0 only
  * when all 8 golden tasks are covered and every task passes; exits 1 on any
  * failure or uncovered expected field.
  *

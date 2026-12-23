@@ -167,6 +167,7 @@ describe("HERMAS checkpoint — single-Pack dispatch deadline", () => {
     const response = await promise;
 
     expect(settled).toBe(true);
+    expect(response.dispatchFailed).toBe(true);
     // The Pack never produced anything, so it is not listed as used.
     expect(response.packUsed).toEqual([]);
     // The user is told what happened rather than receiving an empty reply.

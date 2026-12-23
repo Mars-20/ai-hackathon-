@@ -303,6 +303,13 @@ export interface OrchestratorResponse {
   noPackMatch?: boolean;
   /** True when the dispatch exceeded the failure deadline (Req 2.10). */
   timedOut?: boolean;
+  /**
+   * Internal signal for the platform supervisor: HERMAS did not produce a
+   * usable result because dispatch/delegation failed. The supervisor must
+   * hand the request back to the platform pipeline. This is omitted from
+   * successful, no-match, and verifier-rejected responses.
+   */
+  dispatchFailed?: true;
   /** Packs available to install, surfaced when `noPackMatch` is true (Req 2.11). */
   installablePacks?: Array<{ id: string; name: string; description: string }>;
 }

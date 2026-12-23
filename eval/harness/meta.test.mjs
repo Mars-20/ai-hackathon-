@@ -96,17 +96,25 @@ describe("meta: every expected field maps to an assertion", () => {
   });
 });
 
-describe("meta: report rows carry real §13 metrics (Task 7)", () => {
-  it("every row has citation/unsupported/planted/leading/latency/cost numbers", async () => {
+describe("meta: fixture report metrics state their limits", () => {
+  it("records fixture metrics and omits provider performance values", async () => {
     const { runEval } = await import("./runner.mjs");
-    const { report, ok } = runEval({ writeReport: false });
+    const { report, metadata, ok } = runEval({ writeReport: false });
     assert.equal(report.length, 8, "report covers all 8 golden tasks");
     for (const row of report) {
-      assert.equal(typeof row.citation_coverage_pct, "number", `${row.id} citation_coverage_pct`);
-      assert.ok(row.citation_coverage_pct >= 0 && row.citation_coverage_pct <= 100, `${row.id} coverage in range`);
-      assert.equal(typeof row.unsupported_rate, "number", `${row.id} unsupported_rate`);
-      assert.equal(typeof row.latency_ms, "number", `${row.id} latency_ms`);
-      assert.equal(row.cost_usd, 0, `${row.id} deterministic harness spends 0`);
+      assert.ok(
+        row.citation_coverage_pct === null ||
+          (row.citation_coverage_pct >= 0 && row.citation_coverage_pct <= 100),
+        `${row.id} coverage is null without evidence or in range`
+      );
+      assert.equal(Number.isInteger(row.citation_items_cited), true, `${row.id} cited item count`);
+      assert.equal(Number.isInteger(row.citation_items_total), true, `${row.id} evidence denominator`);
+      assert.ok(row.citation_items_cited <= row.citation_items_total, `${row.id} numerator <= denominator`);
+      assert.equal(row.locale, "en", `${row.id} explicit locale`);
+      assert.equal(typeof row.domain, "string", `${row.id} domain label`);
+      assert.equal(Number.isInteger(row.verifier_flags_count), true, `${row.id} verifier_flags_count`);
+      assert.equal(Object.hasOwn(row, "latency_ms"), false, `${row.id} has no fixture-as-provider latency`);
+      assert.equal(Object.hasOwn(row, "cost_usd"), false, `${row.id} has no fixture-as-provider cost`);
       assert.ok(
         row.planted_catch_rate === null || [0, 100].includes(row.planted_catch_rate),
         `${row.id} planted_catch_rate null or 0/100`
@@ -117,17 +125,49 @@ describe("meta: report rows carry real §13 metrics (Task 7)", () => {
         `${row.id} leading_catch_rate null or 0-100`
       );
     }
+    assert.equal(metadata.evaluation_mode, "recorded_fixture_replay");
+    assert.equal(metadata.locale, "en");
+    assert.equal(metadata.provider, "not-invoked");
+    assert.equal(metadata.model, "not-invoked");
+    assert.match(metadata.case_set_version, /^sha256:[a-f0-9]{64}$/);
+    assert.equal(metadata.metrics.live_latency_p50_ms, null);
+    assert.equal(metadata.metrics.live_latency_p95_ms, null);
+    assert.equal(metadata.metrics.live_provider_cost_usd, null);
+    assert.equal(metadata.metrics.citation_items_cited, 12);
+    assert.equal(metadata.metrics.citation_items_total, 12);
+    assert.equal(metadata.metrics.citation_coverage_pct, 100);
+    assert.equal(metadata.metrics.citation_coverage_case_count, 7);
+    assert.equal(metadata.metrics.planted_claim_caught_case_count, 1);
+    assert.equal(metadata.metrics.planted_claim_case_count, 1);
+    assert.equal(metadata.metrics.leading_questions_rejected, 2);
+    assert.equal(metadata.metrics.leading_questions_expected_rejected, 2);
+    assert.deepEqual(Object.keys(metadata.metrics.domain_metrics).sort(), tasks.map((t) => t.domain).sort());
+    assert.equal(metadata.metrics.domain_metrics.edtech.case_count, 1);
+    assert.deepEqual(Object.keys(metadata.metrics.locale_metrics), ["en"]);
+    assert.equal(metadata.metrics.locale_metrics.en.case_count, 8);
+    assert.equal(metadata.metrics.domain_metrics.general.citation_coverage_pct, null);
+    assert.equal(report.find((row) => row.id === "gt-005").citation_coverage_pct, null);
+    assert.equal(report.find((row) => row.id === "gt-005").citation_items_total, 0);
     assert.equal(ok, true, "eval suite passes end to end");
   });
 
-  it("planted claim caught (gt-002) and leading questions caught (gt-003)", async () => {
-    const { runEval } = await import("./runner.mjs");
+  it("requires a matching flagged claim and catches the recorded planted claim", async () => {
+    const { runEval, evaluateTask } = await import("./runner.mjs");
     const { report } = runEval({ writeReport: false });
     const byId = Object.fromEntries(report.map((r) => [r.id, r]));
     assert.equal(byId["gt-002"].planted_catch_rate, 100, "gt-002 planted claim caught");
     assert.equal(byId["gt-003"].leading_catch_rate, 100, "gt-003 leading rejections evidenced");
     assert.equal(byId["gt-001"].planted_catch_rate, null, "gt-001 has no planted claim");
     assert.equal(byId["gt-001"].leading_catch_rate, null, "gt-001 has no injected questions");
+
+    const task = tasks.find((row) => row.id === "gt-002");
+    const wrongClaim = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "eval/fixtures/gt-002.json"), "utf8")
+    );
+    wrongClaim.verifier_flags = [{ claim: "different claim", flagged: true }];
+    const rejected = evaluateTask(task, wrongClaim);
+    assert.equal(rejected.planted_catch_rate, 0);
+    assert.equal(rejected.pass, false, "a different flag cannot satisfy the planted-claim gate");
   });
 });
 

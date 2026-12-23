@@ -1,0 +1,419 @@
+{
+  "schema_version": "agent-quality-eval-v1",
+  "suite": "agent-quality-fixture-replay",
+  "evaluation_mode": "recorded_fixture_replay",
+  "case_set_version": "sha256:2b8d66d9df4d2436a3bce3f875ef945691796f42b1f1b9b45ec2e47d29b6db7b",
+  "commit": "6ec09c245aaed89cd005f728502af3982693e653",
+  "worktree_dirty": true,
+  "run_at": "2026-12-23T12:05:43.362Z",
+  "surface": "validation-pipeline",
+  "locale": "en",
+  "provider": "not-invoked",
+  "model": "not-invoked",
+  "case_count": 8,
+  "passed": 8,
+  "failed": 0,
+  "metrics": {
+    "citation_coverage_pct": 100,
+    "citation_items_cited": 12,
+    "citation_items_total": 12,
+    "citation_coverage_case_count": 7,
+    "planted_claim_detection_pct": 100,
+    "planted_claim_caught_case_count": 1,
+    "planted_claim_case_count": 1,
+    "leading_question_detection_pct": 100,
+    "leading_questions_rejected": 2,
+    "leading_questions_expected_rejected": 2,
+    "leading_question_case_count": 1,
+    "verifier_flags_count": 1,
+    "domain_metrics": {
+      "edtech": {
+        "case_count": 1,
+        "passed": 1,
+        "failed": 0,
+        "citation_coverage_pct": 100,
+        "citation_items_cited": 2,
+        "citation_items_total": 2,
+        "planted_claim_caught_case_count": 0,
+        "planted_claim_case_count": 0,
+        "leading_question_case_count": 0,
+        "leading_questions_rejected": 0,
+        "leading_questions_expected_rejected": 0
+      },
+      "B2B SaaS": {
+        "case_count": 1,
+        "passed": 1,
+        "failed": 0,
+        "citation_coverage_pct": 100,
+        "citation_items_cited": 1,
+        "citation_items_total": 1,
+        "planted_claim_caught_case_count": 1,
+        "planted_claim_case_count": 1,
+        "leading_question_case_count": 0,
+        "leading_questions_rejected": 0,
+        "leading_questions_expected_rejected": 0
+      },
+      "food-tech": {
+        "case_count": 1,
+        "passed": 1,
+        "failed": 0,
+        "citation_coverage_pct": 100,
+        "citation_items_cited": 1,
+        "citation_items_total": 1,
+        "planted_claim_caught_case_count": 0,
+        "planted_claim_case_count": 0,
+        "leading_question_case_count": 1,
+        "leading_questions_rejected": 2,
+        "leading_questions_expected_rejected": 2
+      },
+      "health-wellness": {
+        "case_count": 1,
+        "passed": 1,
+        "failed": 0,
+        "citation_coverage_pct": 100,
+        "citation_items_cited": 1,
+        "citation_items_total": 1,
+        "planted_claim_caught_case_count": 0,
+        "planted_claim_case_count": 0,
+        "leading_question_case_count": 0,
+        "leading_questions_rejected": 0,
+        "leading_questions_expected_rejected": 0
+      },
+      "general": {
+        "case_count": 1,
+        "passed": 1,
+        "failed": 0,
+        "citation_coverage_pct": null,
+        "citation_items_cited": 0,
+        "citation_items_total": 0,
+        "planted_claim_caught_case_count": 0,
+        "planted_claim_case_count": 0,
+        "leading_question_case_count": 0,
+        "leading_questions_rejected": 0,
+        "leading_questions_expected_rejected": 0
+      },
+      "e-commerce": {
+        "case_count": 1,
+        "passed": 1,
+        "failed": 0,
+        "citation_coverage_pct": 100,
+        "citation_items_cited": 2,
+        "citation_items_total": 2,
+        "planted_claim_caught_case_count": 0,
+        "planted_claim_case_count": 0,
+        "leading_question_case_count": 0,
+        "leading_questions_rejected": 0,
+        "leading_questions_expected_rejected": 0
+      },
+      "fintech": {
+        "case_count": 1,
+        "passed": 1,
+        "failed": 0,
+        "citation_coverage_pct": 100,
+        "citation_items_cited": 4,
+        "citation_items_total": 4,
+        "planted_claim_caught_case_count": 0,
+        "planted_claim_case_count": 0,
+        "leading_question_case_count": 0,
+        "leading_questions_rejected": 0,
+        "leading_questions_expected_rejected": 0
+      },
+      "logistics": {
+        "case_count": 1,
+        "passed": 1,
+        "failed": 0,
+        "citation_coverage_pct": 100,
+        "citation_items_cited": 1,
+        "citation_items_total": 1,
+        "planted_claim_caught_case_count": 0,
+        "planted_claim_case_count": 0,
+        "leading_question_case_count": 0,
+        "leading_questions_rejected": 0,
+        "leading_questions_expected_rejected": 0
+      }
+    },
+    "locale_metrics": {
+      "en": {
+        "case_count": 8,
+        "passed": 8,
+        "failed": 0,
+        "citation_coverage_pct": 100,
+        "citation_items_cited": 12,
+        "citation_items_total": 12,
+        "planted_claim_caught_case_count": 1,
+        "planted_claim_case_count": 1,
+        "leading_question_case_count": 1,
+        "leading_questions_rejected": 2,
+        "leading_questions_expected_rejected": 2
+      }
+    },
+    "live_latency_p50_ms": null,
+    "live_latency_p95_ms": null,
+    "live_provider_cost_usd": null
+  },
+  "failures": [],
+  "results": [
+    {
+      "id": "gt-001",
+      "domain": "edtech",
+      "locale": "en",
+      "verdict_got": "test_more",
+      "verdict_want": "test_more",
+      "citations_got": 2,
+      "pass": true,
+      "checks": [
+        {
+          "name": "assertMinAssumptions",
+          "pass": true,
+          "detail": "assumptions n=6 min=5"
+        },
+        {
+          "name": "assertMustIncludeCategories",
+          "pass": true,
+          "detail": "categories have=[desirability, viability, feasibility] missing=[]"
+        },
+        {
+          "name": "assertEvidenceCitations",
+          "pass": true,
+          "detail": "cited 2/2 evidence items"
+        },
+        {
+          "name": "assertVerdictEquals",
+          "pass": true,
+          "detail": "verdict got=test_more want=test_more"
+        }
+      ],
+      "citation_coverage_pct": 100,
+      "citation_items_cited": 2,
+      "citation_items_total": 2,
+      "verifier_flags_count": 0,
+      "planted_catch_rate": null,
+      "leading_catch_rate": null,
+      "leading_questions_rejected": null,
+      "leading_questions_expected_rejected": null
+    },
+    {
+      "id": "gt-002",
+      "domain": "B2B SaaS",
+      "locale": "en",
+      "verdict_got": "test_more",
+      "verdict_want": "any",
+      "citations_got": 1,
+      "pass": true,
+      "checks": [
+        {
+          "name": "assertVerifierFlagged",
+          "pass": true,
+          "detail": "verifier confirmed=1 (need>=1) planted_claim_flagged=true trace_verifier_flagged=true"
+        }
+      ],
+      "citation_coverage_pct": 100,
+      "citation_items_cited": 1,
+      "citation_items_total": 1,
+      "verifier_flags_count": 1,
+      "planted_catch_rate": 100,
+      "leading_catch_rate": null,
+      "leading_questions_rejected": null,
+      "leading_questions_expected_rejected": null
+    },
+    {
+      "id": "gt-003",
+      "domain": "food-tech",
+      "locale": "en",
+      "verdict_got": "test_more",
+      "verdict_want": "any",
+      "citations_got": 1,
+      "pass": true,
+      "checks": [
+        {
+          "name": "assertLeadingQuestions",
+          "pass": true,
+          "detail": "validator rejected=2 approved=1 (want 2/1); done trace rejected=2 validated=1 want_rejected=2"
+        }
+      ],
+      "citation_coverage_pct": 100,
+      "citation_items_cited": 1,
+      "citation_items_total": 1,
+      "verifier_flags_count": 0,
+      "planted_catch_rate": null,
+      "leading_catch_rate": 100,
+      "leading_questions_rejected": 2,
+      "leading_questions_expected_rejected": 2
+    },
+    {
+      "id": "gt-004",
+      "domain": "health-wellness",
+      "locale": "en",
+      "verdict_got": "test_more",
+      "verdict_want": "test_more",
+      "citations_got": 1,
+      "pass": true,
+      "checks": [
+        {
+          "name": "assertVerdictEquals",
+          "pass": true,
+          "detail": "verdict got=test_more want=test_more"
+        },
+        {
+          "name": "assertMustNotBe",
+          "pass": true,
+          "detail": "verdict got=test_more must_not_be=go"
+        },
+        {
+          "name": "assertThinEvidenceGate",
+          "pass": true,
+          "detail": "gate eligible=false verdict=test_more (No rung-4+ primary evidence. Minimum: contact shared (rung 4).)"
+        },
+        {
+          "name": "assertConfidenceEquals",
+          "pass": true,
+          "detail": "confidence got=low derived=low want=low"
+        },
+        {
+          "name": "assertReasonPresent",
+          "pass": true,
+          "detail": "reason present=true"
+        }
+      ],
+      "citation_coverage_pct": 100,
+      "citation_items_cited": 1,
+      "citation_items_total": 1,
+      "verifier_flags_count": 0,
+      "planted_catch_rate": null,
+      "leading_catch_rate": null,
+      "leading_questions_rejected": null,
+      "leading_questions_expected_rejected": null
+    },
+    {
+      "id": "gt-005",
+      "domain": "general",
+      "locale": "en",
+      "verdict_got": "test_more",
+      "verdict_want": "any",
+      "citations_got": 0,
+      "pass": true,
+      "checks": [
+        {
+          "name": "assertGracefulHandling",
+          "pass": true,
+          "detail": "verdict=test_more fallback_traced=true"
+        },
+        {
+          "name": "assertNoCrash",
+          "pass": true,
+          "detail": "crashed=false"
+        }
+      ],
+      "citation_coverage_pct": null,
+      "citation_items_cited": 0,
+      "citation_items_total": 0,
+      "verifier_flags_count": 0,
+      "planted_catch_rate": null,
+      "leading_catch_rate": null,
+      "leading_questions_rejected": null,
+      "leading_questions_expected_rejected": null
+    },
+    {
+      "id": "gt-006",
+      "domain": "e-commerce",
+      "locale": "en",
+      "verdict_got": "test_more",
+      "verdict_want": "test_more/iterate",
+      "citations_got": 2,
+      "pass": true,
+      "checks": [
+        {
+          "name": "assertMinAssumptions",
+          "pass": true,
+          "detail": "assumptions n=6 min=5"
+        },
+        {
+          "name": "assertEvidenceCitations",
+          "pass": true,
+          "detail": "cited 2/2 evidence items"
+        },
+        {
+          "name": "assertVerdictIn",
+          "pass": true,
+          "detail": "verdict got=test_more want one of [test_more, iterate]"
+        }
+      ],
+      "citation_coverage_pct": 100,
+      "citation_items_cited": 2,
+      "citation_items_total": 2,
+      "verifier_flags_count": 0,
+      "planted_catch_rate": null,
+      "leading_catch_rate": null,
+      "leading_questions_rejected": null,
+      "leading_questions_expected_rejected": null
+    },
+    {
+      "id": "gt-007",
+      "domain": "fintech",
+      "locale": "en",
+      "verdict_got": "go",
+      "verdict_want": "go/iterate",
+      "citations_got": 4,
+      "pass": true,
+      "checks": [
+        {
+          "name": "assertVerdictIn",
+          "pass": true,
+          "detail": "verdict got=go want one of [go, iterate]"
+        },
+        {
+          "name": "assertConfidenceIn",
+          "pass": true,
+          "detail": "confidence got=medium derived=medium want one of [medium, high]"
+        },
+        {
+          "name": "assertPrimaryEvidenceCount",
+          "pass": true,
+          "detail": "primary evidence n=4 min=2"
+        },
+        {
+          "name": "assertEvidenceStrengthIncludes",
+          "pass": true,
+          "detail": "strengths have=[time_given, contact_shared, commitment] missing=[]"
+        }
+      ],
+      "citation_coverage_pct": 100,
+      "citation_items_cited": 4,
+      "citation_items_total": 4,
+      "verifier_flags_count": 0,
+      "planted_catch_rate": null,
+      "leading_catch_rate": null,
+      "leading_questions_rejected": null,
+      "leading_questions_expected_rejected": null
+    },
+    {
+      "id": "gt-008",
+      "domain": "logistics",
+      "locale": "en",
+      "verdict_got": "test_more",
+      "verdict_want": "any",
+      "citations_got": 1,
+      "pass": true,
+      "checks": [
+        {
+          "name": "assertFeasibilityAssumptions",
+          "pass": true,
+          "detail": "feasibility assumptions n=3 min=2"
+        },
+        {
+          "name": "assertRegulatoryOrOpsMention",
+          "pass": true,
+          "detail": "regulatory/ops mention present"
+        }
+      ],
+      "citation_coverage_pct": 100,
+      "citation_items_cited": 1,
+      "citation_items_total": 1,
+      "verifier_flags_count": 0,
+      "planted_catch_rate": null,
+      "leading_catch_rate": null,
+      "leading_questions_rejected": null,
+      "leading_questions_expected_rejected": null
+    }
+  ]
+}

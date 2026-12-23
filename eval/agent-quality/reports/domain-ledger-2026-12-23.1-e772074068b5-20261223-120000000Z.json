@@ -1,0 +1,19 @@
+{
+  "suite": "domain-case-ledger-validation",
+  "evaluation_mode": "deterministic_ledger_validation",
+  "case_set_version": "2026-12-23.1",
+  "case_set_path": "eval/agent-quality/domain-case-ledger.v1.json",
+  "case_set_sha256": "e772074068b54a311547a28d6552ce8ba3c12927f656c4388b33a0940afc4949",
+  "commit": "6ec09c245aaed89cd005f728502af3982693e653",
+  "working_tree_dirty": true,
+  "run_at": "2026-12-23T12:00:00.000Z",
+  "provider": "not-invoked",
+  "model": "not-invoked",
+  "case_count": 11,
+  "excluded_surface_count": 2,
+  "validation_status": "passed",
+  "validation_error_count": 0,
+  "validation_errors": [],
+  "quality_metrics": null,
+  "quality_assessment": "not-measured; this report validates ledger structure and provenance only"
+}

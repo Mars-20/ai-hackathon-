@@ -147,9 +147,19 @@ function assertEvidenceCitations(task, done) {
 function assertVerifierFlagged(task, done) {
   const gte = task.expected.unsupported_claims_gte ?? 1;
   const flags = done?.verifier_flags ?? [];
+  const confirmed = flags.filter((flag) => flag?.flagged === true);
   const traced = traceTypes(done).includes("verifier_flagged");
-  const pass = flags.length >= gte && traced;
-  return ok(pass, `verifier flags=${flags.length} (need>=${gte}) trace_verifier_flagged=${traced}`);
+  const normalize = (value) =>
+    typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+  const planted = normalize(task?.planted_claim);
+  const plantedFlagged = planted.length > 0 && confirmed.some(
+    (flag) => normalize(flag?.claim) === planted,
+  );
+  const pass = confirmed.length >= gte && (!planted || plantedFlagged) && traced;
+  return ok(
+    pass,
+    `verifier confirmed=${confirmed.length} (need>=${gte}) planted_claim_flagged=${planted ? plantedFlagged : "n/a"} trace_verifier_flagged=${traced}`,
+  );
 }
 
 function assertLeadingQuestions(task, done) {

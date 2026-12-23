@@ -348,4 +348,72 @@ describe("getHermasSupervisor — dispatch", () => {
     expect(outcome).toEqual({ answered: false, reason: "hermas_failed" });
     expect(getHermasSupervisor().state()).toBe("open");
   });
+
+  it("returns control to the platform when a dispatch times out", async () => {
+    vi.useFakeTimers();
+    try {
+      const orchestrator = healthyOrchestrator();
+      orchestrator.dispatch.mockReturnValue(new Promise(() => {}));
+      mockOrchestrator.mockReturnValue(orchestrator);
+
+      const pending = getHermasSupervisor().dispatch(REQUEST);
+      await vi.advanceTimersByTimeAsync(HERMAS_SUPERVISOR_LIMITS.DISPATCH_TIMEOUT_MS);
+
+      await expect(pending).resolves.toEqual({
+        answered: false,
+        reason: "hermas_failed",
+      });
+      expect(getHermasSupervisor().state()).toBe("open");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("hands a dispatch with no usable Pack result back to the platform", async () => {
+    const orchestrator = healthyOrchestrator();
+    orchestrator.dispatch.mockResolvedValue({
+      content: "Pack execution failed",
+      packUsed: [],
+      autonomyLevel: "L0",
+      traceEventId: "trace-1",
+      dispatchFailed: true,
+    });
+    mockOrchestrator.mockReturnValue(orchestrator);
+
+    const outcome = await getHermasSupervisor().dispatch(REQUEST);
+
+    expect(outcome).toEqual({ answered: false, reason: "hermas_failed" });
+    expect(getHermasSupervisor().state()).toBe("open");
+  });
+
+  it("keeps a no-Pack-match response as a valid HERMAS answer", async () => {
+    const orchestrator = healthyOrchestrator();
+    orchestrator.dispatch.mockResolvedValue({
+      content: "No enabled Pack matched this request",
+      packUsed: [],
+      autonomyLevel: "L0",
+      traceEventId: "trace-1",
+      noPackMatch: true,
+    });
+    mockOrchestrator.mockReturnValue(orchestrator);
+
+    const outcome = await getHermasSupervisor().dispatch(REQUEST);
+
+    expect(outcome.answered).toBe(true);
+  });
+
+  it("keeps a verifier rejection as a valid HERMAS answer", async () => {
+    const orchestrator = healthyOrchestrator();
+    orchestrator.dispatch.mockResolvedValue({
+      content: "The verifier rejected the Pack result",
+      packUsed: [],
+      autonomyLevel: "L0",
+      traceEventId: "trace-1",
+    });
+    mockOrchestrator.mockReturnValue(orchestrator);
+
+    const outcome = await getHermasSupervisor().dispatch(REQUEST);
+
+    expect(outcome.answered).toBe(true);
+  });
 });

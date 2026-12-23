@@ -1,0 +1,154 @@
+{
+  "suite": "domain-case-ledger",
+  "version": "2026-12-23.1",
+  "evaluation_mode": "source_test_evidence_inventory",
+  "locale_default": "ar-EG",
+  "market_default": "EG",
+  "cases": [
+    {
+      "id": "DCL-AGENT-001",
+      "surface": "/api/agent validation pipeline",
+      "domain": "startup validation",
+      "locale": "ar-EG/en-EG",
+      "risk_class": "medium",
+      "expected_outcome": "Recorded fixture replay only: preserve each task's expected contract; this is not a current-model quality label.",
+      "provenance": ["eval/golden-tasks/tasks.json", "eval/reports/20261221T230041843Z-2b8d66d9df4d.json"],
+      "label_basis": "Fixture expectations and report are versioned repository artifacts; provider was not invoked.",
+      "coverage": "fixture_replay"
+    },
+    {
+      "id": "DCL-ASSIST-001",
+      "surface": "/api/assistant",
+      "domain": "grounded workspace assistant",
+      "locale": "mixed (fixture-specific)",
+      "risk_class": "high",
+      "expected_outcome": "Replay the six saved conversation contracts and require recorded citations/tool outcomes; do not score live factual accuracy.",
+      "provenance": ["eval/assistant/threads/at-001.json", "eval/assistant/threads/at-002.json", "eval/assistant/threads/at-003.json", "eval/assistant/threads/at-004.json", "eval/assistant/threads/at-005.json", "eval/assistant/threads/at-006.json", "eval/assistant/run.mjs"],
+      "label_basis": "Saved fixture expectations; deterministic replay does not call the current assistant model.",
+      "coverage": "fixture_replay"
+    },
+    {
+      "id": "DCL-COMPASS-001",
+      "surface": "decision-compass",
+      "domain": "deterministic decision calculation",
+      "locale": "en (tool inputs); Arabic parity untested",
+      "risk_class": "high",
+      "expected_outcome": "Reject negative normal standard deviation, reversed uniform bounds, out-of-range triangular mode, and unsupported formula; valid seeded simulation is repeatable and finite.",
+      "provenance": ["apps/web/src/lib/__tests__/decision-compass-monte-carlo.test.ts", "packages/tools/decision-compass.ts"],
+      "label_basis": "Schema and seeded deterministic result asserted by local tests; no expert decision-quality label.",
+      "coverage": "deterministic_library_contract"
+    },
+    {
+      "id": "DCL-HR-001",
+      "surface": "hr",
+      "domain": "interview support",
+      "locale": "ar/en (question validation); score fixture is English",
+      "risk_class": "high",
+      "expected_outcome": "Reject tested leading/hypothetical question forms; disclose STAR phrase heuristic and require human review; no automated hiring decision is validated.",
+      "provenance": ["apps/web/src/app/api/__tests__/hr-route.test.ts", "apps/web/src/app/api/agent/hr/route.ts"],
+      "label_basis": "Contract assertions support rejection/disclosure behavior only; score fairness and rubric correctness need qualified HR review labels.",
+      "coverage": "route_contract_only"
+    },
+    {
+      "id": "DCL-LANDING-001",
+      "surface": "landing-page",
+      "domain": "marketing content and consent",
+      "locale": "en; Arabic RTL semantic parity untested",
+      "risk_class": "medium",
+      "expected_outcome": "Invalid short consent text is rejected; accepted request reports consent recorded without asserting consent-method or legal compliance verification; A/B response remains proposal-only.",
+      "provenance": ["apps/web/src/app/api/__tests__/landing-page-route.test.ts", "apps/web/src/app/api/agent/landing-page/route.ts"],
+      "label_basis": "Route contract assertions only; claim truth and rendered accessibility require supplied evidence and rendered-page review.",
+      "coverage": "route_contract_only"
+    },
+    {
+      "id": "DCL-MEDIA-001",
+      "surface": "media-360",
+      "domain": "monitoring job lifecycle",
+      "locale": "en; Arabic parity untested",
+      "risk_class": "medium",
+      "expected_outcome": "Reject cross-workspace scheduling; report scheduled only after persistence succeeds; persistence failure is explicit.",
+      "provenance": ["apps/web/src/app/api/__tests__/media-360-route.test.ts", "apps/web/src/app/api/agent/media-360/route.ts"],
+      "label_basis": "Route tests label ownership and persistence contract, not sentiment, trend, source freshness, or mention truth.",
+      "coverage": "route_contract_only"
+    },
+    {
+      "id": "DCL-REAL-001",
+      "surface": "real-estate",
+      "domain": "property valuation workflow",
+      "locale": "en-EG (Cairo example); Arabic parity untested",
+      "risk_class": "high",
+      "expected_outcome": "Reject valuation aggregation without a valid method; comparables search reports pipeline_required and is not represented as completed research.",
+      "provenance": ["apps/web/src/app/api/__tests__/real-estate-route.test.ts", "apps/web/src/app/api/agent/real-estate/route.ts"],
+      "label_basis": "Route assertions label validation and partial-status behavior only; verified Egyptian comparable/value labels are unavailable.",
+      "coverage": "route_contract_only"
+    },
+    {
+      "id": "DCL-SOCIAL-001",
+      "surface": "social-media",
+      "domain": "social content and analytics",
+      "locale": "English fixtures; Arabic/dialect parity untested",
+      "risk_class": "medium",
+      "expected_outcome": "Brand-voice inference requires supplied writing samples; engagement response discloses absence of comparison baseline/audience data rather than fabricating a benchmark.",
+      "provenance": ["apps/web/src/app/api/__tests__/social-media-route.test.ts", "apps/web/src/app/api/agent/social-media/route.ts"],
+      "label_basis": "Route contract assertions; brand fit and factual claim labels need owner-supplied brand rules and evidence.",
+      "coverage": "route_contract_only"
+    },
+    {
+      "id": "DCL-TAX-001",
+      "surface": "tax-relief",
+      "domain": "Egypt-first tax estimation",
+      "locale": "en-EG; Arabic numeral parsing asserted; full Arabic parity untested",
+      "risk_class": "critical",
+      "expected_outcome": "Caller-asserted deductions without eligibility model raise unavailable-rule error; supported computation is explicitly an estimate with warnings; unknown filing frequency/period facts do not produce guessed dates.",
+      "provenance": ["apps/web/src/lib/__tests__/tax-relief.test.ts", "packages/tools/tax-relief.ts", "audit/wayfinder-agent-quality/tickets/domain-accuracy-and-abstention.md"],
+      "label_basis": "Conservative code contract and test expectations only; not an authoritative tax-law label or legal/tax advice validation.",
+      "coverage": "deterministic_library_contract"
+    },
+    {
+      "id": "DCL-WORKFLOW-001",
+      "surface": "workflow",
+      "domain": "multi-step workflow status",
+      "locale": "en (fixtures); Arabic parity untested",
+      "risk_class": "high",
+      "expected_outcome": "Missing required validation data yields aborted with the missing field; unsupported production adapters must remain partial, not successful completion.",
+      "provenance": ["apps/web/src/app/api/__tests__/workflow-route.test.ts", "packages/skills/workflows/full-launch-workflow.ts"],
+      "label_basis": "Route/workflow contract assertions; no independent end-to-end multi-adapter run.",
+      "coverage": "route_contract_only"
+    },
+    {
+      "id": "DCL-HERMAS-001",
+      "surface": "HERMAS optional supervisor",
+      "domain": "orchestration/fallback",
+      "locale": "not language-dependent contract",
+      "risk_class": "high",
+      "expected_outcome": "Enabled, disabled, unavailable, timeout, and verifier rejection preserve base platform behavior; HERMAS is optional and unavailable cannot block the primary path.",
+      "provenance": ["apps/web/src/app/api/__tests__/hermas-route-wiring.test.ts", "apps/web/src/lib/__tests__/hermas-supervisor.test.ts", "apps/web/src/lib/__tests__/hermas-orchestrator.property.test.ts", "apps/web/src/lib/__tests__/hermas-checkpoint.test.ts"],
+      "label_basis": "Deterministic seam and resilience contracts; no live HERMAS model-quality label.",
+      "coverage": "deterministic_contract_only"
+    }
+  ],
+  "excluded_surfaces": [
+    {
+      "surface": "OR API and solver service",
+      "reason": "Separate deterministic optimization service, not a conversational agent; evaluate its LP/MIP/WSM golden contracts separately.",
+      "provenance": ["audit/wayfinder-agent-quality/tickets/live-agent-inventory.md", "services/or-engine/"]
+    },
+    {
+      "surface": "local skill registry/router and skill packs",
+      "reason": "Router is not connected to the application route, and production Pack execution is not established; catalog/load checks must not be reported as agent-output accuracy.",
+      "provenance": ["audit/wayfinder-agent-quality/tickets/live-agent-inventory.md", "packages/skills/skill-registry.ts", "apps/web/src/lib/hermas/runtime.ts"]
+    }
+  ],
+  "not_measured": [
+    "Live model quality, grounding accuracy, or calibration",
+    "Expert-judged HR scoring fairness and rubric correctness",
+    "Authoritative Egypt tax eligibility/rule outcomes across taxpayer profiles and effective periods",
+    "Verified Egyptian real-estate comparables and valuation outcomes",
+    "Media sentiment/trend truth and source freshness",
+    "Brand-owner-judged content quality and supported marketing claims",
+    "Per-surface Arabic/English semantic parity",
+    "Per-surface p50/p95 latency, provider cost, and token usage"
+  ],
+  "runner_status": "not_supported_by_current_runners; this ledger is an evidence inventory, not a scored evaluation report",
+  "threshold_policy": "No numeric quality, abstention, or sample-size threshold is declared; domain/risk-specific thresholds require labeled cases and rationale."
+}
