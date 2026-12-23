@@ -1,7 +1,10 @@
 import https from "https";
 
-const PROJECT_REF = "qgolznxdfokbggsdmxlu";
-const SERVICE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFnb2x6bnhkZm9rYmdnc2RteGx1Iiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc5MTAyMjk4NywiZXhwIjoyMTA2NTk4OTg3fQ.DIldM5dmpQhuGnD3gINt9jMx8C36ECl23LzA_axkk_E";
+const PROJECT_REF = process.env.SUPABASE_PROJECT_REF;
+const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+if (!PROJECT_REF || !SERVICE_KEY) {
+  throw new Error("Set SUPABASE_PROJECT_REF and SUPABASE_SERVICE_ROLE_KEY in the environment.");
+}
 
 const NEW_TABLES = ["workspace_enabled_skills", "skill_pack_metadata"];
 

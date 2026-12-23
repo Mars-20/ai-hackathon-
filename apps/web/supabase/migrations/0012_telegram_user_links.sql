@@ -1,3 +1,4 @@
+-- Legacy app-local copy. The canonical CLI migration is "supabase/migrations/20261204000000_telegram_user_links.sql"; do not apply both copies.
 -- ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 -- Migration 0012: Telegram User Links
 -- ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -6,7 +7,7 @@
 
 -- Table: telegram_user_links
 -- Purpose: Map Telegram user IDs to AI-OS auth.users IDs
--- RLS: Users can read/write only their own links (service_role for admin)
+-- RLS: users may read their own link; authenticated server routes use service_role for writes
 
 CREATE TABLE IF NOT EXISTS public.telegram_user_links (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -38,24 +39,14 @@ CREATE POLICY "Users can read their own Telegram link"
   FOR SELECT
   USING (auth.uid() = user_id);
 
--- Users can insert their own link
-CREATE POLICY "Users can link their own Telegram account"
-  ON public.telegram_user_links
-  FOR INSERT
-  WITH CHECK (auth.uid() = user_id);
-
--- Users can update their own link (re-link or update username)
-CREATE POLICY "Users can update their own Telegram link"
-  ON public.telegram_user_links
-  FOR UPDATE
-  USING (auth.uid() = user_id)
-  WITH CHECK (auth.uid() = user_id);
-
--- Users can delete their own link (unlink)
-CREATE POLICY "Users can unlink their Telegram account"
-  ON public.telegram_user_links
-  FOR DELETE
-  USING (auth.uid() = user_id);
+-- The server routes perform linking and unlinking with service_role after
+-- checking the authenticated user. The Data API policy remains read-only.
+DROP POLICY IF EXISTS "Users can link their own Telegram account"
+  ON public.telegram_user_links;
+DROP POLICY IF EXISTS "Users can update their own Telegram link"
+  ON public.telegram_user_links;
+DROP POLICY IF EXISTS "Users can unlink their Telegram account"
+  ON public.telegram_user_links;
 
 -- Service role (webhook) needs read-only access to map telegram_user_id → user_id
 -- This is handled by service_role key which bypasses RLS
