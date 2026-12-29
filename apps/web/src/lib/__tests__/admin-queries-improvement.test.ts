@@ -131,6 +131,25 @@ function row(overrides: Row = {}): Row {
 }
 
 describe("admin improvement queries", () => {
+  test("an empty window has no success rate and returns an empty overview", async () => {
+    const { deps: d } = deps([], "platform");
+
+    const overview = await queryImprovementOverview(d, 30);
+
+    expect(overview).toEqual({
+      kpis: {
+        totalSignals: 0,
+        successRate: null,
+        negativeFeedback: 0,
+        rejectedClaims: 0,
+        packsTracked: 0,
+      },
+      trends: [],
+      packs: [],
+      weeklyReports: [],
+    });
+  });
+
   test("summarizes the kpis, the daily trend and the per pack performance", async () => {
     const rows = [
       row({ id: "a", outcome: "success", created_at: "2026-10-01T10:00:00.000Z" }),

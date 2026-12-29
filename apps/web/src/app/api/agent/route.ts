@@ -660,7 +660,7 @@ async function callAIWithFallback({
   usePackPlaybook?: boolean;
 }): Promise<string> {
   const geminiKeys = getGeminiKeys();
-  const groqKey = process.env.GROQ_API_KEY?.trim();
+  const hasGroqKeys = getGroqKeys().length > 0;
   // Split system/user prompts: instructions travel as systemInstruction (or
   // the system role on Groq), never concatenated into the user content where
   // untrusted data could blur the boundary.
@@ -786,7 +786,7 @@ async function callAIWithFallback({
 
   // 2. Try Groq fallback (exponential backoff x3, x-ratelimit observed,
   // Retry-After propagated via the shared helper).
-  if (groqKey) {
+  if (hasGroqKeys) {
     try {
       const { data, usage } = await fetchGroqWithBackoff(
         {

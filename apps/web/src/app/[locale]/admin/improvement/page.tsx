@@ -29,7 +29,7 @@ interface TrendPoint {
 interface PackRow {
   packId: string;
   total: number;
-  successRate: number;
+  successRate: number | null;
   averageLatencyMs: number;
   failures: number;
 }
@@ -119,7 +119,7 @@ function narrowImprovement(body: unknown): ImprovementData | null {
     packs.push({
       packId,
       total,
-      successRate: asNumber(entry["successRate"]) ?? 0,
+      successRate: asNumber(entry["successRate"]),
       averageLatencyMs: asNumber(entry["averageLatencyMs"]) ?? 0,
       failures: asNumber(entry["failures"]) ?? 0,
     });
@@ -347,7 +347,7 @@ export default async function AdminImprovementPage({
                         <td className="py-2 pr-4 font-medium">{pack.packId}</td>
                         <td className="py-2 px-4 text-right">{pack.total}</td>
                         <td className="py-2 px-4 text-right text-brand-300">
-                          {Math.round(pack.successRate * 100)}%
+                          {pack.successRate === null ? "—" : `${Math.round(pack.successRate * 100)}%`}
                         </td>
                         <td className="py-2 px-4 text-right">{Math.round(pack.averageLatencyMs)}ms</td>
                         <td className="py-2 px-4 text-right">{pack.failures}</td>
