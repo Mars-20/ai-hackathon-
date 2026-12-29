@@ -186,6 +186,7 @@ export default function ConversationalSurveyPage() {
         respondent_name: skipContact ? null : respondentName.trim() || null,
         respondent_contact: skipContact ? null : respondentContact.trim() || null,
         time_spent_seconds: timeSpent,
+        locale,
       };
 
       const res = await fetch(`/api/surveys/${token}/respond`, {

@@ -30,6 +30,16 @@ describe("Surveys API Routes & Evidence Integration", () => {
     vi.clearAllMocks();
   });
 
+  test("respond endpoint explains invalid answers in the selected language", async () => {
+    const req = new NextRequest(`http://localhost/api/surveys/${testToken}/respond`, {
+      method: "POST",
+      body: JSON.stringify({ answers: [], locale: "ar" }),
+    });
+    const res = await respondSurveyPOST(req, { params: Promise.resolve({ token: testToken }) });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/إجابة/);
+  });
+
   test("create survey validates required fields", async () => {
     const req = new NextRequest("http://localhost/api/surveys/create", {
       method: "POST",

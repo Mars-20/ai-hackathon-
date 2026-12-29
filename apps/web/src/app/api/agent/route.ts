@@ -3379,7 +3379,9 @@ async function handleAgentRequest(
         await send({
           type: "warning",
           code: "BUDGET_THRESHOLD_WARNING",
-          message: `Spend reached ${(currentSpend / BUDGET.MAX_COST_USD * 100).toFixed(0)}% of task limit ($${BUDGET.MAX_COST_USD})`,
+          message: runLanguage === "ar"
+            ? `بلغ الإنفاق ${(currentSpend / BUDGET.MAX_COST_USD * 100).toFixed(0)}% من حد المهمة ($${BUDGET.MAX_COST_USD})`
+            : `Spend reached ${(currentSpend / BUDGET.MAX_COST_USD * 100).toFixed(0)}% of task limit ($${BUDGET.MAX_COST_USD})`,
           currentSpend,
         });
       }
@@ -3390,11 +3392,13 @@ async function handleAgentRequest(
       const rawIdea = typeof body.idea === "string" ? body.idea : "";
       const rawData = typeof body.uploaded_data === "string" ? body.uploaded_data : "";
       if (!rawIdea.trim()) {
-        await send({ type: "error", message: "Idea is required" });
+        await send({ type: "error", message: runLanguage === "ar" ? "أدخل فكرة المشروع أولاً." : "Idea is required" });
         return;
       }
       if (rawIdea.length > MAX_IDEA_CHARS || rawData.length > MAX_DATA_CHARS) {
-        await send({ type: "error", message: `Input too long (idea<=${MAX_IDEA_CHARS}, data<=${MAX_DATA_CHARS}).` });
+        await send({ type: "error", message: runLanguage === "ar"
+          ? `النص طويل جدًا (الفكرة ≤ ${MAX_IDEA_CHARS}، البيانات ≤ ${MAX_DATA_CHARS}).`
+          : `Input too long (idea<=${MAX_IDEA_CHARS}, data<=${MAX_DATA_CHARS}).` });
         return;
       }
       const idea = sanitizeForPrompt(rawIdea);
@@ -4078,9 +4082,11 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
           }));
           
           // Override message to clarify why no output returned
-          const integrityMessage = errStatus === 429
-            ? "Service temporarily at capacity. No partial results returned to maintain answer quality. Please retry shortly."
-            : "Service temporarily unavailable. No partial results returned to maintain answer quality. Please try again.";
+          const integrityMessage = runLanguage === "ar"
+            ? "مزود الذكاء الاصطناعي غير متاح مؤقتًا. لم تُعرض نتائج غير مكتملة؛ أعد المحاولة بعد قليل."
+            : errStatus === 429
+              ? "Service temporarily at capacity. No partial results returned to maintain answer quality. Please retry shortly."
+              : "Service temporarily unavailable. No partial results returned to maintain answer quality. Please try again.";
           
           await send({
             type: "error",
@@ -4119,7 +4125,13 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
       if (sessionOutcome) sessionOutcome.ended = true;
       await send({
         type: "error",
-        message,
+        message: runLanguage === "ar"
+          ? /provider|gemini|groq|quota|unavailable|429|503/i.test(message)
+            ? "مزودو الذكاء الاصطناعي غير متاحين مؤقتًا. أعد المحاولة بعد قليل."
+            : "تعذر إكمال التحقق الآن. أعد المحاولة بعد قليل."
+          : /provider|gemini|groq|quota|unavailable|429|503/i.test(message)
+            ? "AI providers are temporarily unavailable. Please retry shortly."
+            : message,
         ...(typeof errRetryAfter === "number" ? { retryAfter: errRetryAfter } : {}),
         trace,
       });

@@ -13,21 +13,23 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ token: string }> }
 ) {
+  let isArabic = false;
   try {
     const { token } = await params;
     const body = await request.json();
     const { answers, respondent_name, respondent_contact, time_spent_seconds, session_id } = body;
+    isArabic = body.locale === "ar";
 
     if (!Array.isArray(answers) || answers.length === 0 || answers.length > 50) {
-      return NextResponse.json({ error: "Answers array is required (1-50)" }, { status: 400 });
+      return NextResponse.json({ error: isArabic ? "يجب إرسال إجابة واحدة على الأقل (حتى 50)." : "Answers array is required (1-50)" }, { status: 400 });
     }
     for (const a of answers as unknown[]) {
       if (!a || typeof a !== "object" || typeof (a as { question_id?: unknown }).question_id !== "string") {
-        return NextResponse.json({ error: "Each answer needs question_id" }, { status: 400 });
+        return NextResponse.json({ error: isArabic ? "معرّف السؤال مطلوب لكل إجابة." : "Each answer needs question_id" }, { status: 400 });
       }
       const text = (a as { answer_text?: unknown }).answer_text;
       if (typeof text !== "string" || text.length === 0 || text.length > 2000) {
-        return NextResponse.json({ error: "Each answer_text must be string 1-2000" }, { status: 400 });
+        return NextResponse.json({ error: isArabic ? "يجب أن يكون نص الإجابة بين حرف واحد و2000 حرف." : "Each answer_text must be string 1-2000" }, { status: 400 });
       }
     }
 
@@ -43,11 +45,11 @@ export async function POST(
       .maybeSingle();
 
     if (surveyErr || !survey) {
-      return NextResponse.json({ error: "Survey not found" }, { status: 404 });
+      return NextResponse.json({ error: isArabic ? "الاستبيان غير متاح." : "Survey not found" }, { status: 404 });
     }
 
     if ((survey as { status: string }).status !== "active") {
-      return NextResponse.json({ error: "Survey is closed" }, { status: 410 });
+      return NextResponse.json({ error: isArabic ? "أُغلق هذا الاستبيان." : "Survey is closed" }, { status: 410 });
     }
 
     const computedRung = computeResponseRung(
@@ -73,7 +75,8 @@ export async function POST(
       .single();
 
     if (respErr) {
-      return NextResponse.json({ error: respErr.message }, { status: 500 });
+      console.error("[survey] response insert failed", respErr);
+      return NextResponse.json({ error: isArabic ? "تعذر تسجيل الرد الآن. أعد المحاولة." : "Could not record your response. Please retry." }, { status: 500 });
     }
 
     // Map rung to EvidenceStrength (for response payload; trigger maps independently for the row).
@@ -94,6 +97,7 @@ export async function POST(
       message: "Response recorded and folded into validation evidence successfully",
     });
   } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    console.error("[survey] response failed", err);
+    return NextResponse.json({ error: isArabic ? "تعذر تسجيل الرد الآن. أعد المحاولة." : "Could not record your response. Please retry." }, { status: 500 });
   }
 }

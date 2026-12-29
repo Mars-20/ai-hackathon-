@@ -1476,7 +1476,7 @@ export async function handleAssistantPost(
     if (ctx.workspaceId && (
       conversation.workspace_id !== ctx.workspaceId ||
       (conversation.startup_id ?? null) !== (ctx.startupId ?? null)
-    )) return json({ error: "Conversation context changed", code: "CONTEXT_CHANGED" }, 409);
+    )) return json({ error: effectiveLocale === "ar" ? "تغيّر سياق المحادثة. افتح محادثة جديدة من مساحة العمل الحالية." : "Conversation context changed", code: "CONTEXT_CHANGED" }, 409);
   } else {
     // Double-submit of a new-chat request: same client id already persisted?
     const ownConvos = (await ctx.db
@@ -1607,7 +1607,7 @@ export async function handleAssistantPost(
   };
   if ((counted ?? []).length >= THREAD_CAP) {
     return json(
-      { error: "Conversation is full — start a new chat", code: "CONVERSATION_FULL" },
+      { error: effectiveLocale === "ar" ? "امتلأت هذه المحادثة. ابدأ محادثة جديدة." : "Conversation is full — start a new chat", code: "CONVERSATION_FULL" },
       409
     );
   }
