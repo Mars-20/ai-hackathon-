@@ -21,6 +21,12 @@ import { BUDGET } from "./utils";
 // FALLBACK ONLY — blended per-call USD estimates. See module header.
 export const COST_TABLE = { gemini_call: 0.004, groq_call: 0.001, search: 0.002 } as const;
 
+/** Keep micro-spend visible without implying provider invoice precision. */
+export function formatEstimatedUsd(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return "$0.00";
+  return `$${value.toFixed(value < 0.01 ? 6 : value < 1 ? 4 : 2)}`;
+}
+
 export type CostKind = keyof typeof COST_TABLE;
 
 export interface UsageMetadata {

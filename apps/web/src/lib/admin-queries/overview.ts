@@ -3,9 +3,11 @@ import { scopedAdminQuery } from "@/lib/admin";
 import type { AdminQueryDeps } from "./shared";
 
 interface TraceWindowRow {
+  startup_id: string | null;
   workspace_id: string | null;
   cost_usd: number | string | null;
   created_at: string;
+  payload: unknown;
 }
 
 interface DecisionWindowRow {
@@ -26,6 +28,7 @@ export interface OverviewKpis {
   runs7d: number;
   rejectRate: number | null;
   spend: { value: number; estimated: true };
+  totalTokens: number | null;
 }
 
 export interface OverviewResult {
@@ -59,10 +62,12 @@ function asTraceRows(value: unknown): TraceWindowRow[] {
     // throws RangeError on Invalid Date and would 500 the whole page.
     if (Number.isNaN(Date.parse(created))) continue;
     out.push({
+      startup_id: typeof item["startup_id"] === "string" ? item["startup_id"] : null,
       workspace_id: typeof ws === "string" ? ws : null,
       cost_usd:
         typeof cost === "number" || typeof cost === "string" ? cost : null,
       created_at: created,
+      payload: item["payload"] ?? null,
     });
   }
   return out;
@@ -101,16 +106,22 @@ function buildTrends(rows: TraceWindowRow[], sinceIso: string): TrendPoint[] {
   }
   const runsByDay = new Map<string, number>();
   const costByDay = new Map<string, number>();
-  for (const row of rows) {
+  const summarized = new Set(rows.filter((row) => isRecord(row.payload) && row.payload["kind"] === "validation_run_usage" && row.startup_id)
+    .map((row) => `${row.created_at.slice(0, 10)}:${row.startup_id}`));
+  rows.forEach((row) => {
     // date_trunc('day', created_at) equivalent: UTC calendar day.
     const day = new Date(row.created_at).toISOString().slice(0, 10);
-    runsByDay.set(day, (runsByDay.get(day) ?? 0) + 1);
+    const kind = isRecord(row.payload) ? row.payload["kind"] : null;
+    if (kind !== "assistant_turn_usage" &&
+      (kind === "validation_run_usage" || !summarized.has(`${day}:${row.startup_id}`))) {
+      runsByDay.set(day, (runsByDay.get(day) ?? 0) + 1);
+    }
     costByDay.set(day, (costByDay.get(day) ?? 0) + toCostNumber(row.cost_usd));
-  }
+  });
   return days.map((day) => ({
     day,
     runs: runsByDay.get(day) ?? 0,
-    cost: Math.round(((costByDay.get(day) ?? 0) + Number.EPSILON) * 100) / 100,
+    cost: Math.round(((costByDay.get(day) ?? 0) + Number.EPSILON) * 1_000_000) / 1_000_000,
   }));
 }
 
@@ -123,12 +134,24 @@ function summarize(
 ): OverviewResult {
   const activeIds = new Set<string>();
   let spendRaw = 0;
+  let totalTokens = 0;
+  let meteredRows = 0;
   for (const row of traces) {
-    if (typeof row.workspace_id === "string" && row.workspace_id.length > 0) {
+    if (typeof row.workspace_id === "string" && row.workspace_id.length > 0 &&
+      (!isRecord(row.payload) || row.payload["kind"] !== "assistant_turn_usage")) {
       activeIds.add(row.workspace_id);
     }
     spendRaw += toCostNumber(row.cost_usd);
+    if (isRecord(row.payload) &&
+      (row.payload["kind"] === "validation_run_usage" || row.payload["kind"] === "assistant_turn_usage")) {
+      const tokens = row.payload["total_tokens"];
+      if (typeof tokens === "number" && Number.isFinite(tokens) && tokens > 0) {
+        totalTokens += tokens;
+        meteredRows += 1;
+      }
+    }
   }
+  const trends = buildTrends(traces, sinceIso);
   const totalDecisions = decisions.length;
   const rejected = decisions.filter((d) => d.verdict === "stop").length;
   const kpis: OverviewKpis = {
@@ -136,18 +159,19 @@ function summarize(
     // active workspaces defined as >=1 agent run in trailing 7d.
     activeWorkspaces: activeIds.size,
     startups: startupCount,
-    runs7d: traces.length,
+    runs7d: trends.reduce((sum, point) => sum + point.runs, 0),
     rejectRate:
       totalDecisions > 0
         ? Math.round((rejected / totalDecisions + Number.EPSILON) * 1000) / 1000
         : null,
     // spend is sum(cost_usd) — LABELED estimated, not provider billing.
     spend: {
-      value: Math.round((spendRaw + Number.EPSILON) * 100) / 100,
+      value: Math.round((spendRaw + Number.EPSILON) * 1_000_000) / 1_000_000,
       estimated: true,
     },
+    totalTokens: meteredRows > 0 ? totalTokens : null,
   };
-  return { kpis, trends: buildTrends(traces, sinceIso) };
+  return { kpis, trends };
 }
 
 /**
@@ -185,7 +209,7 @@ export async function queryOverview(
         // NULL workspace_id rows EXCLUDED from every aggregation.
         service
           .from("trace_events")
-          .select("workspace_id,cost_usd,created_at")
+          .select("startup_id,workspace_id,cost_usd,created_at,payload")
           .gte("created_at", since)
           .not("workspace_id", "is", null)
           .order("created_at", { ascending: true })
@@ -244,7 +268,7 @@ export async function queryOverview(
     admin.workspaceIds,
     (q) =>
       q
-        .select("workspace_id,cost_usd,created_at")
+        .select("startup_id,workspace_id,cost_usd,created_at,payload")
         .gte("created_at", since)
         .order("created_at", { ascending: true })
         .limit(10000),

@@ -3,9 +3,23 @@ import {
   generateSurveyToken,
   computeResponseRung,
   buildSurveyShareLinks,
+  analyzeSurveyResponses,
 } from "../surveys";
 
 describe("Surveys Engine & Primary Evidence Helpers", () => {
+  it("counts each respondent once per question and redacts contact details in examples", () => {
+    const analysis = analyzeSurveyResponses(
+      [{ id: "q1", text: "What happened?" }],
+      [{ answers: [
+        { question_id: "q1", answer_text: "Email me at person@example.com about the delay" },
+        { question_id: "q1", answer_text: "Duplicate answer" },
+      ] }, { answers: [{ question_id: "q1", answer_text: "I waited two days" }] }],
+    );
+    expect(analysis[0].answer_count).toBe(2);
+    expect(analysis[0].examples).toEqual([
+      "Email me at [redacted-email] about the delay", "I waited two days",
+    ]);
+  });
   it("generates a URL-safe token of length 10", () => {
     const token = generateSurveyToken();
     expect(token).toHaveLength(10);

@@ -924,7 +924,8 @@
         "startups": "الشركات الناشئة",
         "runs7d": "التشغيلات (7 أيام)",
         "rejectRate": "نسبة رفض المدقق",
-        "spend": "المصاريف (7 أيام)"
+        "spend": "المصاريف (7 أيام)",
+        "tokens": "الرموز (7 أيام)"
       },
       "hints": {
         "activeWorkspaces": "تشغيل وكيل واحد على الأقل في آخر 7 أيام"
@@ -1582,6 +1583,9 @@
     "commitmentCount": "بيانات تواصل والتزام (Rung 4+5): {count}",
     "timeGivenCount": "وقت مبذول (Rung 3): {count}",
     "realtimeBadge": "يحدث التقييم تلقائياً مع كل استجابة",
+    "analysisTitle": "تحليل الردود",
+    "analysisScope": "مبني على أحدث {count} ردود. الأمثلة منقحة من بيانات التواصل؛ راجع العينة كاملة قبل الاستنتاج.",
+    "answerCount": "عدد الإجابات: {count}",
     "poweredBy": "مدعوم بواسطة"
   },
   "publicMemo": {

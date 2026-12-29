@@ -341,6 +341,7 @@ describe("Surveys API Routes & Evidence Integration", () => {
                 id: surveyId,
                 token: testToken,
                 title: "Live Survey",
+                questions: [{ id: "q1", text: "What happened?" }],
                 status: "active",
                 response_count: 5,
               },
@@ -355,7 +356,7 @@ describe("Surveys API Routes & Evidence Integration", () => {
             order: vi.fn().mockReturnThis(),
             limit: vi.fn().mockResolvedValue({
               data: [
-                { id: "r1", computed_rung: 4, created_at: new Date().toISOString() },
+                { id: "r1", computed_rung: 4, created_at: new Date().toISOString(), answers: [{ question_id: "q1", answer_text: "Contact person@example.com" }] },
                 { id: "r2", computed_rung: 4, created_at: new Date().toISOString() },
                 { id: "r3", computed_rung: 2, created_at: new Date().toISOString() },
               ],
@@ -383,6 +384,8 @@ describe("Surveys API Routes & Evidence Integration", () => {
     expect(body.total_responses).toBe(5);
     expect(body.breakdown[4]).toBe(2);
     expect(body.breakdown[2]).toBe(1);
+    expect(body.analysis[0].answer_count).toBe(1);
+    expect(body.analysis[0].examples[0]).toBe("Contact [redacted-email]");
     for (const r of body.recent) {
       expect(r.respondent_contact).toBeUndefined();
       expect(r.respondent_name).toBeUndefined();

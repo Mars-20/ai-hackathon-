@@ -11,6 +11,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { resolveAgentGate, type EntitlementStatus } from "@/lib/entitlements";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { extractUsageCost, recordSpendAsync } from "@/lib/cost";
+import { analyzeSurveyResponses, type SurveyQuestion } from "@/lib/surveys";
 import { createManualMemory, getCompiledContext } from "@/lib/companion/dal";
 import { containsBlockedSecret, containsBlockedSecretInArgs } from "@/lib/companion/scans";
 import { resolveEffectiveWorkspaceId } from "@/lib/agent-workspace";
@@ -473,10 +474,17 @@ export function redactPii(s: string): string {
     .replace(/\+?\d[\d\s-]{7,}\d/g, "[redacted-phone]");
 }
 
-const GATE_MESSAGES: Record<string, string> = {
-  TRIAL_CONSUMED: "انتهت تجربتك المجانية — اشترك لمواصلة العمل",
-  SUBSCRIPTION_REQUIRED: "هذا الإجراء يتطلب اشتراكًا",
-  ACCOUNT_PAUSED: "حسابك موقوف مؤقتًا — راجع الإدارة",
+const GATE_MESSAGES: Record<AiLocale, Record<string, string>> = {
+  ar: {
+    TRIAL_CONSUMED: "انتهت تجربتك المجانية — اشترك لمواصلة العمل",
+    SUBSCRIPTION_REQUIRED: "هذا الإجراء يتطلب اشتراكًا",
+    ACCOUNT_PAUSED: "حسابك موقوف مؤقتًا — راجع الإدارة",
+  },
+  en: {
+    TRIAL_CONSUMED: "Your free trial has ended. Subscribe to continue.",
+    SUBSCRIPTION_REQUIRED: "This action requires a subscription.",
+    ACCOUNT_PAUSED: "Your account is paused. Contact an administrator.",
+  },
 };
 
 function json(body: unknown, status: number, retryAfter?: number): Response {
@@ -537,6 +545,44 @@ async function ownedEvidenceRows(
       .map((r) => ({ claim: r.claim, source_url: r.source_url as string, grounding_status: r.grounding_status ?? null }));
   } catch {
     return [];
+  }
+}
+
+async function recentSurveyContext(
+  ctx: AssistantHttpContext,
+  startupIds: string[],
+): Promise<{ text: string; claims: string[] }> {
+  if (startupIds.length === 0) return { text: "", claims: [] };
+  try {
+    const { data: surveys, error: surveyError } = await ctx.db.from("surveys")
+      .select("id,title,questions,startup_id")
+      .in("startup_id", startupIds.slice(0, 20))
+      .order("created_at", { ascending: false }).limit(5);
+    if (surveyError || !surveys?.length) return { text: "", claims: [] };
+    const ids = surveys.map((survey) => survey.id);
+    const { data: responses, error: responseError } = await ctx.db.from("survey_responses")
+      .select("survey_id,answers")
+      .in("survey_id", ids)
+      .order("created_at", { ascending: false }).limit(50);
+    if (responseError || !responses?.length) return { text: "", claims: [] };
+    const claims: string[] = [];
+    const lines: string[] = [];
+    for (const survey of surveys) {
+      const related = responses.filter((response) => response.survey_id === survey.id);
+      if (related.length === 0) continue;
+      lines.push(`Survey for startup ${survey.startup_id}: ${toUntrustedField(redactPii(String(survey.title)))}; ${related.length} recent responses sampled.`);
+      const analysis = analyzeSurveyResponses(
+        Array.isArray(survey.questions) ? survey.questions as SurveyQuestion[] : [], related,
+      );
+      for (const item of analysis.slice(0, 8)) {
+        const line = `${item.question_text}: ${item.answer_count} answers; examples: ${item.examples.join(" | ")}`;
+        lines.push(toUntrustedField(line));
+        claims.push(line);
+      }
+    }
+    return { text: lines.join("\n"), claims };
+  } catch {
+    return { text: "", claims: [] };
   }
 }
 
@@ -1393,7 +1439,7 @@ export async function handleAssistantPost(
   const rl = await rate(`assistant:${ctx.userId}`);
   if (rl.limited) {
     return json(
-      { error: "Too many requests", code: "RATE_LIMITED", retryAfter: rl.retryAfter },
+      { error: effectiveLocale === "ar" ? "طلبات كثيرة جدًا. أعد المحاولة بعد قليل." : "Too many requests", code: "RATE_LIMITED", retryAfter: rl.retryAfter },
       429,
       rl.retryAfter
     );
@@ -1401,7 +1447,7 @@ export async function handleAssistantPost(
 
   // Secret sweep before quota: blocked input consumes nothing.
   if (containsBlockedSecret(message)) {
-    return json({ error: "Message contains a blocked secret", code: "SECRET_BLOCKED" }, 422);
+    return json({ error: effectiveLocale === "ar" ? "تحتوي الرسالة على بيانات سرية لا يمكن إرسالها." : "Message contains a blocked secret", code: "SECRET_BLOCKED" }, 422);
   }
 
   // 3. entitlement gate (402, mirrors agent shape + plans_url)
@@ -1409,7 +1455,7 @@ export async function handleAssistantPost(
   if (!gate.allowed) {
     return json(
       {
-        error: GATE_MESSAGES[gate.code] ?? GATE_MESSAGES.SUBSCRIPTION_REQUIRED,
+        error: GATE_MESSAGES[effectiveLocale][gate.code] ?? GATE_MESSAGES[effectiveLocale].SUBSCRIPTION_REQUIRED,
         code: gate.code,
         plans_url: "/plans",
       },
@@ -1426,7 +1472,7 @@ export async function handleAssistantPost(
   let userRowPersisted = false;
   if (conversation_id) {
     conversation = await getOwnedConversation(ctx.db, ctx.userId, conversation_id);
-    if (!conversation) return json({ error: "Forbidden", code: "FORBIDDEN" }, 403);
+    if (!conversation) return json({ error: effectiveLocale === "ar" ? "غير مسموح بالوصول إلى هذه المحادثة." : "Forbidden", code: "FORBIDDEN" }, 403);
     if (ctx.workspaceId && (
       conversation.workspace_id !== ctx.workspaceId ||
       (conversation.startup_id ?? null) !== (ctx.startupId ?? null)
@@ -1573,7 +1619,7 @@ export async function handleAssistantPost(
     quota = await consumeOne(ctx.admin, ctx.userId, quotaMax);
   } catch {
     return json(
-      { error: "Quota check unavailable. Try again shortly.", code: "QUOTA_UNAVAILABLE", retryAfter: 60 },
+      { error: effectiveLocale === "ar" ? "تعذر التحقق من الحصة الآن. أعد المحاولة بعد قليل." : "Quota check unavailable. Try again shortly.", code: "QUOTA_UNAVAILABLE", retryAfter: 60 },
       429,
       60
     );
@@ -1582,7 +1628,7 @@ export async function handleAssistantPost(
     const retryAfter = secondsToUtcMidnight(nowMs);
     return json(
       {
-        error: "انتهت حصتك اليومية من المحادثة — جدد غدا أو راجع الخطط",
+        error: effectiveLocale === "ar" ? "انتهت حصتك اليومية من المحادثة — جدد غدًا أو راجع الخطط" : "Your daily chat quota is exhausted. Try again tomorrow or review plans.",
         code: "ASSISTANT_QUOTA_EXHAUSTED",
         retryAfter,
         plans_url: "/plans?reason=assistant_quota",
@@ -1623,6 +1669,7 @@ export async function handleAssistantPost(
   const tools = ctx.tools ?? defaultTools(ctx.db, ctx.admin, effectiveLocale, workspaceId, ctx.startupId, ctx.delegateAgent);
   const compiledRaw = await grounding.compiled(ctx.userId, message).catch(() => "");
   const startups = await grounding.startups(ctx.userId).catch(() => []);
+  const surveyContext = await recentSurveyContext(ctx, startups.map((s) => s.id));
   const { data: historyRows } = (await ctx.db
     .from("assistant_messages")
     .select("role,content,created_at")
@@ -1653,7 +1700,7 @@ export async function handleAssistantPost(
     .join("\n");
   // Compiled memory is user-controlled text (approved values) → same wrap.
   const compiled = toUntrustedField(redactPii(compiledRaw));
-  const context = `Startups:\n${startupBrief}\n\nMemory:\n${compiled}`;
+  const context = `Startups:\n${startupBrief}\n\nMemory:\n${compiled}\n\nRecent survey responses (observations, not verified market facts):\n${surveyContext.text}`;
   // Prompt copy of the user message (persistence above keeps safeMessage).
   const promptMessage = toUntrustedField(redactPii(message));
   const promptHistory = history.map((h) => ({
@@ -2091,6 +2138,7 @@ export async function handleAssistantPost(
     ...(await ownedStartupRows(ctx)).map((claim) => ({ claim })),
     ...(await ownedEvidenceRows(ctx)),
     ...(await ownedMemoryRows(ctx)),
+    ...surveyContext.claims.map((claim) => ({ claim, grounding_status: "grounded" })),
     { claim: message, grounding_status: "grounded" },
     ...history.filter((h) => h.role === "user").map((h) => ({ claim: h.content, grounding_status: "grounded" })),
   ]);
@@ -2125,19 +2173,32 @@ export async function handleAssistantPost(
 
   // Spend ledger (success AND partial — best-effort, never breaks the stream).
   const totalTokens = (turn.usage ?? []).reduce(
-    (sum, u) => sum + (u.totalTokenCount ?? 0),
+    (sum, u) => sum + (u.totalTokenCount ?? (u.promptTokenCount ?? 0) + (u.candidatesTokenCount ?? 0)),
     0
   );
+  const turnCostUsd = extractUsageCost(
+    totalTokens > 0 ? { totalTokenCount: totalTokens } : undefined,
+    "gemini_call"
+  );
   try {
-    await spend(
-      `assistant:${ctx.userId}`,
-      extractUsageCost(
-        totalTokens > 0 ? { totalTokenCount: totalTokens } : undefined,
-        "gemini_call"
-      )
-    );
+    await spend(`assistant:${ctx.userId}`, turnCostUsd);
   } catch {
     // best-effort only
+  }
+  if (workspaceId) {
+    try {
+      const { error } = await ctx.admin.from("trace_events").insert({
+        startup_id: null,
+        workspace_id: workspaceId,
+        actor: "executor",
+        event_type: "skill_end",
+        payload: { kind: "assistant_turn_usage", total_tokens: totalTokens, cost_estimated: true },
+        cost_usd: turnCostUsd,
+      });
+      if (error) console.warn("[assistant] usage trace failed", error);
+    } catch (error) {
+      console.warn("[assistant] usage trace failed", error);
+    }
   }
 
   // Cross-session enterprise decision persistence (best-effort async)
@@ -2160,10 +2221,7 @@ export async function handleAssistantPost(
     conversationId: conversation.id,
     outcome: turnOutcome,
     latencyMs: Date.now() - nowMs,
-    costUsd: extractUsageCost(
-      totalTokens > 0 ? { totalTokenCount: totalTokens } : undefined,
-      "gemini_call"
-    ),
+    costUsd: turnCostUsd,
   });
 
   return sse([

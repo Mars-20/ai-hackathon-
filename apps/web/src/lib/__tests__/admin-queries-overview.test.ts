@@ -226,6 +226,34 @@ beforeEach(() => {
 });
 
 describe("queryOverview helper", () => {
+  test("counts a validation run once and keeps small metered costs and tokens", async () => {
+    const state = seedState();
+    state.traces = [
+      { startup_id: "s1", workspace_id: "w1", cost_usd: null, payload: {}, created_at: isoAgo(1) },
+      { startup_id: "s1", workspace_id: "w1", cost_usd: 0.0008, payload: { kind: "validation_run_usage", total_tokens: 2000 }, created_at: isoAgo(1) },
+      { startup_id: null, workspace_id: "w1", cost_usd: 0.0004, payload: { kind: "assistant_turn_usage", total_tokens: 1000 }, created_at: isoAgo(1) },
+    ];
+
+    const res = await queryOverview(depsFor(state, PLATFORM_ADMIN), 7);
+
+    expect(res.kpis.runs7d).toBe(1);
+    expect(res.kpis.totalTokens).toBe(3000);
+    expect(res.kpis.spend.value).toBe(0.0012);
+    expect(res.trends.reduce((sum, point) => sum + point.runs, 0)).toBe(1);
+  });
+
+  test("counts two summarized runs for the same startup on one day", async () => {
+    const state = seedState();
+    state.traces = [
+      { startup_id: "s1", workspace_id: "w1", cost_usd: null, payload: {}, created_at: isoAgo(1) },
+      { startup_id: "s1", workspace_id: "w1", cost_usd: 0.001, payload: { kind: "validation_run_usage", total_tokens: 100 }, created_at: isoAgo(1) },
+      { startup_id: "s1", workspace_id: "w1", cost_usd: 0.002, payload: { kind: "validation_run_usage", total_tokens: 200 }, created_at: isoAgo(1) },
+    ];
+    const res = await queryOverview(depsFor(state, PLATFORM_ADMIN), 7);
+    expect(res.kpis.runs7d).toBe(2);
+    expect(res.kpis.totalTokens).toBe(300);
+  });
+
   test("platform KPIs exclude NULL-workspace rows and the 30d-old trace", async () => {
     const state = seedState();
     const res = await queryOverview(depsFor(state, PLATFORM_ADMIN), 7);

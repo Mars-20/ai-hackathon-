@@ -434,8 +434,8 @@ describe("queryAnalytics helper", () => {
       test_more: 0,
       total: 3,
     });
-    // w1 traces only: 1.5 + 2.5 + 0 over 3 runs, rounded to cents.
-    expect(res.costPerRun).toEqual({ value: 1.33, estimated: true });
+    // Preserve micro-spend precision for small model calls.
+    expect(res.costPerRun).toEqual({ value: 1.333333, estimated: true });
     expect(res.signups).toBe(1);
     expect(res.unsupportedClaimRate).toBe(1);
     expect(res.trends.reduce((sum, t) => sum + t.runs, 0)).toBe(3);

@@ -924,7 +924,8 @@
         "startups": "Startups",
         "runs7d": "Runs (7d)",
         "rejectRate": "Verifier reject rate",
-        "spend": "Spend (7d)"
+        "spend": "Spend (7d)",
+        "tokens": "Tokens (7d)"
       },
       "hints": {
         "activeWorkspaces": "≥1 agent run in trailing 7d"
@@ -1582,6 +1583,9 @@
     "commitmentCount": "Commitment / Contacts: {count}",
     "timeGivenCount": "Time given: {count}",
     "realtimeBadge": "Feeds Go/Stop gate in real time",
+    "analysisTitle": "Response analysis",
+    "analysisScope": "Based on the latest {count} responses. Examples are redacted; review the full sample before drawing conclusions.",
+    "answerCount": "Answers: {count}",
     "poweredBy": "Powered by"
   },
   "publicMemo": {

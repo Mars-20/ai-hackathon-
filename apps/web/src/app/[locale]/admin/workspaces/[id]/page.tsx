@@ -10,6 +10,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
+import { formatEstimatedUsd } from "@/lib/cost";
 import KpiCard from "@/components/admin/KpiCard";
 import WorkspaceSwitcher from "@/components/admin/WorkspaceSwitcher";
 import { runAdminQuery } from "@/lib/admin-dal";
@@ -194,7 +195,7 @@ export default async function AdminWorkspaceDetailPage({
         <KpiCard label={t("kpi.evidence")} value={String(detail.metrics.evidence)} />
         <KpiCard
           label={t("kpi.spend")}
-          value={`$${detail.metrics.spend.value.toFixed(2)}`}
+          value={formatEstimatedUsd(detail.metrics.spend.value)}
           estimated
           hint={tShared("misc.estimatedNote")}
         />

@@ -3350,6 +3350,16 @@ async function handleAgentRequest(
   (async () => {
     const trace: TraceEvent[] = [];
     let totalCost = 0;
+    let totalTokens = 0;
+    let usagePersisted = false;
+    let meteredWorkspaceId: string | null = null;
+    const meterUsage = (usage: AiUsage[], kind: CostKind): number => {
+      totalTokens += usage.reduce((sum, item) => {
+        const tokens = item.totalTokenCount ?? (item.promptTokenCount ?? 0) + (item.candidatesTokenCount ?? 0);
+        return sum + (Number.isFinite(tokens) ? Math.max(0, tokens) : 0);
+      }, 0);
+      return costFromUsage(usage, kind);
+    };
     let toolCalls = 0;
     // Task 8: per-family executive-budget accumulators (spec §2) beside the
     // existing global counters. Per-family, NOT global totalCost.
@@ -3401,7 +3411,7 @@ async function handleAgentRequest(
       const routerResult = await runRouterClassifier(idea, trace, routerUsage);
       trace.push(makeTrace("router", "tool_call", { intent: routerResult.intent }));
       toolCalls++;
-      totalCost += costFromUsage(routerUsage, "groq_call");
+      totalCost += meterUsage(routerUsage, "groq_call");
       checkTimeout();
       assertPhaseBudget(totalCost, toolCalls);
       await checkBudgetThreshold(totalCost);
@@ -3426,7 +3436,7 @@ async function handleAgentRequest(
           const usageStart = routerUsage.length;
           const questions = await generateClarificationQuestions(idea, trace, routerUsage, runLanguage);
           toolCalls++;
-          totalCost += costFromUsage(routerUsage.slice(usageStart), "gemini_call");
+          totalCost += meterUsage(routerUsage.slice(usageStart), "gemini_call");
           checkTimeout();
           assertPhaseBudget(totalCost, toolCalls);
       await checkBudgetThreshold(totalCost);
@@ -3457,6 +3467,7 @@ async function handleAgentRequest(
       const workspaceId = ownerId
         ? await resolveEffectiveWorkspaceId(supabase, ownerId, requestedWorkspaceId)
         : "";
+      meteredWorkspaceId = workspaceId;
 
       // ── Checkpoint Service setup (Phase 3 Resiliency) ────────────────────────
       const sessionId = typeof (rawBody as { session_id?: unknown }).session_id === "string"
@@ -3545,7 +3556,7 @@ async function handleAgentRequest(
       // Per-phase budget + real metering (usageMetadata when available,
       // COST_TABLE fallback — marked in lib/cost).
       toolCalls++;
-      totalCost += costFromUsage(intakeUsage, "gemini_call");
+      totalCost += meterUsage(intakeUsage, "gemini_call");
       familyLedger.record(intakeFamily, costFromUsage(intakeUsage, "gemini_call"));
       checkTimeout();
       assertPhaseBudget(totalCost, toolCalls);
@@ -3559,7 +3570,7 @@ async function handleAgentRequest(
       await send({ type: "assumptions", assumptions, trace: [...trace] });
 
       toolCalls++;
-      totalCost += costFromUsage(mappingUsage, "gemini_call");
+      totalCost += meterUsage(mappingUsage, "gemini_call");
       checkTimeout();
       assertPhaseBudget(totalCost, toolCalls);
       await checkBudgetThreshold(totalCost);
@@ -3570,7 +3581,7 @@ async function handleAgentRequest(
       const icpUsage: AiUsage[] = [];
       const icpProfile = await runIcpSizingSkill(startup, assumptions, trace, icpUsage, companionCtx, runLanguage);
       toolCalls++;
-      totalCost += costFromUsage(icpUsage, "gemini_call");
+      totalCost += meterUsage(icpUsage, "gemini_call");
       checkTimeout();
       assertPhaseBudget(totalCost, toolCalls);
       await checkBudgetThreshold(totalCost);
@@ -3607,7 +3618,7 @@ async function handleAgentRequest(
       const researchUsage: AiUsage[] = [];
       const secondaryEvidence = await runMarketResearchSkill(startup, assumptions, trace, researchUsage, icpSummary, runLanguage);
       toolCalls += 5; // 3 search queries + 1 market_data + 1 market-sizing synthesis
-      totalCost += costFromUsage(researchUsage, "gemini_call") + 4 * extractUsageCost(undefined, "search");
+      totalCost += meterUsage(researchUsage, "gemini_call") + 4 * extractUsageCost(undefined, "search");
       // Task-8 clamp fix: the analysis-family ledger carries the stage LLM
       // spend ONLY. The web-search fees stay in the global totalCost above
       // (and workspace spend) — attributing them to analysis loaded the ledger
@@ -3677,7 +3688,7 @@ async function handleAgentRequest(
         );
       }
       toolCalls++;
-      totalCost += costFromUsage(experimentUsage, "gemini_call");
+      totalCost += meterUsage(experimentUsage, "gemini_call");
       familyLedger.record(experimentFamily, costFromUsage(experimentUsage, "gemini_call"));
       checkTimeout();
       assertPhaseBudget(totalCost, toolCalls);
@@ -3700,7 +3711,7 @@ async function handleAgentRequest(
       toolCalls++;
       totalCost += extractUsageCost(undefined, "search");
       if (leadJudgeUsage.length > 0) {
-        totalCost += costFromUsage(leadJudgeUsage, "gemini_call");
+        totalCost += meterUsage(leadJudgeUsage, "gemini_call");
       }
       checkTimeout();
       assertPhaseBudget(totalCost, toolCalls);
@@ -3723,7 +3734,7 @@ async function handleAgentRequest(
         const evidenceUsage: AiUsage[] = [];
         primaryEvidence = await runResponseAnalyzerSkill(startup, uploaded_data, experiment, trace, evidenceUsage, companionCtx, runLanguage);
         toolCalls++;
-        totalCost += costFromUsage(evidenceUsage, "gemini_call");
+        totalCost += meterUsage(evidenceUsage, "gemini_call");
         checkTimeout();
         assertPhaseBudget(totalCost, toolCalls);
       await checkBudgetThreshold(totalCost);
@@ -3757,7 +3768,7 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
       const { grounded: groundedEvidence } = splitEvidenceByGrounding(allEvidence);
       const verifierResult = await runVerifier(plannerSummary, groundedEvidence, trace, verifierUsage);
       toolCalls++;
-      totalCost += costFromUsage(verifierUsage, "gemini_call");
+      totalCost += meterUsage(verifierUsage, "gemini_call");
       checkTimeout();
       assertPhaseBudget(totalCost, toolCalls);
       await checkBudgetThreshold(totalCost);
@@ -3791,7 +3802,7 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
       const memoUsage: AiUsage[] = [];
       const decision = await runDecisionMemoSkill(startup, assumptions, allEvidence, trace, verifierResult, memoUsage, companionCtx, marketCtx, runLanguage);
       toolCalls++;
-      totalCost += costFromUsage(memoUsage, "gemini_call");
+      totalCost += meterUsage(memoUsage, "gemini_call");
       familyLedger.record(memoFamily, costFromUsage(memoUsage, "gemini_call"));
       checkTimeout();
       assertPhaseBudget(totalCost, toolCalls);
@@ -3805,7 +3816,7 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
           const invUsage: AiUsage[] = [];
           investorScorecard = await runInvestorReadinessSkill(startup, decision, marketCtx, trace, invUsage, companionCtx, runLanguage);
           toolCalls++;
-          totalCost += costFromUsage(invUsage, "gemini_call");
+          totalCost += meterUsage(invUsage, "gemini_call");
           checkTimeout();
           assertPhaseBudget(totalCost, toolCalls);
       await checkBudgetThreshold(totalCost);
@@ -3928,13 +3939,22 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
             const msg = expErr instanceof Error ? expErr.message : String(expErr);
             trace.push(makeTrace("executor", "error", { persist_warning: `experiments insert failed: ${msg}` }));
           }
-          await supabase.from("trace_events").insert(
-            sliceTraceForPersist(trace).map((t) => ({
+          const { createServiceRoleClient: createTraceAdmin } = await import("@/lib/supabase/server");
+          const usageTrace = makeTrace("executor", "skill_end", {
+            kind: "validation_run_usage",
+            total_tokens: totalTokens,
+            tool_calls: toolCalls,
+            cost_estimated: true,
+          }, { cost_usd: totalCost });
+          const { error: traceInsertError } = await createTraceAdmin().from("trace_events").insert(
+            [...sliceTraceForPersist(trace), usageTrace].map((t) => ({
               startup_id: startup.id, workspace_id: workspaceId || null,
               actor: t.actor, event_type: t.event_type, payload: redactTracePayload(t.payload),
               cost_usd: t.cost_usd ?? null, latency_ms: t.latency_ms ?? null,
             }))
           );
+          if (traceInsertError) throw traceInsertError;
+          usagePersisted = true;
           trace.push(makeTrace("executor", "tool_result", { persisted: true, tables: 6 }));
           } // end persistAllowed else
         } catch (dbErr) {
@@ -3999,6 +4019,7 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
         stats: {
           tool_calls: toolCalls,
           budget_usd: totalCost,
+          total_tokens: totalTokens,
           evidence_count: allEvidence.length,
           leads_found: leads.length,
           verifier_approved: verifierResult.approved,
@@ -4017,6 +4038,19 @@ Secondary evidence claims: ${secondaryEvidence.map((e) => truncateField(e.claim)
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : "Unknown error";
+      if (!usagePersisted && meteredWorkspaceId && totalCost > 0) {
+        try {
+          const { createServiceRoleClient: createTraceAdmin } = await import("@/lib/supabase/server");
+          const { error } = await createTraceAdmin().from("trace_events").insert({
+            startup_id: null, workspace_id: meteredWorkspaceId, actor: "executor", event_type: "skill_end",
+            payload: { kind: "validation_run_usage", outcome: "failed", total_tokens: totalTokens, cost_estimated: true },
+            cost_usd: totalCost,
+          });
+          if (error) console.warn("[agent] failed-run usage trace", error);
+        } catch (usageError) {
+          console.warn("[agent] failed-run usage trace", usageError);
+        }
+      }
       const errRetryAfter =
         err instanceof Error ? (err as { retryAfter?: unknown }).retryAfter : undefined;
       const errStatus =
