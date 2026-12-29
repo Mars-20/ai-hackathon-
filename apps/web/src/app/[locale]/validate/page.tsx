@@ -831,11 +831,6 @@ function ValidateDashboard() {
                   <div>
                     <div className="text-sm font-semibold text-red-400 mb-1">{tVal("results.agentError")}</div>
                     <div className="text-sm text-slate-300">{error}</div>
-                    {/(provider|gemini|api key)/i.test(error) && (
-                      <div className="text-xs text-slate-500 mt-2">
-                        {tVal("results.apiKeyHint")}
-                      </div>
-                    )}
                   </div>
                 </div>
               )}

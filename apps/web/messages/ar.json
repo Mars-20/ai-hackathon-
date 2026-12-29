@@ -536,7 +536,6 @@
     },
     "results": {
       "agentError": "خطأ الوكيل",
-      "apiKeyHint": "اتأكد إن GEMINI_API_KEY متظبط في ملف .env.local.",
       "assumptionMap": "خريطة الافتراضات ({count})",
       "browserOnly": "معروض هنا بس — مش في السجل",
       "clarifying": "أسئلة توضيحية",

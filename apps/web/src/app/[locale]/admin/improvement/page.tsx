@@ -29,7 +29,7 @@ interface TrendPoint {
 interface PackRow {
   packId: string;
   total: number;
-  successRate: number;
+  successRate: number | null;
   averageLatencyMs: number;
   failures: number;
   negativeFeedback: number;
@@ -38,7 +38,7 @@ interface PackRow {
 interface ImprovementData {
   kpis: {
     totalSignals: number;
-    successRate: number;
+    successRate: number | null;
     negativeFeedback: number;
     rejectedClaims: number;
     packsTracked: number;
@@ -66,13 +66,15 @@ function narrowImprovement(body: unknown): ImprovementData | null {
   if (!isRecord(kpis)) return null;
 
   const totalSignals = asNumber(kpis["totalSignals"]);
-  const successRate = asNumber(kpis["successRate"]);
+  const successRate = kpis["successRate"] === null
+    ? null
+    : asNumber(kpis["successRate"]);
   const negativeFeedback = asNumber(kpis["negativeFeedback"]);
   const rejectedClaims = asNumber(kpis["rejectedClaims"]);
   const packsTracked = asNumber(kpis["packsTracked"]);
   if (
     totalSignals === null ||
-    successRate === null ||
+    (kpis["successRate"] !== null && successRate === null) ||
     negativeFeedback === null ||
     rejectedClaims === null ||
     packsTracked === null
@@ -109,7 +111,7 @@ function narrowImprovement(body: unknown): ImprovementData | null {
     packs.push({
       packId,
       total,
-      successRate: asNumber(entry["successRate"]) ?? 0,
+      successRate: asNumber(entry["successRate"]),
       averageLatencyMs: asNumber(entry["averageLatencyMs"]) ?? 0,
       failures: asNumber(entry["failures"]) ?? 0,
       negativeFeedback: asNumber(entry["negativeFeedback"]) ?? 0,
@@ -254,7 +256,7 @@ export default async function AdminImprovementPage({
             />
             <KpiCard
               label={t("kpiSuccessRate")}
-              value={`${Math.round(data.kpis.successRate * 100)}%`}
+              value={data.kpis.successRate === null ? "—" : `${Math.round(data.kpis.successRate * 100)}%`}
               hint={t("kpiSuccessRateHint")}
             />
             <KpiCard
@@ -308,7 +310,7 @@ export default async function AdminImprovementPage({
                         <td className="py-2 pr-4 font-medium">{pack.packId}</td>
                         <td className="py-2 px-4 text-right">{pack.total}</td>
                         <td className="py-2 px-4 text-right text-brand-300">
-                          {Math.round(pack.successRate * 100)}%
+                          {pack.successRate === null ? "—" : `${Math.round(pack.successRate * 100)}%`}
                         </td>
                         <td className="py-2 px-4 text-right">{Math.round(pack.averageLatencyMs)}ms</td>
                         <td className="py-2 px-4 text-right">{pack.failures}</td>
