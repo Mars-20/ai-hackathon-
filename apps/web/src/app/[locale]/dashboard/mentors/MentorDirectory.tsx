@@ -66,6 +66,8 @@ export default function MentorDirectory({ initialFilters }: { initialFilters: In
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [query, category, specialty, modality, page]);
 
+  const hasActiveFilter = Boolean(query.trim() || category || specialty || modality || page > 1);
+
   return <main className="container-app min-h-dvh pt-24 pb-16" dir={locale === "ar" ? "rtl" : "ltr"}>
     <Link href={withLocale("/dashboard", locale)} className="mb-5 inline-flex min-h-11 items-center gap-2 text-sm text-slate-400 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"><ArrowLeft className="w-4 h-4" />{tShared("backToDashboard")}</Link>
     <div className="flex flex-wrap items-end justify-between gap-4 mb-8">
@@ -81,7 +83,7 @@ export default function MentorDirectory({ initialFilters }: { initialFilters: In
     <div className="flex items-center gap-2 text-xs text-slate-500 mb-4"><SlidersHorizontal className="w-3.5 h-3.5" />{t("resultsCount", { count: total })}</div>
     {loading ? <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">{[0,1,2].map((item) => <div key={item} className="h-64 rounded-2xl bg-white/5 animate-pulse" />)}</div>
       : error ? <div role="alert" aria-live="assertive" className="glass rounded-2xl p-8 text-center text-rose-300">{t("loadError")}</div>
-      : mentors.length === 0 ? <div className="glass rounded-2xl p-10 text-center"><UserRound className="w-9 h-9 mx-auto text-slate-600 mb-3" /><h2 className="text-white font-semibold">{t("emptyTitle")}</h2><p className="text-slate-400 text-sm mt-2">{t("emptyDescription")}</p></div>
+      : mentors.length === 0 ? <div className="glass rounded-2xl p-10 text-center"><UserRound className="w-9 h-9 mx-auto text-slate-600 mb-3" /><h2 className="text-white font-semibold">{t(hasActiveFilter ? "emptyTitle" : "catalogEmptyTitle")}</h2><p className="text-slate-400 text-sm mt-2">{t(hasActiveFilter ? "emptyDescription" : "catalogEmptyDescription")}</p></div>
       : <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">{mentors.map((mentor) => {
         const firstOffer = mentor.offerings[0];
         return <article key={mentor.id} className="glass rounded-2xl border border-white/10 p-5 flex flex-col min-h-64">

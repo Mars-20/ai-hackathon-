@@ -48,7 +48,8 @@ describe("mentor dashboard UI contracts", () => {
 
     expect(directory).toContain('useTranslations("mentors")');
     expect(directory).toContain('t("searchPlaceholder")');
-    expect(directory).toContain('t("emptyTitle")');
+    expect(directory).toContain('"emptyTitle"');
+    expect(directory).toContain('"catalogEmptyTitle"');
     expect(directory).toContain('role="alert"');
     expect(profile).toContain('/slots?offering_id=');
     expect(profile).toContain('request_id: intentId');

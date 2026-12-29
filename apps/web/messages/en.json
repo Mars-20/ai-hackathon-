@@ -1992,6 +1992,8 @@
     "loadError": "We could not load the mentor directory. Try again in a moment.",
     "emptyTitle": "No mentors match these filters",
     "emptyDescription": "Try a different search or clear one of the filters.",
+    "catalogEmptyTitle": "No mentors are available yet",
+    "catalogEmptyDescription": "Mentors will appear here after their profiles and consultation offers are published.",
     "mentor": "Mentor",
     "noBio": "Profile details will be added soon.",
     "fromPrice": "From {price}",
