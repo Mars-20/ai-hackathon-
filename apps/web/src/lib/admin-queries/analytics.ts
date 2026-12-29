@@ -105,6 +105,7 @@ function structuralAdminError(
 }
 
 interface TraceRow {
+  startup_id: string | null;
   workspace_id: string | null;
   cost_usd: number | string | null;
   created_at: string;
@@ -138,6 +139,7 @@ function asTraceRows(value: unknown): TraceRow[] {
     const cost = item["cost_usd"];
     const ws = item["workspace_id"];
     out.push({
+      startup_id: typeof item["startup_id"] === "string" ? item["startup_id"] as string : null,
       workspace_id: typeof ws === "string" ? ws : null,
       cost_usd:
         typeof cost === "number" || typeof cost === "string" ? cost : null,
@@ -175,9 +177,15 @@ function buildTrends(rows: TraceRow[], fromIso: string, toIso: string): TrendPoi
   end.setUTCHours(0, 0, 0, 0);
   const runsByDay = new Map<string, number>();
   const costByDay = new Map<string, number>();
+  const summarized = new Set(rows.filter((row) => isRecord(row.payload) && row.payload["kind"] === "validation_run_usage" && row.startup_id)
+    .map((row) => `${row.created_at.slice(0, 10)}:${row.startup_id}`));
   for (const row of rows) {
     const day = new Date(row.created_at).toISOString().slice(0, 10);
-    runsByDay.set(day, (runsByDay.get(day) ?? 0) + 1);
+    const kind = isRecord(row.payload) ? row.payload["kind"] : null;
+    if (kind !== "assistant_turn_usage" &&
+      (kind === "validation_run_usage" || !summarized.has(`${day}:${row.startup_id}`))) {
+      runsByDay.set(day, (runsByDay.get(day) ?? 0) + 1);
+    }
     costByDay.set(
       day,
       (costByDay.get(day) ?? 0) + toCostNumber(row.cost_usd),
@@ -189,7 +197,7 @@ function buildTrends(rows: TraceRow[], fromIso: string, toIso: string): TrendPoi
       day,
       runs: runsByDay.get(day) ?? 0,
       cost:
-        Math.round(((costByDay.get(day) ?? 0) + Number.EPSILON) * 100) / 100,
+        Math.round(((costByDay.get(day) ?? 0) + Number.EPSILON) * 1_000_000) / 1_000_000,
     });
     cursor.setUTCDate(cursor.getUTCDate() + 1);
   }
@@ -366,7 +374,7 @@ export async function queryAnalytics(
     const [tracesRes, decisionsRes, signupsRes] = await Promise.all([
       service
         .from("trace_events")
-        .select("workspace_id,cost_usd,created_at,event_type,payload")
+        .select("startup_id,workspace_id,cost_usd,created_at,event_type,payload")
         .gte("created_at", window.from)
         .lte("created_at", window.to)
         .not("workspace_id", "is", null)
@@ -406,7 +414,7 @@ export async function queryAnalytics(
       admin.workspaceIds,
       (q) =>
         q
-          .select("workspace_id,cost_usd,created_at,event_type,payload")
+          .select("startup_id,workspace_id,cost_usd,created_at,event_type,payload")
           .gte("created_at", window.from)
           .lte("created_at", window.to)
           .order("created_at", { ascending: true })
@@ -460,9 +468,10 @@ export async function queryAnalytics(
     else if (d.verdict === "test_more") distribution.test_more += 1;
   }
 
-  let spendRaw = 0;
-  for (const row of traces) spendRaw += toCostNumber(row.cost_usd);
-  const spend = Math.round((spendRaw + Number.EPSILON) * 100) / 100;
+  const trends = buildTrends(traces, window.from, window.to);
+  const runCount = trends.reduce((sum, point) => sum + point.runs, 0);
+  const validationSpend = traces.reduce((sum, row) =>
+    sum + (isRecord(row.payload) && row.payload["kind"] === "assistant_turn_usage" ? 0 : toCostNumber(row.cost_usd)), 0);
 
   let verificationTotal = 0;
   let verificationUnsupported = 0;
@@ -488,14 +497,14 @@ export async function queryAnalytics(
       days: window.days,
     },
     distribution: { ...distribution, total: decisions.length },
-    trends: buildTrends(traces, window.from, window.to),
+    trends,
     // Estimated — COST_TABLE metering, not provider billing.
     costPerRun:
-      traces.length > 0
+      runCount > 0
         ? {
             value:
-              Math.round((spend / traces.length + Number.EPSILON) * 100) /
-              100,
+              Math.round((validationSpend / runCount + Number.EPSILON) * 1_000_000) /
+              1_000_000,
             estimated: true as const,
           }
         : null,

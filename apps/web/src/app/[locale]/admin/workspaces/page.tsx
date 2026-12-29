@@ -23,6 +23,7 @@ import {
 import { runAdminQuery } from "@/lib/admin-dal";
 import { withLocale, type AppLocale } from "@/lib/i18n-path";
 import { getTranslations } from "next-intl/server";
+import { formatEstimatedUsd } from "@/lib/cost";
 import {
   queryWorkspacesList,
   type WorkspaceUsageRow,
@@ -162,7 +163,7 @@ export default async function AdminWorkspacesPage({
           runs: w.runs,
           evidence: w.evidenceCount,
         }),
-        spend: `$${w.spend.value.toFixed(2)}`,
+        spend: formatEstimatedUsd(w.spend.value),
         created_at: formatDate(w.created_at, appLocale),
       },
     })) ?? [];

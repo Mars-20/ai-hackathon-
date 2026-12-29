@@ -9,6 +9,7 @@
 import KpiCard from "@/components/admin/KpiCard";
 import { runAdminQuery } from "@/lib/admin-dal";
 import { getTranslations } from "next-intl/server";
+import { formatEstimatedUsd } from "@/lib/cost";
 import {
   queryOverview,
   type OverviewKpis,
@@ -75,9 +76,13 @@ export default async function AdminOverviewPage() {
             />
             <KpiCard
               label={t("kpi.spend")}
-              value={`$${overview.kpis.spend.value.toFixed(2)}`}
+              value={formatEstimatedUsd(overview.kpis.spend.value)}
               estimated
               hint={tShared("misc.estimatedNote")}
+            />
+            <KpiCard
+              label={t("kpi.tokens")}
+              value={overview.kpis.totalTokens === null ? "—" : overview.kpis.totalTokens.toLocaleString()}
             />
           </div>
 
@@ -122,7 +127,7 @@ export default async function AdminOverviewPage() {
                         {point.runs}
                       </td>
                       <td className="px-4 py-2.5 text-slate-300">
-                        ${point.cost.toFixed(2)}
+                        {formatEstimatedUsd(point.cost)}
                       </td>
                     </tr>
                   ))

@@ -3,6 +3,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import crypto from "crypto";
+import { redactPiiString } from "./skills-helpers";
 
 export interface SurveyQuestion {
   id: string;
@@ -44,6 +45,47 @@ export interface SurveyResponse {
   time_spent_seconds?: number;
   computed_rung: number;
   created_at: string;
+}
+
+export interface SurveyQuestionAnalysis {
+  question_id: string;
+  question_text: string;
+  answer_count: number;
+  examples: string[];
+}
+
+/** A bounded, source-preserving digest; no contact fields or inferred sentiment. */
+export function analyzeSurveyResponses(
+  questions: SurveyQuestion[],
+  responses: Array<{ answers?: unknown }>,
+): SurveyQuestionAnalysis[] {
+  const byId = new Map<string, SurveyQuestionAnalysis>();
+  for (const question of questions) {
+    if (!question || typeof question.id !== "string" || typeof question.text !== "string") continue;
+    byId.set(question.id, {
+      question_id: question.id,
+      question_text: redactPiiString(question.text).slice(0, 200),
+      answer_count: 0,
+      examples: [],
+    });
+  }
+  for (const response of responses) {
+    if (!Array.isArray(response.answers)) continue;
+    const seen = new Set<string>();
+    for (const item of response.answers) {
+      if (!item || typeof item !== "object") continue;
+      const answer = item as { question_id?: unknown; answer_text?: unknown };
+      if (typeof answer.question_id !== "string" || typeof answer.answer_text !== "string") continue;
+      const target = byId.get(answer.question_id);
+      if (!target || seen.has(answer.question_id)) continue;
+      seen.add(answer.question_id);
+      const text = redactPiiString(answer.answer_text.trim()).slice(0, 240);
+      if (!text) continue;
+      target.answer_count += 1;
+      if (target.examples.length < 3 && !target.examples.includes(text)) target.examples.push(text);
+    }
+  }
+  return [...byId.values()];
 }
 
 /**

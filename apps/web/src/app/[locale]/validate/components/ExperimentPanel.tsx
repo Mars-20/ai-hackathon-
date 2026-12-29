@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Experiment } from "@/lib/types";
+import type { SurveyQuestionAnalysis } from "@/lib/surveys";
 
 export function ExperimentPanel({
   exp,
@@ -40,6 +41,8 @@ export function ExperimentPanel({
   const [liveStats, setLiveStats] = useState<{
     total: number;
     breakdown: Record<number, number>;
+    analysis: SurveyQuestionAnalysis[];
+    analyzed: number;
   } | null>(null);
 
   // Check for existing survey for this startup
@@ -54,15 +57,18 @@ export function ExperimentPanel({
         if (data.has_survey && isMounted) {
           setSurveyToken(data.survey.token);
           setShareLinks(data.survey.share_links);
-          setLiveStats({ total: data.total_responses, breakdown: data.breakdown });
+          setLiveStats({ total: data.total_responses, breakdown: data.breakdown,
+            analysis: Array.isArray(data.analysis) ? data.analysis : [], analyzed: data.analyzed_responses ?? 0 });
         }
       } catch {
         // non-blocking
       }
     }
     checkExistingSurvey();
+    const refresh = window.setInterval(checkExistingSurvey, 30_000);
     return () => {
       isMounted = false;
+      window.clearInterval(refresh);
     };
   }, [startupId]);
 
@@ -90,7 +96,7 @@ export function ExperimentPanel({
       const data = await res.json();
       setSurveyToken(data.token);
       setShareLinks(data.share_links);
-      setLiveStats({ total: 0, breakdown: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } });
+      setLiveStats({ total: 0, breakdown: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 }, analysis: [], analyzed: 0 });
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message || String(err) : String(err));
     } finally {
@@ -267,6 +273,25 @@ export function ExperimentPanel({
                     {tSurvey("realtimeBadge")}
                   </span>
                 </div>
+              )}
+              {liveStats && liveStats.analyzed > 0 && (
+                <section className="space-y-3 border-t border-white/10 pt-4" aria-label={tSurvey("analysisTitle")}>
+                  <div>
+                    <h5 className="text-sm font-semibold text-slate-100">{tSurvey("analysisTitle")}</h5>
+                    <p className="text-xs text-slate-400">{tSurvey("analysisScope", { count: liveStats.analyzed })}</p>
+                  </div>
+                  {liveStats.analysis.map((item) => (
+                    <div key={item.question_id} className="rounded-xl border border-white/10 bg-slate-950/40 p-3">
+                      <p className="text-sm text-slate-200">{item.question_text}</p>
+                      <p className="mt-1 text-xs text-brand-300">{tSurvey("answerCount", { count: item.answer_count })}</p>
+                      {item.examples.length > 0 && (
+                        <ul className="mt-2 list-disc ps-5 text-xs text-slate-400 space-y-1">
+                          {item.examples.map((example, index) => <li key={index}>{example}</li>)}
+                        </ul>
+                      )}
+                    </div>
+                  ))}
+                </section>
               )}
             </div>
           )}

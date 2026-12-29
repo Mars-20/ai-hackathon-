@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient, createServiceRoleClient } from "@/lib/supabase/server";
-import { buildSurveyShareLinks } from "@/lib/surveys";
+import { analyzeSurveyResponses, buildSurveyShareLinks, type SurveyQuestion } from "@/lib/surveys";
 import { resolveLocale } from "@/lib/reports-csv";
 
 export async function GET(request: NextRequest) {
@@ -62,13 +62,14 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ has_survey: false });
     }
 
-    // Aggregates only — never respondent PII.
-    const { data: responses } = await admin
+    // Only survey answers are read; contact details never leave this endpoint.
+    const { data: responses, error: responsesError } = await admin
       .from("survey_responses")
-      .select("id, computed_rung, created_at")
+      .select("id, computed_rung, created_at, answers")
       .eq("survey_id", (survey as { id: string }).id)
       .order("created_at", { ascending: false })
       .limit(50);
+    if (responsesError) return NextResponse.json({ error: responsesError.message }, { status: 500 });
 
     const breakdown: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
     (responses || []).forEach((r: { computed_rung?: number | null }) => {
@@ -90,6 +91,12 @@ export async function GET(request: NextRequest) {
       },
       total_responses: typed.response_count ?? (responses?.length || 0),
       breakdown,
+      analysis: analyzeSurveyResponses(
+        Array.isArray((survey as { questions?: unknown }).questions)
+          ? (survey as { questions: SurveyQuestion[] }).questions : [],
+        (responses || []) as Array<{ answers?: unknown }>,
+      ),
+      analyzed_responses: responses?.length ?? 0,
       recent: ((responses || []) as { id: string; computed_rung: number; created_at: string }[]).slice(0, 5).map((r) => ({
         id: r.id,
         computed_rung: r.computed_rung,

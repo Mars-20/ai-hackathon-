@@ -144,7 +144,20 @@ function workspaceIdOf(row: unknown): string | null {
 }
 
 function roundSpend(raw: number): number {
-  return Math.round((raw + Number.EPSILON) * 100) / 100;
+  return Math.round((raw + Number.EPSILON) * 1_000_000) / 1_000_000;
+}
+
+function validationTraceRows(rows: unknown[]): unknown[] {
+  const summarized = new Set(rows.filter(isRecord)
+    .filter((row) => isRecord(row["payload"]) && row["payload"]["kind"] === "validation_run_usage")
+    .map((row) => `${row["workspace_id"]}:${row["startup_id"]}:${String(row["created_at"]).slice(0, 10)}`));
+  return rows.filter((value) => {
+    if (!isRecord(value)) return false;
+    const kind = isRecord(value["payload"]) ? value["payload"]["kind"] : null;
+    if (kind === "assistant_turn_usage") return false;
+    return kind === "validation_run_usage" ||
+      !summarized.has(`${value["workspace_id"]}:${value["startup_id"]}:${String(value["created_at"]).slice(0, 10)}`);
+  });
 }
 
 /**
@@ -257,7 +270,7 @@ export async function queryWorkspacesList(
           .limit(5000),
         service
           .from("trace_events")
-          .select("workspace_id,cost_usd")
+          .select("workspace_id,startup_id,created_at,payload,cost_usd")
           .in("workspace_id", pageIds)
           .limit(10000),
       ]);
@@ -280,7 +293,7 @@ export async function queryWorkspacesList(
     memberCounts = countBy(memberRows, (r) => workspaceIdOf(r) ?? "");
     startupCounts = countBy(startupRows, (r) => workspaceIdOf(r) ?? "");
     evidenceCounts = countBy(evidenceRows, (r) => workspaceIdOf(r) ?? "");
-    runCounts = countBy(traceRows, (r) => workspaceIdOf(r) ?? "");
+    runCounts = countBy(validationTraceRows(traceRows), (r) => workspaceIdOf(r) ?? "");
     for (const row of traceRows) {
       if (!isRecord(row)) continue;
       const ws = workspaceIdOf(row);
@@ -368,7 +381,7 @@ export async function queryWorkspaceDetail(
       .eq("workspace_id", id),
     service
       .from("trace_events")
-      .select("cost_usd")
+      .select("workspace_id,startup_id,created_at,payload,cost_usd")
       .eq("workspace_id", id)
       .limit(10000),
   ]);
@@ -443,7 +456,7 @@ export async function queryWorkspaceDetail(
       startups:
         typeof startupsRes.count === "number" ? startupsRes.count : 0,
       evidence: typeof evidenceRes.count === "number" ? evidenceRes.count : 0,
-      runs: traceRows.length,
+      runs: validationTraceRows(traceRows).length,
       // Estimated — COST_TABLE metering, not provider billing.
       spend: { value: roundSpend(spendRaw), estimated: true },
     },

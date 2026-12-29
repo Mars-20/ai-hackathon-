@@ -12,6 +12,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
+import { formatEstimatedUsd } from "@/lib/cost";
 import AnalyticsAutoRefresh from "@/components/admin/AnalyticsAutoRefresh";
 import KpiCard from "@/components/admin/KpiCard";
 import ReportGenerator from "@/components/admin/ReportGenerator";
@@ -163,7 +164,7 @@ async function RunsChart({ trends }: { trends: TrendPoint[] }) {
               {t("chartDescPattern", {
                 day: p.day,
                 runs: p.runs,
-                cost: p.cost.toFixed(2),
+                cost: formatEstimatedUsd(p.cost),
               })}
             </desc>
             <rect
@@ -347,7 +348,7 @@ export default async function AdminAnalyticsPage({
               value={
                 data.costPerRun === null
                   ? "—"
-                  : `$${data.costPerRun.value.toFixed(2)}`
+                  : formatEstimatedUsd(data.costPerRun.value)
               }
               estimated={data.costPerRun !== null}
             />
