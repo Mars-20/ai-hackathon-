@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import KpiCard from "@/components/admin/KpiCard";
 import { runAdminQuery } from "@/lib/admin-dal";
 import { queryImprovementOverview } from "@/lib/admin-queries/improvement";
+import { withLocale, type AppLocale } from "@/lib/i18n-path";
 
 const WINDOWS = ["7d", "30d", "90d"] as const;
 
@@ -227,9 +228,13 @@ function TrendChart({
 
 export default async function AdminImprovementPage({
   searchParams,
+  params,
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
+  params: Promise<{ locale: string }>;
 }) {
+  const { locale } = await params;
+  const appLocale: AppLocale = locale === "ar" ? "ar" : "en";
   const raw = await searchParams;
   const { key, days } = windowDays(raw["window"]);
   const t = await getTranslations("admin.improvement");
@@ -256,14 +261,14 @@ export default async function AdminImprovementPage({
           {WINDOWS.map((w) => (
             <Link
               key={w}
-              href={`/admin/improvement?window=${w}`}
+              href={withLocale(`/admin/improvement?window=${w}`, appLocale)}
               className={`text-xs px-3 py-1.5 rounded-xl border ${
                 w === key
                   ? "border-brand-500/40 text-brand-200 bg-brand-500/10"
                   : "border-white/10 text-slate-400 hover:text-slate-200"
               }`}
             >
-              {w}
+              {w === "7d" ? t("window7d") : w === "30d" ? t("window30d") : t("window90d")}
             </Link>
           ))}
           <a
